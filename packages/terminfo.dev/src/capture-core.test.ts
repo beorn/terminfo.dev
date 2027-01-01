@@ -747,12 +747,14 @@ test("locateChangedColour admits only changed pixels in the calibrated sentinel 
   expect(withMembers).toEqual({
     regions: [{ box: { x: 0, y: 0, width: 2, height: 1 }, pixels: 2 }],
     ignoredPixels: 1,
+    ignoredBounds: { x: 3, y: 0, width: 1, height: 1 },
   })
   // Without sentinelMembers, only the exact anchor (0,0) matches.
   const exactOnly = locateChangedColour(before, after, [163, 117, 196])
   expect(exactOnly).toEqual({
     regions: [{ box: { x: 0, y: 0, width: 1, height: 1 }, pixels: 1 }],
     ignoredPixels: 2,
+    ignoredBounds: { x: 1, y: 0, width: 3, height: 1 },
   })
   // Generic locateColour stays exact single-RGB and never matches the R=1 dither neighbour at (1,0) or (2,0).
   expect(locateColour(after, [163, 117, 196])).toEqual({

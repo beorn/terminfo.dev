@@ -629,6 +629,22 @@ function inert(value: object, seen = new Set<object>()): boolean {
   }
 }
 
+/**
+ * Name the two recorded calls behind one comparison: `read` is a value a call returned, or an object inside it, and
+ * `sent` the first argument the caller gave the call that caused it. The answer is their ids in the log. An object is
+ * found by identity, never by its contents; a string or a number only when exactly one call after `sent` returned it. One call that
+ * took `sent` and returned `read` stands there twice, and so does the reading call when `sent` is left out.
+ * Undefined when the log does not settle it.
+ */
+export type LocateCalls = (read: object | string | number, sent?: string) => { sent: number; read: number } | undefined
+
+/** Whether an object lies somewhere inside a decoded outcome, by identity. Decoded outcomes are never cyclic. */
+function holds(whole: unknown, part: object): boolean {
+  if (whole === part) return true
+  if (whole === null || typeof whole !== "object" || whole instanceof Uint8Array) return false
+  return Object.values(Object.getOwnPropertyDescriptors(whole)).some((member) => holds(member.value, part))
+}
+
 export function withCallLog<Subject extends object>(
   subject: Subject,
   options: { mode: "record"; log: CallLog },
@@ -636,16 +652,17 @@ export function withCallLog<Subject extends object>(
 export function withCallLog<Subject extends object>(
   subject: null,
   options: { mode: "replay"; log: CallLog },
-): { context: Subject; finish: () => void; abandon: () => void }
+): { context: Subject; finish: () => void; abandon: () => void; locate: LocateCalls }
 export function withCallLog<Subject extends object>(
   subject: Subject | null,
   options: { mode: "record" | "replay"; log: CallLog },
-): { context: Subject; finish: () => void; abandon: () => void } {
+): { context: Subject; finish: () => void; abandon: () => void; locate: LocateCalls } {
   const { mode } = options
   const state = handles.get(options.log)
   if (!state) throw new IncompleteReplay("call log handle required; persisted data must be validated first")
   const log = state.data
   const originals = new WeakMap<object, object>()
+  const replayed: Array<{ call: MethodCall; value: unknown }> = []
   let cursor = 0
   let pending = 0
   let closed = false
@@ -837,7 +854,9 @@ export function withCallLog<Subject extends object>(
     const result = () => {
       if (call.error) throw restoredError(call.error)
       if (call.value === undefined) return incomplete(`missing outcome at call ${call.id}: ${path}`)
-      return wrap(decode(call.value), `${path}#${call.id}.result`)
+      const value = decode(call.value)
+      replayed.push({ call, value })
+      return wrap(value, `${path}#${call.id}.result`)
     }
     if (call.asynchronous) {
       return (async () => {
@@ -862,6 +881,24 @@ export function withCallLog<Subject extends object>(
       })
     }
     return result
+  }
+
+  const locate: LocateCalls = (read, sent) => {
+    if (mode !== "replay") throw new Error("Only a replay can locate the calls behind a reading")
+    const plain = typeof read === "string" || typeof read === "number"
+    const part = plain ? read : (originals.get(read) ?? read)
+    const whole = replayed.filter(({ value }) => value === part)
+    const readers =
+      whole.length > 0 || typeof part !== "object" ? whole : replayed.filter(({ value }) => holds(value, part))
+    const pairs = readers.flatMap(({ call }) => {
+      if (sent === undefined) return [{ sent: call.id, read: call.id }]
+      // A call that runs its caller's write inside itself has the lower id, and it is the one that did both.
+      const sender = log.calls.findLast(
+        ({ id, path, args }) => args[0] === sent && (id <= call.id || path.startsWith(`${call.path}#${call.id}.`)),
+      )
+      return sender === undefined ? [] : [{ sent: Math.min(sender.id, call.id), read: call.id }]
+    })
+    return pairs.length === 1 ? pairs[0] : undefined
   }
 
   function wrap(value: unknown, path: string): unknown {
@@ -913,6 +950,7 @@ export function withCallLog<Subject extends object>(
   let abandoned = false
   return {
     context,
+    locate,
     abandon() {
       abandoned = true
       closed = true

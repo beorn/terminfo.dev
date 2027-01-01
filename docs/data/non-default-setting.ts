@@ -32,6 +32,21 @@ export function hiddenScrollbarNote(config: string | null | undefined, featureId
   return aboutHistory && /\bscrollbar[= ]never\b/.test(config ?? "") ? "Measured with the scrollbar hidden." : undefined
 }
 
+/** Closed list of known ligature-capable fonts the setup installs (#34529). Never guess from free text. */
+const KNOWN_LIGATURE_FONTS = ["JetBrains Mono"] as const
+
+/**
+ * Runs that measure font ligatures install a known font with ligatures as part of the setup, not as an app setting.
+ * The card names it (#34529): "Measured with JetBrains Mono, a font with ligatures."
+ */
+export function ligatureFontNote(fontOrConfig: string | null | undefined, featureId: string): string | undefined {
+  if (featureId !== "extensions.font-ligatures" || !fontOrConfig) return undefined
+  const font = KNOWN_LIGATURE_FONTS.find((known) =>
+    new RegExp(`(^|[^A-Za-z0-9])${known.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^A-Za-z0-9])`).test(fontOrConfig),
+  )
+  return font ? `Measured with ${font}, a font with ligatures.` : undefined
+}
+
 /**
  * Windows' classic console keeps blinking text still while Windows' animation effects are off, as they were on the
  * machine that measured it. Those runs switched them on before the console opened (#34529). Each run stores what it

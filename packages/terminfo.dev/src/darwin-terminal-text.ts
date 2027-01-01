@@ -783,6 +783,9 @@ export function terminalAppHistoryReader(options: {
       ...(reason !== undefined && { reason }),
     })
     write("\x1b[0m\x1b[2J\x1b[H")
+    // Fill every visible row once without scrolling so any blank residue pushed by CSI 2 J stays
+    // pinned above non-empty screen lines when trimTrailingEmpty runs on the first baseline read (#34529).
+    if (rows > 0) write(`${"s\r\n".repeat(rows - 1)}s`)
     if (reason !== undefined) throw unavailable(reason)
   }
   return async () => {

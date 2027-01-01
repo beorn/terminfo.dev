@@ -1,4 +1,5 @@
 import type { ProbeDefinition } from "./types.ts"
+import { DECIDED_ON } from "./deciding-calls.ts"
 import {
   activeScreenRow,
   ambiguousWidthUnder,
@@ -12,6 +13,7 @@ import {
   renderedWidthFailure,
   graphemeModeQualifier,
   measureUnderGraphemeMode,
+  triedUnderGraphemeMode,
   columnsWord,
   type GraphemeAttempt,
 } from "./helpers.ts"
@@ -57,12 +59,23 @@ export const unicodeProbes: ProbeDefinition[] = [
         return parserStateResult(width === under.expected, expected, { before, setup, after, locale, width })
       },
       async (ctx) => {
-        const locale = ctx.locale?.() ?? null
+        const reading = ctx.localeReading?.()
+        const locale = reading ? reading.locale : (ctx.locale?.() ?? null)
+        const windowsOs = reading?.source === "windows-os"
+        const localeEvidence = windowsOs
+          ? {
+              locale,
+              localeSource: reading.source,
+              languageTag: reading.languageTag ?? null,
+              outputCodePage: reading.outputCodePage ?? null,
+              ...(reading.reason !== undefined && { localeReason: reading.reason }),
+            }
+          : { locale }
         const under = ambiguousWidthUnder(locale)
         if ("untestable" in under) {
           return locale
-            ? declaredUntestableResult(under.untestable, { locale })
-            : notTestedResult(under.untestable, { locale })
+            ? declaredUntestableResult(under.untestable, localeEvidence)
+            : notTestedResult(reading?.reason ?? under.untestable, localeEvidence)
         }
         if (!validSize(ctx.cols, 3)) {
           return {
@@ -79,17 +92,21 @@ export const unicodeProbes: ProbeDefinition[] = [
           return renderedWidthFailure(width, "unicode.east-asian-ambiguous", "sample", JSON.stringify({ width }))
         }
         const pass = width === under.expected
+        const osNote = windowsOs
+          ? ` (Windows OS: languageTag=${reading.languageTag}, outputCodePage=${reading.outputCodePage})`
+          : ""
         return {
           pass,
-          note: `width=${width}; ${locale}'s wcwidth gives ${under.expected}`,
-          response: JSON.stringify({ width, locale, expected: under.expected }),
+          note: `width=${width}; ${locale}'s wcwidth gives ${under.expected}${osNote}`,
+          response: JSON.stringify({ width, ...localeEvidence, expected: under.expected }),
           observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply" },
           assertions: [
             {
               assertionType: "query_reply" as const,
               kind: pass ? "positive" : "negative",
               expected: `width ${under.expected}, as ${locale}'s wcwidth gives`,
-              observed: JSON.stringify({ width, locale }),
+              observed: JSON.stringify({ width, ...localeEvidence }),
+              [DECIDED_ON]: { sent: "●", read: width },
             },
           ],
         }
@@ -156,7 +173,7 @@ export const unicodeProbes: ProbeDefinition[] = [
             : `The ZWJ sample did not occupy two cells with one wide cursor advance; ${outcome.why}`,
         )
       },
-      async (ctx) => {
+      triedUnderGraphemeMode(async (ctx) => {
         if (!validSize(ctx.cols, 3)) {
           return {
             pass: false,
@@ -186,10 +203,11 @@ export const unicodeProbes: ProbeDefinition[] = [
               kind: width === 2 ? "positive" : "negative",
               expected: "2",
               observed: String(width),
+              [DECIDED_ON]: { sent: "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", read: width },
             },
           ],
         }
-      },
+      }),
       "query_reply",
     ),
     termNeedsGeometry: true,
@@ -334,18 +352,33 @@ export const unicodeProbes: ProbeDefinition[] = [
         }
         try {
           ctx.write("\x1b[3g\x1b[1;9H\x1bH\x1b[1;1H\x1b[2K")
-          ctx.write("A\tB")
+          ctx.write("A")
+          const letter = await ctx.queryCursorPosition()
+          if (!letter) {
+            return replyFailure(
+              "no parsable cursor position reply; the public projection returned null and retained no bytes",
+            )
+          }
+          ctx.write("\tB")
           const pos = await ctx.queryCursorPosition()
           if (!pos) {
             return replyFailure(
               "no parsable cursor position reply; the public projection returned null and retained no bytes",
             )
           }
+          const measured = { letter, pos }
+          // The control: "A" alone ends at 1;2 and "B" moves on from there, whatever the tab does. Positions that don't
+          // fit the two letters answer something else, so they decide nothing about the tab (#34529).
+          if (letter.row !== 1 || letter.col !== 2 || pos.row !== 1 || pos.col <= letter.col) {
+            return notTestedResult("The cursor positions around the tab do not fit the two letters written", measured)
+          }
           const pass = pos.col === 10
           return {
             pass,
             response: JSON.stringify(pos),
-            note: pass ? undefined : `cursor at col ${pos.col}, expected 10 (A + tab to 9 + B)`,
+            note: pass
+              ? undefined
+              : `cursor at col ${pos.col}, expected 10 (A + tab to 9 + B); A alone ended at col ${letter.col}`,
             observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply" },
             assertions: [
               {

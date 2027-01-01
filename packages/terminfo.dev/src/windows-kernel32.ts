@@ -31,6 +31,7 @@ export const INVALID_HANDLE_VALUE = 0xffffffffffffffffn
  * asks for and does not get is a `dlopen` failure, which is loud, never a missing member to test. */
 export interface Kernel32Symbols {
   CreateFileW: Kernel32HandleSymbol
+  GetStdHandle: Kernel32HandleSymbol
   GetConsoleScreenBufferInfo: Kernel32Symbol
   ReadConsoleOutputW: Kernel32Symbol
   GetConsoleMode: Kernel32Symbol
@@ -45,6 +46,8 @@ export interface Kernel32Symbols {
   GetProcessTimes: Kernel32Symbol
   GetConsoleTitleW: Kernel32Symbol
   SetConsoleTitleW: Kernel32Symbol
+  GetUserDefaultLocaleName: Kernel32Symbol
+  GetConsoleOutputCP: Kernel32Symbol
   SetLastError: Kernel32Symbol
   GetLastError: Kernel32Symbol
   CloseHandle: Kernel32Symbol
@@ -98,6 +101,7 @@ export function kernel32Declaration(types: {
       args: [types.ptr, types.u32, types.u32, types.ptr, types.u32, types.u32, types.u64],
       returns: types.u64,
     },
+    GetStdHandle: { args: [types.u32], returns: types.u64 },
     GetConsoleScreenBufferInfo: { args: [types.u64, types.ptr], returns: types.i32 },
     // HANDLE, PCHAR_INFO, COORD dwBufferSize, COORD dwBufferCoord, PSMALL_RECT lpReadRegion.
     // The two COORDs are passed BY VALUE, so they are u32 with X in the low half and Y in the high
@@ -129,6 +133,10 @@ export function kernel32Declaration(types: {
     GetConsoleTitleW: { args: [types.ptr, types.u32], returns: types.u32 },
     // lpConsoleTitle ptr (NUL-terminated UTF-16) -> BOOL.
     SetConsoleTitleW: { args: [types.ptr], returns: types.i32 },
+    // lpLocaleName ptr (UTF-16 buffer), cchLocaleName i32 (LOCALE_NAME_MAX_LENGTH=85) -> i32 length incl. NUL, or 0 on failure.
+    GetUserDefaultLocaleName: { args: [types.ptr, types.i32], returns: types.i32 },
+    // void -> UINT (u32) console output code page (65001 = UTF-8), or 0 on failure.
+    GetConsoleOutputCP: { args: [], returns: types.u32 },
     // dwErrCode u32 -> void: declared u32 because the injected types carry no void; the return is never read.
     SetLastError: { args: [types.u32], returns: types.u32 },
     GetLastError: { args: [], returns: types.u32 },

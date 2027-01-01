@@ -21,12 +21,15 @@
 import type { ProbeDefinition, LibProbeSource } from "./types.ts"
 import { captureRegionCallbackResult, type RegionReadback } from "./region-readback.ts"
 import { isBlank, parserStateResult } from "./helpers.ts"
+import { decidedOn } from "./deciding-calls.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 
 /** One write between the seed frame and the final read, and the cursor report it must reach. */
 export interface RegionReadbackStep {
   /** Bytes written after the seed frame. */
   write: string
+  /** Of several steps, the one that writes the tested command. Left out where more than one does. */
+  tested?: true
   /** The 0-based cursor report this step must reach, and the note when it did not. */
   cursor?: { x: number; y: number; note: string }
 }
@@ -124,6 +127,10 @@ export interface RegionReadbackRow extends Pick<ProbeDefinition, "textClaim"> {
   reset: string
   /** The grid the sequence would leave if it IGNORED the one attribute it claims. */
   ignored?: readonly (readonly RegionReadbackCell[])[]
+  /** Same erase command without a set background, run only when exact match hits a third distinct frame (#34529 Piece 33). */
+  erasedWithoutBgEdit?: string
+  /** Another command's effect, drawn as plain text: a terminal whose screen shows exactly this ran that one instead. */
+  instead?: { readonly label: string; readonly cells: readonly (readonly RegionReadbackCell[])[] }
   /**
    * The terminal's own default-background fixture, measured first. REQUIRED when any compared cell
    * makes a relative colour claim, because the claim is "the seed painted something the default does
@@ -616,6 +623,20 @@ function regionReadbackSpec(
     ...(row.ignored === undefined
       ? {}
       : { ignored: prelude + paintFrame(row.ignored, geometry, row.paint) + geometry.park }),
+    ...(row.erasedWithoutBgEdit === undefined
+      ? {}
+      : {
+          erasedWithoutBg:
+            prelude + (row.baseline?.seed ?? "") + row.seed + geometry.park + row.erasedWithoutBgEdit + geometry.park,
+        }),
+    ...(row.instead && {
+      alternatives: [
+        {
+          label: row.instead.label,
+          writes: prelude + paintFrame(row.instead.cells, geometry, row.paint) + geometry.park,
+        },
+      ],
+    }),
     ...(row.cleanup === undefined ? {} : { cleanup: row.cleanup }),
     ...(row.requiresUtf8 === true ? { requiresUtf8: true as const } : {}),
     ...(row.cursorRowGroups === undefined
@@ -773,12 +794,18 @@ export function regionReadbackProbe(
           const cell = after[control.row]?.[control.col]
           return cell !== undefined && sameCell(cell, control.char)
         })
-        return parserStateResult(
+        const graded = parserStateResult(
           controlsValid ? grid("assertion", after, row.after, before) : null,
           row.expected,
           { before: responseGrid(before, row.before), setup, after: responseGrid(after, row.after) },
           controlsValid ? undefined : row.controlNote,
         )
+        // The whole grid decides, and its last cell stands for it: only that call completes the reading. A row whose
+        // several steps don't say which one is its command names no calls.
+        const read = after.at(-1)?.at(-1)
+        const command = row.steps.length === 1 ? row.steps[0] : row.steps.find((step) => step.tested)
+        if (read === undefined || command === undefined) return graded
+        return decidedOn({ sent: command.write, read }, graded)
       } finally {
         // The parser arm sets the same extent mode the app arm does (`2*x` inside the row's step), and
         // 2J does not reset it, so the row's own cleanup lands here too on every exit: decided,

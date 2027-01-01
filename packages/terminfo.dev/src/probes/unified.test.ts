@@ -7,11 +7,17 @@
  * @reach fs-read vendor/terminfo.dev/content/probes-apps/iterm2-3.6.11-macos-baafb08bace3486d4f97bacbae912412.json
  * @reach fs-read vendor/terminfo.dev/content/suites/8533e1c9630b.json
  */
+import { POINTER_OVER_OTHER_WINDOW, WINDOW_SIZE_LOST } from "../darwin-input.ts"
 import { WindowsInputNotInserted } from "../windows-input.ts"
 import { createHash, randomUUID } from "node:crypto"
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import * as nodeFs from "node:fs"
-import { appSemanticDeclarations, readSessionBus, readWezTermCwd } from "../app-semantic-state.ts"
+import {
+  appSemanticDeclarations,
+  declarations as preparedEntries,
+  readSessionBus,
+  readWezTermCwd,
+} from "../app-semantic-state.ts"
 import { detectOS } from "../detect.ts"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
@@ -21,11 +27,13 @@ import { afterEach, beforeEach, describe, expect, it, vi, type TestContext } fro
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
 import {
   ALL_PROBES,
+  HOSTED_PAGE_ROUTES,
   TEXT_QUALIFICATION_SPEC,
   initializeRunDraft,
   type ProbeSuiteManifest,
   type CapturedRunDraft,
   type ProbeCallbackResult,
+  type Observation,
   type ObservationFrame,
   type TextQualification,
   type TermProbeSource,
@@ -34,6 +42,8 @@ import {
   type ProbeDefinition,
   POSITION_UNANSWERED,
   POINTER_NOT_QUALIFIED,
+  BACKGROUND_NOT_CALIBRATED,
+  TRACED_COMMANDS,
 } from "@terminfo/probe-defs"
 import {
   replyFailure,
@@ -45,10 +55,12 @@ import {
 } from "../../../probe-defs/src/helpers.ts"
 import { finalizeVisualResult } from "../../../probe-defs/src/sgr.ts"
 import { raiseRefusedCapture } from "../../../probe-defs/src/refused-capture.ts"
+import { DECIDED_ON } from "../../../probe-defs/src/deciding-calls.ts"
 import { parseRun, parseSuiteManifest, decodeCollectorDraft } from "@terminfo/run-parser"
 import * as terminalOwnership from "../owned-terminal.ts"
+import * as windowsFonts from "../windows-fonts.ts"
 import { verifyTerminalIdentity } from "../identity-guard.ts"
-import { measureUtf8Decoding, withTTYOperation, writeTTY } from "../tty.ts"
+import { ANSWER_STILL_OWED, measureUtf8Decoding, withTTYOperation, writeTTY } from "../tty.ts"
 import {
   captureAdapterEligible,
   createTermProbeSource,
@@ -68,7 +80,7 @@ import { saveDaemonProbeRun } from "../capture-writer.ts"
 import { retainCollectedRun } from "../../../admin/src/collected-run.ts"
 import { readCaptureBinding, readProbeCapture, resolveReference } from "../../../probes/erase-capture.ts"
 import { runEraseReplay } from "../../../probes/erase-run.ts"
-import { shadowStoredRun } from "../../../probes/stored-run-shadow.ts"
+import { replayRow, shadowStoredRun } from "../../../probes/stored-run-shadow.ts"
 import { shadowCollectedRun, shadowReportPath } from "../../../admin/src/collected-run.ts"
 import * as serveModule from "../serve.ts"
 import { currentTrace } from "../../../../docs/data/run-trace.ts"
@@ -77,7 +89,8 @@ import { derivedSuiteManifest, sourceSuiteEnvironment } from "../../../admin/ver
 import { finishCapture } from "../capture-core.ts"
 import { calibrateCaptureOrigin } from "../capture-calibration.ts"
 import { collectTextQualification, recordTextQualificationTests } from "../text-qualification.ts"
-import { createClipboardTransaction, type LinuxClipboardAdapter } from "../linux-clipboard.ts"
+import { createClipboardTransaction, type ClipboardAdapter } from "../linux-clipboard.ts"
+import { darwinPasteRoute } from "../darwin-clipboard.ts"
 
 // Most cases stub only decode-context measurement; its evidence owner below exercises the real
 // round trip. Every other tty export stays real, so the batch path under test is unchanged.
@@ -94,6 +107,33 @@ vi.mock("node:fs", async (importOriginal) => {
 
 const linuxGeometrySource = "stty size on a /proc/self/fd reopen of the verified output device" as const
 
+// @failure The font test on Windows never hears whether the font is installed, or the run doesn't say what was found.
+it.each([
+  ["windows", true],
+  ["linux", undefined],
+] as const)("asks for installed fonts for an app on %s: %s", async (os, expected) => {
+  const id = "device.term-features"
+  verifiedBatchFixture()
+  const definition = ALL_PROBES.find((probe) => probe.id === id)!
+  const original = definition.term
+  const reading = { installed: true, basis: "listed" }
+  const read = vi.spyOn(windowsFonts, "readInstalledFont").mockReturnValue(reading)
+  let heard: boolean | undefined
+  try {
+    definition.term = async (ctx) => {
+      heard = await ctx.installedFont?.("Courier New")
+      return notTestedResult("only the font was asked for", {})
+    }
+    const batch = await runProbeBatch({ ids: [id], subject: { kind: "term", id: "conhost", os } })
+    expect(heard).toBe(expected)
+    const stored = batch.rawReplies["collector.installedFont"]
+    expect(stored && JSON.parse(stored)).toEqual(expected && { family: "Courier New", ...reading })
+  } finally {
+    definition.term = original
+    read.mockRestore()
+  }
+})
+
 it("leaves unobserved flag drawing open on the owned App path", async () => {
   const id = "text.wide.emoji-flags"
   verifiedBatchFixture()
@@ -104,6 +144,417 @@ it("leaves unobserved flag drawing open on the owned App path", async () => {
     reason: expect.stringContaining("Flag drawing needs a screenshot route"),
   })
   expect(batch.assertions.filter((assertion) => assertion.featureId === id)).toEqual([])
+})
+
+// @failure A pane that always sends numeric keypad bytes gets a No when the outer control is missing.
+// @level l1
+// @consumer The keypad result after collector replay, before recording an assertion.
+it("leaves constant mux keypad reports open without a matched outer control", async () => {
+  const id = "modes.application-keypad"
+  const definition = ALL_PROBES.find((probe) => probe.id === id)!
+  const original = { term: definition.term, termWrites: definition.termWrites }
+  try {
+    definition.termWrites = "query"
+    definition.term = async () => {
+      const samples = ["a", "+", "+a", "+a", "+a"]
+      return original.term!({
+        insideMultiplexer: true,
+        inputMechanism: "XTEST",
+        input: { injectKey: async () => {} },
+        write: () => {},
+        readInjected: async () => {
+          const raw = samples.shift()!
+          return { raw, rawBase64: btoa(raw), reason: "timeout", match: null }
+        },
+      } as unknown as TermProbeSource)
+    }
+    const batch = await runProbeBatch({ ids: [id], subject: { kind: "mux", id: "zellij", os: "linux" } })
+    expect(batch.results.find((row) => row.featureId === id)).toMatchObject({
+      status: "probe-todo",
+      reason: expect.stringContaining("direct three-mode control"),
+    })
+    expect(JSON.parse(batch.rawReplies[`${id}.callbackResponse`]!)).toMatchObject({
+      numeric: { raw: "+a" },
+      application: { raw: "+a" },
+      restored: { raw: "+a" },
+    })
+    expect(batch.assertions.some((a) => a.featureId === id)).toBe(false)
+  } finally {
+    definition.term = original.term
+    definition.termWrites = original.termWrites
+  }
+})
+
+/** Every prepared entry as if it had been reviewed: its routing and wording stay covered while no real one has (#34529). */
+const reviewedEntries = preparedEntries.map((entry) => ({
+  ...entry,
+  reviewed: { on: "2026-12-30", build: entry.version },
+}))
+
+// @failure A reason prepared from source alone turns a test that was cut off, or has no reader, into Untestable (#34529).
+// The cases below hand the recorder a ready map; none asks whether the entry behind it was ever reviewed.
+// @level l1
+// @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
+it.each([
+  { end: "was cut off at its time limit", reviewed: false, reason: "Probe exceeded 80ms" },
+  { end: "has no reader", reviewed: false, reason: "No semantic reader for this App" },
+  { end: "was cut off at its time limit", reviewed: true, reason: undefined },
+  { end: "has no reader", reviewed: true, reason: undefined },
+])(
+  "a test that $end takes a prepared reason only from a reviewed entry (reviewed: $reviewed)",
+  async ({ end, reviewed, reason }) => {
+    verifiedBatchFixture()
+    const id = "extensions.osc7-cwd"
+    const subject = { kind: "term" as const, id: "xterm", version: "412", os: "linux" as const }
+    const { reviewed: _review, ...prepared } = preparedEntries.find(
+      (entry) => entry.id === subject.id && entry.version === subject.version && entry.featureId === id,
+    )!
+    const entry = reviewed ? { ...prepared, reviewed: { on: "2026-12-30", build: "xterm 412" } } : prepared
+    const probe = ALL_PROBES.find((candidate) => candidate.id === id)!
+    const original = {
+      term: probe.term,
+      termWrites: probe.termWrites,
+      termNeedsDisposable: probe.termNeedsDisposable,
+      wallMs: probe.wallMs,
+    }
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    try {
+      probe.termWrites = "query"
+      probe.termNeedsDisposable = undefined
+      probe.wallMs = 80
+      probe.term = async () => {
+        if (end === "was cut off at its time limit") await held
+        return notTestedResult("No semantic reader for this App", { source: "fixture" })
+      }
+      const batch = await runProbeBatch({
+        ids: [id],
+        subject,
+        appDeclarations: appSemanticDeclarations(subject, undefined, [entry]),
+        ownedTerminal: geometryOwner(measured(30, 100)),
+      })
+      expect(batch.results.find((row) => row.featureId === id)).toMatchObject(
+        reviewed ? { status: "untestable", reason: prepared.reason } : { status: "probe-todo", reason },
+      )
+    } finally {
+      release()
+      Object.assign(probe, original)
+    }
+  },
+)
+
+// @failure The list the collector uses hands over an entry that names no review.
+it("hands the collector no prepared reason without a review", () => {
+  const absent = {
+    observedAt: new Date().toISOString(),
+    address: "absent" as const,
+    socket: { path: "/fixture/bus", outcome: "absent" as const, code: "ENOENT" },
+  }
+  const unreviewed = preparedEntries.filter((entry) => entry.reason !== undefined && entry.reviewed === undefined)
+  expect(unreviewed.length).toBeGreaterThan(0)
+  for (const { kind, id, version, os, featureId } of unreviewed) {
+    const subject = { kind: kind as "term" | "mux", id, version, os }
+    expect(appSemanticDeclarations(subject, absent), `${id} ${version} ${os}`).not.toHaveProperty([featureId])
+  }
+})
+
+// @failure iTerm2's clipboard question stays open for ever, or its reason reaches the write, another version or a real answer.
+// @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
+describe("iTerm2 3.7.10 asks before a program may read the clipboard", () => {
+  const iterm = { kind: "term" as const, id: "iterm2", version: "3.7.10", os: "macos" as const }
+  const ids = ["extensions.osc52-read", "extensions.osc52-clipboard"]
+  const sentence =
+    "Untestable (no setup): iTerm2 asks before a program may read the clipboard. Allowing it for good needs an administrator’s password, so our test can’t get past the question."
+
+  it("names the read and the round trip only (plus the reviewed OSC 9 notification row), for this version on macOS only", () => {
+    const selected = appSemanticDeclarations(iterm)
+    expect(Object.keys(selected).sort()).toEqual([...ids, "extensions.notifications"].sort())
+    for (const id of ids) expect(selected[id]).toBe(sentence)
+    expect(selected["extensions.osc777-notify"]).toBeUndefined()
+    expect(appSemanticDeclarations({ ...iterm, version: "3.7.9" })).toEqual({})
+    expect(appSemanticDeclarations({ ...iterm, os: "linux" })).toEqual({})
+  })
+
+  it.each(
+    ids.flatMap((id) => [
+      { id, answer: "no answer", status: "untestable" },
+      { id, answer: "half a reply", status: "probe-todo" },
+      { id, answer: "another text", status: "probe-todo" },
+      { id, answer: "the clipboard's text", status: "supported" },
+    ]),
+  )("$id with $answer is $status", async ({ id, answer, status }) => {
+    verifiedBatchFixture()
+    const probe = ALL_PROBES.find((candidate) => candidate.id === id)!
+    const original = { term: probe.term, termWrites: probe.termWrites, termNeedsDisposable: probe.termNeedsDisposable }
+    // The ends of the read as extensions.ts writes them; run 52852495780 ended with the first, picture included.
+    const open = (reason: string, observation: Pick<Observation, "reason" | "assertionType">): ProbeCallbackResult => ({
+      pass: false,
+      note: reason,
+      tests: [{ id: "criterion", status: "probe-todo", reason }],
+      observation: { outcome: "inconclusive", note: reason, ...observation },
+    })
+    const silence = open("OSC 52 c query timed out without a DA1 fence", {
+      reason: "no-response",
+      assertionType: "screenshot",
+    })
+    const ends: Record<string, ProbeCallbackResult> = {
+      "no answer": { ...silence, response: "" },
+      "half a reply": { ...silence, response: "\x1b]52;c;dGVz" },
+      "another text": open("OSC 52 reply carried a value other than the independently written nonce", {
+        reason: "insufficient-evidence",
+        assertionType: "query_reply",
+      }),
+      "the clipboard's text": {
+        pass: true,
+        response: "\x1b]52;c;dGVzdA==\x07",
+        observation: { outcome: "supported", assertionType: "query_reply" },
+        assertions: [
+          {
+            assertionType: "query_reply",
+            kind: "positive",
+            expected: "OSC 52 c returns the independently written nonce",
+            observed: "\x1b]52;c;dGVzdA==\x07",
+          },
+        ],
+      },
+    }
+    try {
+      probe.termWrites = "query"
+      probe.termNeedsDisposable = undefined
+      probe.term = async () => ends[answer]!
+      const batch = await runProbeBatch({
+        ids: [id],
+        subject: iterm,
+        appDeclarations: appSemanticDeclarations(iterm),
+        ownedTerminal: geometryOwner(measured(30, 100)),
+      })
+      const row = batch.results.find((result) => result.featureId === id)
+      expect(row).toMatchObject(status === "untestable" ? { status, reason: sentence } : { status })
+    } finally {
+      Object.assign(probe, original)
+    }
+  })
+})
+
+// @failure Warp v0.2026.12.09.08.19.stable_01 OSC 176/3008/666 reviewed declarations stay open, leak to other versions/OSes, or override a decided probe result.
+// @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
+describe("Warp v0.2026.12.09.08.19.stable_01 on macOS has no observable for OSC 176, 3008 or 666 (Piece 45 point 8)", () => {
+  const warp = {
+    kind: "term" as const,
+    id: "warp",
+    version: "v0.2026.12.09.08.19.stable_01",
+    os: "macos" as const,
+  }
+  const ids = ["extensions.osc176-app-id", "extensions.osc3008-context", "extensions.osc666-termprop"] as const
+
+  it("selects only the three reviewed no-way rows plus the two reviewed notification rows and three prompt-mark rows for this exact Warp build on macOS", () => {
+    const selected = appSemanticDeclarations(warp)
+    expect(Object.keys(selected).sort()).toEqual(
+      [
+        ...ids,
+        "extensions.notifications",
+        "extensions.osc777-notify",
+        "extensions.osc133-a",
+        "extensions.osc133-b",
+        "extensions.osc133-p",
+      ].sort(),
+    )
+    for (const id of ids) {
+      expect(selected[id]).toContain("Warp v0.2026.12.09.08.19.stable_01")
+      expect(selected[id]).toContain("727a73297312")
+      expect(selected[id]).toContain("warpctrl")
+    }
+    expect(selected["extensions.osc440-audio"]).toBeUndefined()
+    expect(appSemanticDeclarations({ ...warp, version: "v0.2026.11.18.08.17.stable_05" })).toEqual({})
+    expect(appSemanticDeclarations({ ...warp, os: "linux" })).toEqual({})
+  })
+
+  it.each(ids)("records %s as untestable through runProbeBatch when unresolved, and open on another build", async (id) => {
+    verifiedBatchFixture()
+    const origWrite = process.stdout.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      answerPosition(chunk)
+      return true
+    }) as typeof process.stdout.write
+    try {
+      const batch = await runProbeBatch({
+        ids: [id],
+        subject: warp,
+        appDeclarations: appSemanticDeclarations(warp),
+        ownedTerminal: geometryOwner(measured(30, 100)),
+      })
+      const row = batch.results.find((result) => result.featureId === id)
+      expect(row).toMatchObject({ status: "untestable", reason: appSemanticDeclarations(warp)[id] })
+
+      const otherBuild = { ...warp, version: "v0.2026.12.10.00.00.stable_01" }
+      const otherBatch = await runProbeBatch({
+        ids: [id],
+        subject: otherBuild,
+        appDeclarations: appSemanticDeclarations(otherBuild),
+        ownedTerminal: geometryOwner(measured(30, 100)),
+      })
+      expect(otherBatch.results.find((result) => result.featureId === id)?.status).toBe("probe-todo")
+    } finally {
+      process.stdout.write = origWrite
+    }
+  })
+})
+
+// @failure Terminal.app 2.15 reviewed declarations stay open, still include osc133-p, omit either build or open caveat, or leak to other versions.
+// @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
+describe("Terminal.app 2.15 on macOS reviewed no-way declarations (Piece 45 point 1)", () => {
+  const terminalApp = {
+    kind: "term" as const,
+    id: "terminal-app",
+    version: "2.15",
+    os: "macos" as const,
+  }
+  const reviewedIds = [
+    "extensions.osc133-b",
+    "extensions.osc133-c",
+    "extensions.osc633-b",
+    "extensions.osc633-c",
+    "extensions.osc633-e",
+    "extensions.osc176-app-id",
+    "extensions.osc3008-context",
+    "extensions.osc666-termprop",
+  ] as const
+
+  it("selects the eight reviewed no-way rows plus the two reviewed notification rows (excluding osc133-p and osc440-audio)", () => {
+    const selected = appSemanticDeclarations(terminalApp)
+    expect(Object.keys(selected).sort()).toEqual(
+      [...reviewedIds, "extensions.notifications", "extensions.osc777-notify"].sort(),
+    )
+    expect(selected["extensions.osc133-p"]).toBeUndefined()
+    expect(selected["extensions.osc440-audio"]).toBeUndefined()
+    for (const id of reviewedIds) {
+      expect(selected[id]).toContain("25G83")
+      expect(selected[id]).toContain("25G342")
+      expect(selected[id]).toContain("accessibility tree was walked only on 25G83")
+      expect(selected[id]).not.toContain("still has to select")
+    }
+    expect(appSemanticDeclarations({ ...terminalApp, version: "2.16" })).toEqual({})
+    expect(appSemanticDeclarations({ ...terminalApp, os: "linux" })).toEqual({})
+  })
+
+  it.each(reviewedIds)("records %s as untestable through runProbeBatch and leaves osc133-p open", async (id) => {
+    verifiedBatchFixture()
+    const origWrite = process.stdout.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      answerPosition(chunk)
+      return true
+    }) as typeof process.stdout.write
+    try {
+      const batch = await runProbeBatch({
+        ids: [id, "extensions.osc133-p"],
+        subject: terminalApp,
+        appDeclarations: appSemanticDeclarations(terminalApp),
+        ownedTerminal: geometryOwner(measured(30, 100)),
+      })
+      expect(batch.results.find((result) => result.featureId === id)).toMatchObject({
+        status: "untestable",
+        reason: appSemanticDeclarations(terminalApp)[id],
+      })
+      expect(batch.results.find((result) => result.featureId === "extensions.osc133-p")?.status).toBe("probe-todo")
+    } finally {
+      process.stdout.write = origWrite
+    }
+  })
+})
+
+// @failure cmux 0.65.2 OSC 176/440/666/633-e/3008 reviewed declarations stay open, close another row, or leak to other versions.
+// @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
+describe("cmux 0.65.2 on macOS drops OSC 176, 666, 633 E and 3008 silently (Piece 45 point 4, Piece 66 point 1)", () => {
+  const cmux = {
+    kind: "term" as const,
+    id: "cmux",
+    version: "0.65.2",
+    os: "macos" as const,
+  }
+  const reviewedIds = [
+    "extensions.osc176-app-id",
+    "extensions.osc666-termprop",
+    "extensions.osc633-e",
+    "extensions.osc3008-context",
+    "extensions.osc440-audio",
+  ] as const
+
+  it("selects only 176, 440, 666, 633-e and 3008 for cmux 0.65.2 on macOS and leaves the progress row live-tested", () => {
+    const selected = appSemanticDeclarations(cmux)
+    expect(Object.keys(selected).sort()).toEqual([...reviewedIds].sort())
+    expect(selected["extensions.osc9-progress"]).toBeUndefined()
+    for (const id of reviewedIds) {
+      expect(selected[id]).toContain("cmux 0.65.2")
+      if (id === "extensions.osc440-audio") {
+        expect(selected[id]).toContain("src/terminal/osc.zig:320-365")
+      } else if (id === "extensions.osc3008-context") {
+        expect(selected[id]).toContain("src/terminal/stream.zig:2408-2410")
+        expect(selected[id]).toContain("src/main_c.zig:32")
+        expect(selected[id]).toContain("src/main_ghostty.zig:179-182")
+      } else {
+        expect(selected[id]).toContain("Unlike OSC 3008")
+      }
+    }
+    expect(appSemanticDeclarations({ ...cmux, version: "0.66.0" })).toEqual({})
+    expect(appSemanticDeclarations({ ...cmux, os: "linux" })).toEqual({})
+  })
+
+  it.each(reviewedIds)("records %s as untestable through runProbeBatch and leaves the progress row open without driver", async (id) => {
+    verifiedBatchFixture()
+    const origWrite = process.stdout.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      answerPosition(chunk)
+      return true
+    }) as typeof process.stdout.write
+    try {
+      const batch = await runProbeBatch({
+        ids: [id, "extensions.osc9-progress"],
+        subject: cmux,
+        appDeclarations: appSemanticDeclarations(cmux),
+        ownedTerminal: geometryOwner(measured(30, 100)),
+      })
+      expect(batch.results.find((result) => result.featureId === id)).toMatchObject({
+        status: "untestable",
+        reason: appSemanticDeclarations(cmux)[id],
+      })
+      expect(batch.results.find((result) => result.featureId === "extensions.osc9-progress")?.status).toBe("probe-todo")
+    } finally {
+      process.stdout.write = origWrite
+    }
+  })
+})
+
+// @failure Reviewed macOS notification-permission declarations miss approved wording, cover iTerm2 OSC 777, or touch VS Code/Cursor OSC 9.
+// @consumer appSemanticDeclarations (Piece 45 point 9b).
+describe("Reviewed macOS Notifications-permission declarations cover the exact five rows (Piece 45 point 9b)", () => {
+  const approvedWording =
+    "Untestable (no setup): macOS asks the person before an app may show notifications. Our test never presses Allow, so it can't see whether this command would show one."
+
+  it("activates exactly the five reviewed rows and leaves iTerm2 OSC 777, VS Code OSC 9, and Cursor OSC 9 open", () => {
+    const iterm = appSemanticDeclarations({ kind: "term", id: "iterm2", version: "3.7.10", os: "macos" })
+    expect(iterm["extensions.notifications"]).toBe(approvedWording)
+    expect(iterm["extensions.osc777-notify"]).toBeUndefined()
+
+    for (const subject of [
+      { kind: "term" as const, id: "terminal-app", version: "2.15", os: "macos" as const },
+      { kind: "term" as const, id: "warp", version: "v0.2026.12.09.08.19.stable_01", os: "macos" as const },
+    ]) {
+      const selected = appSemanticDeclarations(subject)
+      expect(selected["extensions.notifications"]).toBe(approvedWording)
+      expect(selected["extensions.osc777-notify"]).toBe(approvedWording)
+    }
+
+    expect(
+      appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.151.0", os: "macos" })[
+        "extensions.notifications"
+      ],
+    ).toBeUndefined()
+    expect(
+      appSemanticDeclarations({ kind: "term", id: "cursor", version: "3.35.4", os: "macos" })[
+        "extensions.notifications"
+      ],
+    ).toBeUndefined()
+  })
 })
 
 // @failure An owned pointer route missing from this run reads as a decided App property.
@@ -118,7 +569,11 @@ it.each([
   try {
     definition.termWrites = "query"
     definition.term = async () => notTestedResult("No owned pointer delivery", { input: false })
-    const declarations = appSemanticDeclarations({ kind: "term", id: app, version: reviewedVersion, os: "macos" })
+    const declarations = appSemanticDeclarations(
+      { kind: "term", id: app, version: reviewedVersion, os: "macos" },
+      undefined,
+      reviewedEntries,
+    )
     const batch = await runProbeBatch({ ids: [id], appDeclarations: declarations })
     expect(batch.results.find((result) => result.featureId === id)).toMatchObject({
       status: "probe-todo",
@@ -132,26 +587,26 @@ it.each([
 
 // #44175 row 7 (@cpo/term round2): the OSC 8 no-way sentence names the version the page measures, and no other.
 it("declares the OSC 8 no-way sentence for the measured VS Code and Warp versions", () => {
-  const vscode = appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.151.0", os: "macos" })
+  const select = (subject: Parameters<typeof appSemanticDeclarations>[0]) =>
+    appSemanticDeclarations(subject, undefined, reviewedEntries)
+  const vscode = select({ kind: "term", id: "com.microsoft.VSCode", version: "1.151.0", os: "macos" })
   expect(vscode["extensions.osc8"]).toMatch(/VS Code 1\.151\.0 on macOS offers no read of a cell's link/)
   expect(vscode["extensions.osc8"]).toContain("--remote-debugging-port")
   // #44175 7 correction (@dev/25): the file DOES declare a link surface, so the sentence names it and says why it
   // carries no program-set URL — the old "no member names a hyperlink" was contradicted by the file it cited.
   expect(vscode["extensions.osc8"]).toContain("TerminalLinkProvider")
   expect(vscode["extensions.osc8"]).not.toContain("no member of the file's terminal surface names a hyperlink")
-  const warp = appSemanticDeclarations({ kind: "term", id: "warp", version: "v0.2026.12.09.08.19.stable_01", os: "macos" })
+  const warp = select({ kind: "term", id: "warp", version: "v0.2026.12.09.08.19.stable_01", os: "macos" })
   expect(warp["extensions.osc8"]).toMatch(/Warp v0\.2026\.12\.09\.08\.19\.stable_01 on macOS has no read of a cell or its link/)
   expect(warp["extensions.osc8"]).toContain("warpctrl")
   // #44175 7 correction (@dev/25): Warp's client repo is open (AGPL), so "closed source, internals unprobed" was
   // false; the row now says what was read and what was not, and cites the spec's default-disabled flag.
   expect(warp["extensions.osc8"]).not.toContain("closed source")
   expect(warp["extensions.osc8"]).toContain("disabled by default on the Stable, Preview, OSS and Integration channels")
-  expect(appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.152.0", os: "macos" })).not.toHaveProperty(
-    "extensions.osc8",
-  )
-  expect(appSemanticDeclarations({ kind: "term", id: "warp", version: "v0.2026.12.10.08.19.stable_01", os: "macos" })).not.toHaveProperty(
-    "extensions.osc8",
-  )
+  const newerCode = select({ kind: "term", id: "com.microsoft.VSCode", version: "1.152.0", os: "macos" })
+  expect(newerCode).not.toHaveProperty(["extensions.osc8"])
+  const newerWarp = select({ kind: "term", id: "warp", version: "v0.2026.12.10.08.19.stable_01", os: "macos" })
+  expect(newerWarp).not.toHaveProperty(["extensions.osc8"])
 })
 
 // Requirement (34753 condition 3, 34941): the run's signal reaches a callback that is already ACTIVE, so
@@ -234,12 +689,11 @@ it("keeps measured macOS pointer support after retiring the missing-route declar
       observation: { outcome: "supported", assertionType: "input_bytes" },
       tests: [{ id: "criterion", status: "supported", reason: "controlled actual input" }],
     })
-    const declarations = appSemanticDeclarations({
-      kind: "term",
-      id: "wezterm",
-      version: "20240203-110809-5046fc22",
-      os: "macos",
-    })
+    const declarations = appSemanticDeclarations(
+      { kind: "term", id: "wezterm", version: "20240203-110809-5046fc22", os: "macos" },
+      undefined,
+      reviewedEntries,
+    )
     const batch = await runProbeBatch({ ids: [id], appDeclarations: declarations })
     expect(batch.observations).toContainEqual(
       expect.objectContaining({ featureId: id, outcome: "supported", assertionType: "input_bytes" }),
@@ -379,14 +833,18 @@ it.each(["coverage", "explicit todo"] as const)(
 // declaration; the stubbed two-path case above cannot see it because both stub shapes carry one.
 // @level l1
 // @consumer current-child App declarations -> runProbeBatch canonical recorder -> OSC 710 callback.
-it("applies the audited Alacritty declaration to the real OSC 710 coverage result", async () => {
+it("applies the audited xterm declaration to the real OSC 710 coverage result", async () => {
   const id = "extensions.osc710-font-normal"
-  const subject = { kind: "term" as const, id: "alacritty", version: "0.17.0", os: "linux" as const }
-  const declarations = appSemanticDeclarations(subject, {
-    observedAt: new Date().toISOString(),
-    address: "absent" as const,
-    socket: { path: "/fixture/bus", outcome: "absent" as const, code: "ENOENT" },
-  })
+  const subject = { kind: "term" as const, id: "xterm", version: "412", os: "linux" as const }
+  const declarations = appSemanticDeclarations(
+    subject,
+    {
+      observedAt: new Date().toISOString(),
+      address: "absent" as const,
+      socket: { path: "/fixture/bus", outcome: "absent" as const, code: "ENOENT" },
+    },
+    reviewedEntries,
+  )
   expect(declarations[id]).toContain("Untestable (no way)")
   verifiedBatchFixture()
   process.stdout.write = (() => true) as typeof process.stdout.write
@@ -394,7 +852,7 @@ it("applies the audited Alacritty declaration to the real OSC 710 coverage resul
     ids: [id],
     subject,
     appDeclarations: declarations,
-    ownedTerminal: geometryOwner(noGeometry),
+    ownedTerminal: geometryOwner(measured(30, 100)),
   })
   expect(declared.results.find((result) => result.featureId === id)).toMatchObject({
     status: "untestable",
@@ -404,7 +862,7 @@ it("applies the audited Alacritty declaration to the real OSC 710 coverage resul
     ids: [id],
     subject,
     appDeclarations: {},
-    ownedTerminal: geometryOwner(noGeometry),
+    ownedTerminal: geometryOwner(measured(30, 100)),
   })
   expect(undeclared.results.find((result) => result.featureId === id)).toMatchObject({ status: "probe-todo" })
 })
@@ -458,7 +916,7 @@ it.each([
       { ...base, socket: { ...base.socket, code: "ENOTDIR" } },
     ]) {
       const absent = bus?.address === "absent" && bus.socket.outcome === "absent"
-      const declarations = appSemanticDeclarations({ ...subject, os: "linux" }, bus)
+      const declarations = appSemanticDeclarations({ ...subject, os: "linux" }, bus, reviewedEntries)
       const batch = await runProbeBatch({ ids, subject: { ...subject, os: "linux" }, appDeclarations: declarations })
       for (const id of ids) {
         const result = batch.results.find((row) => row.featureId === id)!
@@ -493,15 +951,11 @@ it.each([
   { kind: "term", id: "wezterm", version: "0-unstable-2026-11-20", count: 8, feature: "extensions.osc133-d" },
   { kind: "term", id: "wezterm", version: "0-unstable-2026-11-20", count: 8, feature: "extensions.osc133-a" },
   { kind: "term", id: "wezterm", version: "0-unstable-2026-11-20", count: 8, feature: "extensions.osc133-p" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc633-e" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc633-a" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc-633-vscode" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc666-termprop" },
   { kind: "mux", id: "screen", version: "5.0.2", count: 26, feature: "extensions.osc666-termprop" },
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc666-termprop" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc176-app-id" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc440-audio" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc3008-context" },
+  // #34529 Piece 55 step 2: Ghostty 1.4.0 Linux measures its 12 unimplemented OSC rows via its own parser;
+  // only osc3008-context, osc8, and the 2 missing-bus notification declarations stay.
+  { kind: "term", id: "ghostty", version: "1.4.0", count: 4, feature: "extensions.osc3008-context" },
   { kind: "mux", id: "screen", version: "5.0.2", count: 26, feature: "extensions.osc176-app-id" },
   { kind: "mux", id: "screen", version: "5.0.2", count: 26, feature: "extensions.osc440-audio" },
   { kind: "mux", id: "screen", version: "5.0.2", count: 26, feature: "extensions.osc3008-context" },
@@ -510,31 +964,24 @@ it.each([
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc3008-context" },
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc555-flash" },
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc710-font-normal" },
-  // #32601: existing subjects cannot catch a missing Alacritty audit or identity leakage from its one-cell declaration.
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc710-font-normal" },
-  // #32918: Alacritty implements no OSC 133/633, so its thirteen prompt cells are declarations, not runs.
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc133-a" },
-  // #32889: Alacritty 0.17.0 and tmux 3.8 drop OSC 176/3008/440/666 (and tmux 710) in their unknown-OSC parser paths.
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc176-app-id" },
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc3008-context" },
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc440-audio" },
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc666-termprop" },
-  { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc176-app-id" },
-  { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc3008-context" },
-  { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc440-audio" },
-  { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc666-termprop" },
-  { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc710-font-normal" },
-  { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc633-e" },
+  // #32889: tmux 3.8 drops OSC 176/3008/440/666/710 in its unknown-OSC parser path.
+  { kind: "mux", id: "tmux", version: "3.8", count: 8, feature: "extensions.osc176-app-id" },
+  { kind: "mux", id: "tmux", version: "3.8", count: 8, feature: "extensions.osc3008-context" },
+  { kind: "mux", id: "tmux", version: "3.8", count: 8, feature: "extensions.osc440-audio" },
+  { kind: "mux", id: "tmux", version: "3.8", count: 8, feature: "extensions.osc666-termprop" },
+  { kind: "mux", id: "tmux", version: "3.8", count: 8, feature: "extensions.osc710-font-normal" },
+  { kind: "mux", id: "tmux", version: "3.8", count: 8, feature: "extensions.osc633-e" },
   // #32948: Linux App and mux OSC 8 hyperlink declarations. WezTerm's is no longer one: c0651cbe8 (33001)
   // reads its owned OSC 8 link spans, so its declarations drop to 8 and omit extensions.osc8 (33455).
   { kind: "mux", id: "screen", version: "5.0.2", count: 26, feature: "extensions.osc8" },
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc8" },
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc8" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc8" },
-  // #44173: the same rows for the next builds, each read again in its own source.
-  { kind: "term", id: "wezterm", version: "0-unstable-2026-12-10", count: 8, feature: "extensions.osc133-d" },
-  { kind: "term", id: "xterm", version: "414", count: 23, feature: "extensions.osc8" },
-  { kind: "mux", id: "tmux", version: "3.8a", count: 10, feature: "extensions.osc633-e" },
+  // #34529: Alacritty's own log answers what it doesn't know; OSC 8 and the two notification rows stay prepared.
+  { kind: "term", id: "alacritty", version: "0.17.0", count: 3, feature: "extensions.osc8" },
+  { kind: "term", id: "ghostty", version: "1.4.0", count: 4, feature: "extensions.osc8" },
+  // #44173 + #34529 Piece 54 & Piece 56A: WezTerm 2026-12-10 reads OSC 133 via pane zones and xterm 414 via trace control; only the 2 missing-bus notification declarations stay.
+  { kind: "term", id: "wezterm", version: "0-unstable-2026-12-10", count: 2, feature: "extensions.notifications" },
+  { kind: "term", id: "xterm", version: "414", count: 2, feature: "extensions.notifications" },
+  { kind: "mux", id: "tmux", version: "3.8a", count: 8, feature: "extensions.osc633-e" },
 ] as const)(
   "routes only the audited $id version through the canonical recorder",
   async ({ kind, id, version, count, feature }) => {
@@ -544,14 +991,14 @@ it.each([
       address: "absent" as const,
       socket: { path: "/fixture/bus", outcome: "absent" as const, code: "ENOENT" },
     }
-    const declarations = appSemanticDeclarations(subject, bus)
+    const declarations = appSemanticDeclarations(subject, bus, reviewedEntries)
     expect(declarations).toHaveProperty(feature, expect.stringContaining(version))
     expect(Object.keys(declarations)).toHaveLength(count)
-    expect(appSemanticDeclarations({ ...subject, version: version + "-new" }, bus)).toEqual({})
-    expect(appSemanticDeclarations({ ...subject, version: "" }, bus)).toEqual({})
-    expect(appSemanticDeclarations({ ...subject, version: "unknown" }, bus)).toEqual({})
-    expect(appSemanticDeclarations({ ...subject, os: "darwin" }, bus)).toEqual({})
-    expect(appSemanticDeclarations({ ...subject, kind: "lib" }, bus)).toEqual({})
+    expect(appSemanticDeclarations({ ...subject, version: version + "-new" }, bus, reviewedEntries)).toEqual({})
+    expect(appSemanticDeclarations({ ...subject, version: "" }, bus, reviewedEntries)).toEqual({})
+    expect(appSemanticDeclarations({ ...subject, version: "unknown" }, bus, reviewedEntries)).toEqual({})
+    expect(appSemanticDeclarations({ ...subject, os: "darwin" }, bus, reviewedEntries)).toEqual({})
+    expect(appSemanticDeclarations({ ...subject, kind: "lib" }, bus, reviewedEntries)).toEqual({})
     const probe = ALL_PROBES.find((entry) => entry.id === feature)!
     const original = {
       term: probe.term,
@@ -583,7 +1030,7 @@ it.each([
       })
       const newer = await runProbeBatch({
         ids: [feature],
-        appDeclarations: appSemanticDeclarations({ ...subject, version: version + "-new" }, bus),
+        appDeclarations: appSemanticDeclarations({ ...subject, version: version + "-new" }, bus, reviewedEntries),
       })
       expect(newer.results.find((row) => row.featureId === feature)?.status).toBe("probe-todo")
     } finally {
@@ -605,7 +1052,7 @@ it.each([
     ],
   })),
 ])("does not declare $app $version on $os Untestable for reachable semantic effects", ({ app, version, os, ids }) => {
-  const declarations = appSemanticDeclarations({ kind: "term", id: app, version, os })
+  const declarations = appSemanticDeclarations({ kind: "term", id: app, version, os }, undefined, reviewedEntries)
   for (const featureId of ids) expect(declarations, featureId).not.toHaveProperty([featureId])
 })
 
@@ -671,9 +1118,13 @@ it.each(["address present", "socket present", "socket unreadable", "both absent"
               : "present",
       })
       expect(JSON.stringify(record)).not.toContain("secret-address-never-retained")
-      const selected = appSemanticDeclarations({ kind: "term", id: "ghostty", version: "1.4.0", os: "linux" }, record)
+      const selected = appSemanticDeclarations(
+        { kind: "term", id: "ghostty", version: "1.4.0", os: "linux" },
+        record,
+        reviewedEntries,
+      )
       const absent = state === "both absent" || state === "not a directory"
-      expect(Object.keys(selected)).toHaveLength(absent ? 16 : 14)
+      expect(Object.keys(selected)).toHaveLength(absent ? 4 : 2)
       for (const featureId of ["extensions.notifications", "extensions.osc777-notify"] as const) {
         if (absent) {
           expect(selected[featureId], state).toContain(
@@ -987,6 +1438,49 @@ it.each([
   expect(decoded.assertions).toContainEqual(
     expect.objectContaining({ featureId: id, kind: positive ? "positive" : "negative", rawReplyRef: id }),
   )
+})
+
+// cmux 0.65.2 opened both addresses in a pane beside the terminal; the row was then thrown out for its new size
+// (run 52933218059). Only a click aimed at a pictured word may keep its result.
+it.each([
+  ["with the word pictured under the pointer", { hoverRef: "sha256:1" }, "supported"],
+  ["without pictures", {}, "probe-invalid"],
+])("judges a link whose address opened beside a narrower terminal, %s", async (_name, step, status) => {
+  verifiedBatchFixture()
+  const id = "extensions.osc8"
+  const url = (name: string) => `http://127.0.0.1:4000/${name}`
+  let cols = 94
+  const read = vi.fn(async (): Promise<AppSemanticReading> => {
+    cols = 47
+    return {
+      ...{ status: "measured", reader: "link-click", runId: "a".repeat(32), bare: "", unknown: "", beside: "" },
+      target: { opened: url("target"), expected: url("target") },
+      visible: { opened: url("visible"), expected: url("visible") },
+      detail: { steps: [step] },
+    } as AppSemanticReading
+  })
+  const batch = await runProbeBatch({
+    ids: [id],
+    ownedTerminal: { ...geometryOwner(measured(36, 94), async () => measured(36, cols)), readAppSemanticState: read },
+  })
+  expect(read).toHaveBeenCalledOnce()
+  expect(batch.results.find((row) => row.featureId === id)?.status).toBe(status)
+  const { checks } = JSON.parse(batch.rawReplies["collector.geometry"]!) as {
+    checks: Array<{ featureId: string; widthChange?: object }>
+  }
+  expect(checks.find((check) => check.featureId === id)?.widthChange).toEqual(
+    status === "supported"
+      ? {
+          atStart: { rows: 36, cols: 94 },
+          beforeRow: { rows: 36, cols: 94 },
+          afterRow: { rows: 36, cols: 47 },
+          decidedByAnswersOnly: false,
+          decidedByOpenedAddresses: true,
+        }
+      : undefined,
+  )
+  const { run } = decodeCollectorDraft("cmux-links.json", JSON.stringify(asRun(batch)), manifest, sourceRevision)
+  expect(run.results.find((row) => row.featureId === id)?.status).toBe(status)
 })
 
 // @failure An owned App reader that writes only through its private writer (WezTerm OSC 7 uses the owned
@@ -1459,7 +1953,15 @@ it("projects Terminal.app identity replies without mistaking the DA1 sentinel fo
     expected: "complete XTVERSION DCS >| printable name/version ST",
     observed: expect.stringMatching(/DA1 answered at \+\d+ms; no reply through the \d+ ms window/),
     rawReplyRef: "device.xtversion",
+    // The query that got no answer is one call: it sent the question and read the silence.
+    decidingCalls: { sent: 0, read: 0 },
   })
+  expect(JSON.parse(batch.rawReplies["device.xtversion.callLog"]!).calls[0].args[0]).toBe("\x1b[>0q")
+  // Only the live collection names them: the same log, replayed offline as a stored run, gives the check without.
+  const stored = { source: { kind: "live" }, rawReplies: batch.rawReplies } as unknown as Parameters<typeof replayRow>[0]
+  const { assertions } = (await replayRow(stored, "device.xtversion")).result
+  expect(assertions).toMatchObject([{ kind: "negative", assertionType: "query_reply" }])
+  expect(assertions![0]).not.toHaveProperty("decidingCalls")
   expect(verifyTerminalIdentity("terminal-app", batch.rawReplies)).toMatchObject({ ok: true, checked: true })
   expect(batch.rawReplies["device.secondary-da"]).toBe(da2 + da1)
   expect(JSON.parse(batch.rawReplies["device.secondary-da.trace"]!)).toMatchObject({
@@ -1501,26 +2003,33 @@ function answerPosition(sequence: string | Uint8Array) {
   if (Buffer.from(sequence).toString("utf8") === "\x1b[6n") process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
 }
 
+/** The status question the reader sends behind an unanswered one (#34529). Every measured app answers it. */
+function answerStatus(sequence: string | Uint8Array) {
+  if (Buffer.from(sequence).toString("utf8") === "\x1b[5n") process.stdin.emit("data", Buffer.from("\x1b[0n"))
+}
+
+// @failure Alacritty's four history rows read Untestable from a fixed sentence that nobody had reviewed (#34529).
 it.each([
-  ["com.microsoft.VSCode", "1.147.0", "probe-todo"],
-  ["cursor", "3.32.4", "probe-todo"],
-  ["cursor", "3.32.3", "untestable"],
-] as const)("grades the missing OSC 720 observer for %s %s as %s", async (id, version, status) => {
+  ["linux", () => terminalOwnership.linuxScrollbackArm({}, undefined, "alacritty")],
+  ["macos", () => terminalOwnership.hostedDarwinAppFromExecutablePath("/fixture/Alacritty")],
+] as const)("leaves the history rows open for an app without a pane read on %s", async (os, arm) => {
   verifiedBatchFixture()
-  const osc720 = "extensions.osc720-scroll-up"
-  const otherRows = ["scrollback.accumulate", "scrollback.total-lines", "erase.screen.scrollback"]
-  const reason = "no pane read on this app"
+  const ids = [
+    "extensions.osc720-scroll-up",
+    "scrollback.accumulate",
+    "scrollback.total-lines",
+    "erase.screen.scrollback",
+  ]
   const batch = await runProbeBatch({
-    ids: [osc720, ...otherRows],
-    subject: { kind: "term", id, os: "macos", version },
-    ownedTerminal: { ...geometryOwner(measured(24, 80)), scrollbackUnavailable: reason },
+    ids,
+    subject: { kind: "term", id: "alacritty", os, version: "0.17.0" },
+    ownedTerminal: { ...geometryOwner(measured(24, 80)), ...arm() },
   })
-  expect(batch.results.find((row) => row.featureId === osc720)).toMatchObject({ status })
-  expect(JSON.parse(batch.rawReplies[osc720]!)).toMatchObject({ writes: [], queries: [], events: [] })
-  expect(batch.observations).toEqual([])
-  for (const featureId of otherRows) {
-    expect(batch.results.find((row) => row.featureId === featureId)).toMatchObject({ status: "untestable", reason })
+  for (const id of ids) {
+    const row = batch.results.find(({ featureId }) => featureId === id)
+    expect(row, id).toMatchObject({ status: "probe-todo", reason: "no pane read on this app" })
   }
+  expect(batch.observations).toEqual([])
 })
 
 it.each(["Cursor", "Code"])("leaves hosted macOS editor scrollback To do without a viewport reader for %s", async (executable) => {
@@ -1555,7 +2064,7 @@ it("carries the owner's viewport route into every history row ahead of the decla
   const batch = await runProbeBatch({
     ids,
     subject: { kind: "term", id: "alacritty", os: "darwin" },
-    ownedTerminal: { ...geometryOwner(measured(24, 80)), scrollbackUnavailable: "no pane read on this app" },
+    ownedTerminal: { ...geometryOwner(measured(24, 80)), scrollbackProbeTodo: "no pane read on this app" },
     viewportScroll: { route: "hosted alacritty 0.17.0 fixture route", press: async (step) => void pressed.push(step) },
   })
   const rows = batch.results.filter((result) => ids.includes(result.featureId))
@@ -1574,6 +2083,82 @@ it("carries the owner's viewport route into every history row ahead of the decla
 //   the calibration. adoptHold is dropped by the row's route wrapper too (@cto 3dd05e18, 34693).
 // @level l1
 // @consumer App batch preparation -> per-row held-viewport reader -> history row callback.
+it("leaves Cursor's other viewport checks open when its Page Up control could not run", async () => {
+  verifiedBatchFixture()
+  const ids = ["scrollback.accumulate", "scrollback.total-lines", "erase.screen.scrollback", "scrollback.alt-screen",
+    "scrollback.viewport-hold-output", "extensions.osc720-scroll-up"]
+  const pressed: string[] = []
+  const batch = await runProbeBatch({
+    ids,
+    subject: { kind: "term", id: "cursor", os: "macos", version: "3.35.4" },
+    ownedTerminal: geometryOwner(measured(24, 80)),
+    viewportScroll: { route: HOSTED_PAGE_ROUTES.cursor, press: async (key) => { pressed.push(key) } },
+  })
+  for (const id of ids.slice(1)) {
+    const row = batch.results.find((result) => result.featureId === id)
+    expect(row?.status).toBe("probe-todo")
+    expect(row?.attempt?.scope).toBe("none")
+    expect(row?.reason).toContain("Cursor Page Up")
+  }
+  expect(pressed).toEqual([])
+})
+
+it("hands a history row the program's own command that empties the history", async () => {
+  verifiedBatchFixture()
+  const first = ALL_PROBES.find((probe) => probe.id === "scrollback.accumulate")!
+  const original = { term: first.term, termNeedsGeometry: first.termNeedsGeometry }
+  const posted: string[] = []
+  delete first.termNeedsGeometry
+  first.term = async (ctx) => {
+    await ctx.viewportScroll!.clearHistory!()
+    return { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "fixture" }] }
+  }
+  try {
+    await runProbeBatch({
+      ids: ["scrollback.accumulate"],
+      subject: { kind: "term", id: "iterm2", os: "macos", version: "3.7.10" },
+      ownedTerminal: geometryOwner(measured(24, 80)),
+      viewportScroll: {
+        route: HOSTED_PAGE_ROUTES.iterm2,
+        press: async () => {},
+        clearHistory: async () => void posted.push("cleared"),
+      },
+    })
+    expect(posted).toEqual(["cleared"])
+  } finally {
+    Object.assign(first, original)
+  }
+})
+
+it("needs a picture of Cursor's own Page Up, not only a Supported, before its other viewport checks", async () => {
+  verifiedBatchFixture()
+  const first = ALL_PROBES.find((probe) => probe.id === "scrollback.accumulate")!
+  const original = { term: first.term, termWrites: first.termWrites, termNeedsGeometry: first.termNeedsGeometry }
+  const secondReason = async (observed: string) => {
+    first.termWrites = "query"
+    delete first.termNeedsGeometry
+    first.term = async () => ({
+      pass: true,
+      tests: [{ id: "criterion", status: "supported", reason: "fixture" }],
+      observation: { outcome: "supported", assertionType: "query_reply" },
+      assertions: [{ assertionType: "query_reply", kind: "positive", expected: "a scroll and return", observed }],
+    })
+    const batch = await runProbeBatch({
+      ids: ["scrollback.accumulate", "scrollback.total-lines"],
+      subject: { kind: "term", id: "cursor", os: "macos", version: "3.35.4" },
+      ownedTerminal: geometryOwner(measured(24, 80)),
+      viewportScroll: { route: HOSTED_PAGE_ROUTES.cursor, press: async () => {} },
+    })
+    expect(batch.results.find((row) => row.featureId === "scrollback.accumulate")?.status).toBe("supported")
+    return batch.results.find((row) => row.featureId === "scrollback.total-lines")?.reason
+  }
+  try {
+    expect(await secondReason(JSON.stringify(HOSTED_PAGE_ROUTES.cursor))).toContain("Cursor Page Up did not prove")
+  } finally {
+    Object.assign(first, original)
+  }
+})
+
 describe("held-viewport reader handoff (34693)", () => {
   const id = "scrollback.accumulate"
   const definition = ALL_PROBES.find((probe) => probe.id === id)!
@@ -1666,7 +2251,7 @@ it("lets the geometry refusal win over the no-pane-read declaration when geometr
   const batch = await runProbeBatch({
     ids: ["extensions.osc720-scroll-up"],
     subject: { kind: "term", id: "cursor", os: "darwin" },
-    ownedTerminal: { ...geometryOwner(noGeometry), scrollbackUnavailable: "no pane read on this app" },
+    ownedTerminal: { ...geometryOwner(noGeometry), scrollbackProbeTodo: "no pane read on this app" },
   })
   const row = batch.results.find((result) => result.featureId === "extensions.osc720-scroll-up")
   expect(row?.status).toBe("probe-todo")
@@ -1795,6 +2380,89 @@ describe("the position question before a press", () => {
     expect(pressed).toEqual(["a", "Up", "a", "Up", "a", "Up", "a"])
   })
 
+  // #34529, run 52871415766: a second tab had opened, and ten plain a's went into its shell.
+  it.each(["windows", "linux", "macos"] as const)("on %s, a plain a that never comes back ends the run after one press", async (os) => {
+    verifiedBatchFixture()
+    const { input } = slowTerminal({})
+    const pressed: string[] = []
+    const ran: string[] = []
+    const probes = ["device.primary-da", "device.secondary-da"].map((id) => ALL_PROBES.find((probe) => probe.id === id)!)
+    const originals = probes.map((probe) => probe.term)
+    try {
+      for (const probe of probes) {
+        probe.term = async (ctx) => {
+          ran.push(probe.id)
+          if (probe !== probes[0]) return notTestedResult("Later row", {})
+          for (let attempt = 0; attempt < 2; attempt += 1) await ctx.readInput!(/^a$/, 50, () => ctx.input!.injectKey("a"))
+          return notTestedResult("No key came back", {})
+        }
+      }
+      const run = runProbeBatch({
+        ids: probes.map((probe) => probe.id),
+        subject: { kind: "term", id: "windows-terminal", os },
+        ownedTerminal: geometryOwner(noGeometry),
+        input: { ...input, injectKey: async (key: string) => void pressed.push(key) },
+      })
+      await expect(run).rejects.toThrow('a plain "a" pressed in device.primary-da never came back')
+      expect(pressed).toEqual(["a"])
+      expect(ran).toEqual(["device.primary-da"])
+    } finally {
+      probes.forEach((probe, index) => (probe.term = originals[index]!))
+    }
+  })
+
+  it.each([
+    ["after a focus report", "\x1b[Ia"],
+    ["as a Kitty key", "\x1b[97u"],
+    ["as a capital", "A"],
+  ])("a plain a that arrives %s doesn't end the run", async (_name, arrives) => {
+    verifiedBatchFixture()
+    const { input } = slowTerminal({})
+    const probe = ALL_PROBES.find((entry) => entry.id === "device.primary-da")!
+    const original = probe.term
+    try {
+      probe.term = async (ctx) => {
+        await ctx.readInput!(/^a$/, 50, () => ctx.input!.injectKey("a"))
+        return notTestedResult("Something else came", {})
+      }
+      const batch = await runProbeBatch({
+        ids: [probe.id],
+        subject: { kind: "term", id: "windows-terminal", os: "windows" },
+        ownedTerminal: geometryOwner(noGeometry),
+        input: { ...input, injectKey: async () => void process.stdin.emit("data", Buffer.from(arrives)) },
+      })
+      expect(batch.results.find((row) => row.featureId === probe.id)?.status).toBe("probe-todo")
+    } finally {
+      probe.term = original
+    }
+  })
+
+  it("a missing a after a click or another key doesn't end the run", async () => {
+    verifiedBatchFixture()
+    const { input } = slowTerminal({})
+    const probe = ALL_PROBES.find((entry) => entry.id === "device.primary-da")!
+    const original = probe.term
+    try {
+      probe.term = async (ctx) => {
+        await ctx.readInput!(/^a$/, 50, async () => {
+          await ctx.input!.injectClick(1)
+          await ctx.input!.injectKey("a")
+        })
+        await ctx.readInput!(/^a$/, 50, () => ctx.input!.injectKey("ctrl+i"))
+        return notTestedResult("Both reads stayed empty", {})
+      }
+      const batch = await runProbeBatch({
+        ids: [probe.id],
+        subject: { kind: "term", id: "windows-terminal", os: "windows" },
+        ownedTerminal: geometryOwner(noGeometry),
+        input: { ...input, injectKey: async () => {} },
+      })
+      expect(batch.results.find((row) => row.featureId === probe.id)?.status).toBe("probe-todo")
+    } finally {
+      probe.term = original
+    }
+  })
+
   it("presses nothing and gives no result when the question stays unanswered", async () => {
     const { row, pressed } = await applicationCursor({ mute: true })
     expect(row).toMatchObject({ status: "probe-todo", reason: POSITION_UNANSWERED })
@@ -1810,9 +2478,9 @@ describe("the position question before a press", () => {
     let mute = false
     const presses: string[] = []
     process.stdout.write = ((chunk: string | Uint8Array) => {
-      if (Buffer.from(chunk).toString("utf8") === "\x1b[6n" && !mute) {
-        process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
-      }
+      const text = Buffer.from(chunk).toString("utf8")
+      if (!mute && text === "\x1b[6n") process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
+      if (!mute && text === "\x1b[5n") process.stdin.emit("data", Buffer.from("\x1b[0n"))
       return true
     }) as typeof process.stdout.write
     const input = {
@@ -2081,7 +2749,8 @@ describe("the position question before a press", () => {
           },
         },
       })
-      expect(seen).toEqual(["question", "Prior", "question", "click", "a", "question", "move", "question", "drag"])
+      const acts = ["Prior", "click", "a", "move", "drag"]
+      expect(seen).toEqual(acts.flatMap((act) => (act === "a" ? [act] : ["question", act])))
     } finally {
       definition.term = original
     }
@@ -2292,6 +2961,197 @@ it.each([
   )
 })
 
+// #34529: a Windows window has one title and no icon name, and only an owned run is graded from the console's trace.
+it.each([
+  { os: "windows", owned: true, icon: "unsupported", mark: "unsupported" },
+  { os: "linux", owned: true, icon: "probe-todo", mark: "unsupported" },
+  { os: "windows", owned: false, icon: "probe-todo", mark: "probe-todo" },
+] as const)("grades OSC 1 and OSC 3008 from what a $os run owns: $owned", async ({ os, owned, icon, mark }) => {
+  verifiedBatchFixture()
+  vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(owned)
+  let title = "incoming App title"
+  process.stdout.write = ((bytes: string) => {
+    const match = /^\x1b\][12];([^\x07]*)\x07$/.exec(bytes)
+    if (match) title = match[1]!
+    return true
+  }) as typeof process.stdout.write
+  const both = (body: string, verdict: "OK" | "FAIL") => ({ body, bel: verdict, st: verdict })
+  const ids = ["extensions.osc1-icon", "extensions.osc3008-context"]
+  const batch = await runProbeBatch({
+    ids,
+    subject: { kind: "term", id: "conhost", os },
+    ownedTerminal: { ...geometryOwner(noGeometry), readTitle: async () => title, titleRereads: 2 },
+    readParserTrace: async (commands) => ({
+      known: { ...both("2;t", "OK"), effect: true },
+      unknown: both("7779;n", "FAIL"),
+      commands: commands.map((body) => both(body, body.startsWith("3008") ? "FAIL" : "OK")),
+    }),
+  })
+  expect(ids.map((id) => batch.results.find((row) => row.featureId === id)?.status)).toEqual([icon, mark])
+  expect(title).toBe("incoming App title")
+})
+
+// @failure Run 52861588702: a row that writes nothing itself was graded from the console's trace without naming its
+//   reply, so the reader of finished runs refused the whole run ("extensions.notifications lacks bound negative
+//   assertion").
+// @level l1
+// @consumer the console's trace -> native recorder -> strict daemon capture reader.
+it("keeps every row the console's trace decides readable in the finished run", { timeout: 60_000 }, async () => {
+  verifiedBatchFixture()
+  const directory = mkdtempSync(join(tmpdir(), "terminfo-disposable-receipts-"))
+  receiptDirectories.push(directory)
+  const receipt = join(directory, "host-measured.json")
+  writeFileSync(receipt, JSON.stringify({ ...hostedLaunchReceipt(), appLaunch: undefined }))
+  process.env.TERMINFO_DISPOSABLE_RECEIPT = receipt
+  let title = "incoming App title"
+  process.stdout.write = ((bytes: string) => {
+    const match = /^\x1b\][012];([^\x07]*)\x07$/.exec(bytes)
+    if (match) title = match[1]!
+    answerPosition(bytes)
+    answerStatus(bytes)
+    return true
+  }) as typeof process.stdout.write
+  const both = (body: string, verdict: "OK" | "FAIL") => ({ body, bel: verdict, st: verdict })
+  const ids = ["extensions.osc0-icon-title", ...Object.keys(TRACED_COMMANDS)]
+  const batch = await runProbeBatch({
+    ids,
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    ownedTerminal: { ...geometryOwner(measured(24, 80)), readTitle: async () => title, titleRereads: 2 },
+    // OSC 11 has colored the whole console, so no picture after it has the calibrated background.
+    capture: async () => {
+      throw new Error(`projected frame modal background (18,52,86) ${BACKGROUND_NOT_CALIBRATED} (12,12,12)`)
+    },
+    readParserTrace: async (commands) => ({
+      known: { ...both("2;t", "OK"), effect: true },
+      unknown: both("7779;n", "FAIL"),
+      commands: commands.map((body) => both(body, "FAIL")),
+    }),
+  })
+  const { results } = decodeCollectorDraft("traced.json", JSON.stringify(asRun(batch)), manifest, sourceRevision).run
+  const statuses = ids.map((id) => [id, results.find((row) => row.featureId === id)?.status])
+  expect(statuses).toEqual(ids.map((id) => [id, id === ids[0] ? "supported" : "unsupported"]))
+})
+
+it("Piece 71: osc8 and osc52-read stay open when console trace reports OK; east-asian-ambiguous reads Windows OS locale (tag + 65001) without setting one", async () => {
+  verifiedBatchFixture()
+  const directory = mkdtempSync(join(tmpdir(), "terminfo-piece71-"))
+  receiptDirectories.push(directory)
+  const receipt = join(directory, "host-measured.json")
+  writeFileSync(receipt, JSON.stringify({ ...hostedLaunchReceipt(), appLaunch: undefined }))
+  process.env.TERMINFO_DISPOSABLE_RECEIPT = receipt
+  vi.stubEnv("LC_ALL", "")
+  vi.stubEnv("LC_CTYPE", "")
+  vi.stubEnv("LANG", "")
+
+  // 1. Trace OK on osc8 and osc52-read MUST stay open (never Yes).
+  const both = (body: string, verdict: "OK" | "FAIL") => ({ body, bel: verdict, st: verdict })
+  process.stdout.write = ((bytes: string) => {
+    answerPosition(bytes)
+    answerStatus(bytes)
+    return true
+  }) as typeof process.stdout.write
+  const traceOkBatch = await runProbeBatch({
+    ids: ["extensions.osc8", "extensions.osc52-read"],
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    ownedTerminal: geometryOwner(measured(24, 80)),
+    readParserTrace: async (commands) => ({
+      known: { ...both("2;t", "OK"), effect: true },
+      unknown: both("7779;n", "FAIL"),
+      commands: commands.map((body) => both(body, "OK")),
+    }),
+  })
+  const traceOkRun = decodeCollectorDraft("piece71-ok.json", JSON.stringify(asRun(traceOkBatch)), manifest, sourceRevision).run
+  for (const id of ["extensions.osc8", "extensions.osc52-read"]) {
+    expect(traceOkRun.results.find((row) => row.featureId === id)?.status).toBe("probe-todo")
+  }
+
+  // 2. east-asian-ambiguous Yes (width=1) and No (width=2) with read-only Windows OS locale (en-US + 65001),
+  //    plus Open when code page != 65001 or locale is unreadable.
+  const runAmbiguous = async (
+    sampleWidth: number,
+    readWindowsLocale: () => {
+      readonly locale: string | null
+      readonly languageTag: string | null
+      readonly outputCodePage: number | null
+      readonly reason?: string
+    },
+  ) => {
+    let row = 1
+    let col = 1
+    process.stdout.write = ((bytes: string) => {
+      if (bytes === "\x1b[2;1H") {
+        row = 2
+        col = 1
+      } else if (bytes.startsWith("\x1b[1;1H")) {
+        row = 1
+        const after = bytes.slice("\x1b[1;1H".length)
+        if (after === "A" || after === "\u00eb") col = 2
+        else if (after === "●") col = 1 + sampleWidth
+        else col = 1
+      } else if (bytes === "A") {
+        col += 1
+      } else if (bytes === "\x1b[6n") {
+        const reply = `\x1b[${row};${col}R`
+        queueMicrotask(() => process.stdin.emit("data", Buffer.from(reply)))
+      }
+      answerStatus(bytes)
+      return true
+    }) as typeof process.stdout.write
+    const batch = await runProbeBatch({
+      ids: ["unicode.east-asian-ambiguous"],
+      subject: { kind: "term", id: "conhost", os: "windows" },
+      ownedTerminal: geometryOwner(measured(24, 80)),
+      readWindowsLocale,
+    })
+    const decoded = decodeCollectorDraft(
+      "piece71-ea.json",
+      JSON.stringify(asRun(batch)),
+      manifest,
+      sourceRevision,
+    ).run
+    return {
+      batch,
+      row: decoded.results.find((r) => r.featureId === "unicode.east-asian-ambiguous"),
+      obs: batch.observations.find((o) => o.featureId === "unicode.east-asian-ambiguous"),
+    }
+  }
+
+  const yes = await runAmbiguous(1, () => ({ locale: "en-US.UTF-8", languageTag: "en-US", outputCodePage: 65001 }))
+  expect(yes.row?.status).toBe("supported")
+  expect(yes.obs?.note).toContain("languageTag=en-US")
+  expect(yes.obs?.note).toContain("outputCodePage=65001")
+  expect(yes.batch.assertions.find((a) => a.featureId === "unicode.east-asian-ambiguous")?.observed).toContain(
+    '"outputCodePage":65001',
+  )
+
+  const no = await runAmbiguous(2, () => ({ locale: "en-US.UTF-8", languageTag: "en-US", outputCodePage: 65001 }))
+  expect(no.row?.status).toBe("unsupported")
+  expect(no.obs?.note).toContain("languageTag=en-US")
+  expect(no.obs?.note).toContain("outputCodePage=65001")
+
+  const cjk = await runAmbiguous(2, () => ({ locale: "ja-JP.UTF-8", languageTag: "ja-JP", outputCodePage: 65001 }))
+  expect(cjk.row?.status).toBe("untestable")
+  expect(cjk.row?.reason).toContain("CJK")
+
+  const nonUtf8Cp = await runAmbiguous(1, () => ({
+    locale: null,
+    languageTag: "en-US",
+    outputCodePage: 437,
+    reason: "Windows console output code page is 437, not 65001 (UTF-8), for languageTag=en-US",
+  }))
+  expect(nonUtf8Cp.row?.status).toBe("probe-todo")
+  expect(nonUtf8Cp.row?.reason).toContain("437")
+
+  const unreadable = await runAmbiguous(1, () => ({
+    locale: null,
+    languageTag: null,
+    outputCodePage: null,
+    reason: "GetUserDefaultLocaleName failed with error 87",
+  }))
+  expect(unreadable.row?.status).toBe("probe-todo")
+  expect(unreadable.row?.reason).toContain("GetUserDefaultLocaleName")
+})
+
 // #32573: direct callback cases cannot detect a collector that drops or exposes a foreign title reader.
 it.each([false, true])("binds the title reader and its raw readings only to the owned run: %s", async (owned) => {
   vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(owned)
@@ -2497,10 +3357,21 @@ it.each([
   { forwarded: true, ownFrame: true, expected: "untestable" },
   { forwarded: false, ownFrame: true, expected: "unsupported" },
   { forwarded: true, ownFrame: false, expected: "probe-todo" },
-] as const)("attributes mux pixel negatives at the existing finalise site: $forwarded/$ownFrame", async (scenario) => {
+  { forwarded: false, ownFrame: true, colour: "38:2:221:221:221", expected: "unsupported" },
+  { forwarded: true, ownFrame: true, colour: "38:2:7:8:53", expected: "untestable" },
+  { forwarded: false, ownFrame: true, colour: "38:2:7:8:53", omitHandled: true, expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, colour: "38;2;7;8;53", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, colour: "38:2:7:8", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, colour: "38:2:7:8:53;7", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, colour: "38:2:7:8:256", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, code: "8", colour: "38:2:221:221:221", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, code: "53", colour: "38:2:7:8:53", expected: "probe-todo" },
+  { forwarded: true, ownFrame: true, code: "53", colour: "38:2:7:8:53", expected: "untestable" },
+] as const)("attributes mux pixel negatives at the existing finalise site (case %#)", async (scenario) => {
   verifiedBatchFixture()
   vi.spyOn(process.stdout, "write").mockReturnValue(true)
-  const id = "sgr.underline.curly"
+  const code = "code" in scenario ? scenario.code : "4:3"
+  const id = code === "8" ? "sgr.hidden" : code === "53" ? "sgr.overline" : "sgr.underline.curly"
   const definition = ALL_PROBES.find((probe) => probe.id === id)!
   const original = {
     term: definition.term,
@@ -2514,7 +3385,12 @@ it.each([
   const logPath = join(directory, "daemon.log")
   writeFileSync(logPath, "")
   const runId = "a".repeat(32)
+  const target = "select_graphic_rendition 4:3\n"
+  const handled = "select_graphic_rendition 7\n"
+  const colour = "colour" in scenario ? `select_graphic_rendition ${scenario.colour}\n` : ""
   const native = readFileSync(new URL("../fixtures/kitty-mux-sgr.txt", import.meta.url), "utf8")
+    .replace(target, colour + (scenario.forwarded ? target.replace("4:3", code) : ""))
+    .replace(handled, "omitHandled" in scenario ? "" : handled)
   const writes = JSON.parse(readFileSync(new URL("../fixtures/kitty-mux-sgr.trace.json", import.meta.url), "utf8")) as {
     calls: Array<{ args: [string] }>
   }
@@ -2548,8 +3424,8 @@ it.each([
     definition.termWrites = "query"
     delete definition.termNeedsGeometry
     definition.term = async (ctx) => {
-      for (const call of writes.calls) ctx.write(call.args[0])
-      appendFileSync(logPath, scenario.forwarded ? native : native.replace("select_graphic_rendition 4:3\n", ""))
+      for (const call of writes.calls) ctx.write(call.args[0].replace("[4:3m", "[" + code + "m"))
+      appendFileSync(logPath, native)
       const frames = [
         await ctx.capture!({ role: "control", label: "Prequalified plain sample" }),
         await ctx.capture!({ role: "target", label: "Prequalified pixel negative" }),
@@ -2614,11 +3490,19 @@ it.each([
       expect(batch.notTested.find((item) => item.featureId === id)).toBeUndefined()
     }
     if (scenario.expected === "unsupported") expect(result.reason).toMatch(/tmux.*did not forward/i)
-    if (scenario.expected !== "probe-todo") {
+    if ("code" in scenario && !scenario.forwarded) {
+      expect(result.reason).toContain("Kitty's terminal entry")
+      expect(result.tests.find((test) => test.id === "attribute")?.reason).toBe(result.reason)
+    } else if (scenario.expected === "probe-todo" && scenario.ownFrame) {
+      expect(result.reason).toContain(
+        "omitHandled" in scenario ? "handled control was not forwarded" : "Extended-colour",
+      )
+    }
+    if (scenario.expected !== "probe-todo" || "code" in scenario) {
       expect(JSON.parse(batch.rawReplies[`${id}.outerCommands`]!)).toMatchObject({
         status: "measured",
         targetSent: scenario.forwarded,
-        detail: { appended: scenario.forwarded ? native : native.replace("select_graphic_rendition 4:3\n", "") },
+        detail: { appended: native },
       })
       const retained = { ...asRun(batch), subject, intendedSubject: { kind: "mux", id: "tmux" } }
       const decoded = decodeCollectorDraft(
@@ -2771,7 +3655,7 @@ it("a verified disposable receipt runs the reset exchange and records its kind a
   const path = join(directory, "host-measured.json")
   writeFileSync(path, bytes)
   process.env.TERMINFO_DISPOSABLE_RECEIPT = path
-  // Background reset isolates disposable authority from the foreground pixel fallback's geometry.
+  // An app that answers the color questions. The measured size is for the pictures of one that doesn't.
   const replies = [
     "\x1b]11;rgb:0000/0000/0000\x07\x1b[?62;c",
     "\x1b]11;rgb:aa/bb/cc\x07\x1b[?62;c",
@@ -2787,6 +3671,7 @@ it("a verified disposable receipt runs the reset exchange and records its kind a
   const batch = await runProbeBatch({
     ids: ["extensions.osc111-reset-bg"],
     subject: { kind: "term", id: "kitty", os: "linux" },
+    ownedTerminal: geometryOwner(measured(24, 80)),
   })
   expect(batch.observations).toMatchObject([
     { featureId: "extensions.osc111-reset-bg", outcome: "supported", assertionType: "query_reply" },
@@ -2863,13 +3748,14 @@ it("names the absent app receipt on a hosted Linux collection", async () => {
 })
 
 it("authorizes write probes and records receipt kind and digest when disposable-only receipt is presented", async () => {
+  verifiedBatchFixture()
   const directory = mkdtempSync(join(tmpdir(), "terminfo-disposable-receipts-"))
   receiptDirectories.push(directory)
   const bytes = JSON.stringify(validContainerReceipt())
   const path = join(directory, "host-measured.json")
   writeFileSync(path, bytes)
   process.env.TERMINFO_DISPOSABLE_RECEIPT = path
-  // Background reset isolates disposable authority from the foreground pixel fallback's geometry.
+  // An app that answers the color questions. The measured size is for the pictures of one that doesn't.
   const replies = [
     "\x1b]11;rgb:0000/0000/0000\x07\x1b[?62;c",
     "\x1b]11;rgb:aa/bb/cc\x07\x1b[?62;c",
@@ -2885,6 +3771,7 @@ it("authorizes write probes and records receipt kind and digest when disposable-
   const batch = await runProbeBatch({
     ids: ["extensions.osc111-reset-bg"],
     subject: { kind: "term", id: "kitty", os: "linux" },
+    ownedTerminal: geometryOwner(measured(24, 80)),
   })
   expect(batch.observations).toMatchObject([
     { featureId: "extensions.osc111-reset-bg", outcome: "supported", assertionType: "query_reply" },
@@ -3814,7 +4701,8 @@ it("keeps actual query evidence but downgrades its explicit result after a measu
 
 // #33054: a resize re-labels the row resized-capture, so a branch witness on its negative would disagree with the
 // row's branch and the parser would refuse the whole run. The collector keeps the assertion and drops the witness.
-it("drops a branch witness from a negative whose capture resized, so the run still parses", async () => {
+// The calls that decided it (#48558) go with it: the check now says the capture resized, which no call shows.
+it("drops a branch witness and the deciding calls from a negative whose capture resized, so the run still parses", async () => {
   verifiedBatchFixture()
   const definition = ALL_PROBES.find((item) => item.id === "device.primary-da")!
   const original = { needs: definition.termNeedsGeometry, term: definition.term }
@@ -3823,6 +4711,7 @@ it("drops a branch witness from a negative whose capture resized, so the run sti
   // The real callback runs its DA query, so the row keeps its retained raw payload; its result is replaced.
   definition.term = async (...args: Parameters<NonNullable<typeof original.term>>) => {
     await original.term!(...args)
+    const read = await args[0].queryCursorPosition()
     return {
       pass: false,
       criterionBranch: "colour-no-attribute-witness",
@@ -3842,6 +4731,7 @@ it("drops a branch witness from a negative whose capture resized, so the run sti
             rectangle: { x: 1, y: 2, width: 3, height: 4 },
             frames: { seed: digest("a"), expected: digest("b"), noAttribute: digest("b") },
           },
+          [DECIDED_ON]: { read: read! },
         },
       ],
     }
@@ -3849,6 +4739,7 @@ it("drops a branch witness from a negative whose capture resized, so the run sti
   let reads = 0
   process.stdout.write = ((text: string) => {
     if (text === "\x1b[c") process.stdin.emit("data", Buffer.from("\x1b[?62;4c"))
+    answerPosition(text)
     return true
   }) as typeof process.stdout.write
   try {
@@ -3862,6 +4753,7 @@ it("drops a branch witness from a negative whose capture resized, so the run sti
     expect(batch.assertions).toHaveLength(1)
     expect(batch.assertions[0]).toMatchObject({ kind: "negative", note: expect.stringContaining("resized") })
     expect(batch.assertions[0]).not.toHaveProperty("witness")
+    expect(batch.assertions[0]).not.toHaveProperty("decidingCalls")
     const decoded = decodeCollectorDraft("resized-witness.json", JSON.stringify(asRun(batch)), manifest, sourceRevision)
     expect(decoded.run.assertions).toEqual(batch.assertions)
   } finally {
@@ -4238,13 +5130,25 @@ it("grades cursor.shape and cursor.reverse-wrap when each declares its measured-
   const originalWrite = process.stdout.write
   // cursor.shape asks for its own cell first (row 2, column 3) and needs no key: a run without the keyboard is
   // exactly the run that used to end before its first picture. Then mode 45 set: home, wrapped, reversed to the
-  // last column. Mode 45 reset: wrapped again, held at column 1.
-  const replies = ["\x1b[2;3R", "\x1b[1;1R", "\x1b[2;2R", "\x1b[1;61R", "\x1b[2;2R", "\x1b[2;1R"]
+  // last column; mode 45 reset: wrapped again, held at column 1; then hard line break with mode 45 set and reset.
+  const replies = [
+    "\x1b[2;3R",
+    "\x1b[1;1R",
+    "\x1b[2;2R",
+    "\x1b[1;61R",
+    "\x1b[2;2R",
+    "\x1b[2;1R",
+    "\x1b[6;1R",
+    "\x1b[6;1R",
+    "\x1b[6;1R",
+    "\x1b[6;1R",
+  ]
   process.stdout.write = ((text: string) => {
     if (text === "\x1b[6n") {
       const reply = replies.shift()
       if (reply) process.stdin.emit("data", Buffer.from(reply))
     }
+    answerStatus(text)
     return true
   }) as typeof process.stdout.write
   const geometry = { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 }
@@ -4995,6 +5899,29 @@ it("does not use a headless-only marker to grade an app callback exception", asy
   }
 })
 
+// A covered window, or one left in another size, would be measured by every row that follows (@cto 3acd596a, 1fefd874).
+it.each([POINTER_OVER_OTHER_WINDOW, WINDOW_SIZE_LOST])("ends the batch instead of grading the row: %s", async (state) => {
+  verifiedBatchFixture()
+  const probes = ALL_PROBES.filter((probe) => probe.term && !probe.termNeedsGeometry).slice(0, 2)
+  const originals = probes.map((probe) => ({ probe, term: probe.term }))
+  const after = vi.fn(async () => ({ pass: true, observation: { outcome: "supported", assertionType: "query_reply" } }) as const)
+  try {
+    probes[0]!.term = async () => {
+      throw new Error(`macOS input: ${state}: window 9`)
+    }
+    probes[1]!.term = after
+    const run = runProbeBatch({
+      ids: probes.map((probe) => probe.id),
+      subject: { kind: "term", id: "iterm2", os: "macos" },
+      ownedTerminal: geometryOwner(measured(24, 80)),
+    })
+    await expect(run).rejects.toThrow(state)
+    expect(after).not.toHaveBeenCalled()
+  } finally {
+    for (const { probe, term } of originals) probe.term = term
+  }
+})
+
 // A live fixture must bind its independent X11 events to the same feature trace, after pixel checkpoints.
 it.each(["start", "read", "write"])(
   "keeps a transient clipboard %s custody refusal and stops the batch",
@@ -5090,6 +6017,36 @@ it("#44175: the text-colour rows run after every other picture row, before the c
     "extensions.osc52-read",
     "modes.deccolm",
     "editing.decrqcra",
+    "extensions.iterm2-images",
+  ])
+})
+
+it("reads iTerm2's clipboard after everything else, and runs iTerm2's text-colour rows after orderedConsent (#34529 Piece 23)", () => {
+  const order = (app?: string, ids?: string[]) => selectAppProbes(ids, app).selected.map((probe) => probe.id)
+  expect(order("iterm2").slice(-9)).toEqual([
+    "extensions.osc52-write",
+    "modes.deccolm",
+    "editing.decrqcra",
+    "extensions.iterm2-images",
+    "extensions.osc110-reset-fg",
+    "extensions.osc30001-color-stack-push",
+    "extensions.osc30101-color-stack-pop",
+    "extensions.osc52-clipboard",
+    "extensions.osc52-read",
+  ])
+  expect(order("iterm2").toSorted()).toEqual(order().toSorted())
+  expect(order("ghostty")).toEqual(order())
+  const own = ["extensions.osc52-read", "extensions.osc110-reset-fg", "extensions.iterm2-images", "sgr.bold"]
+  expect(order("iterm2", own)).toEqual([
+    "sgr.bold",
+    "extensions.iterm2-images",
+    "extensions.osc110-reset-fg",
+    "extensions.osc52-read",
+  ])
+  expect(order("ghostty", own)).toEqual([
+    "sgr.bold",
+    "extensions.osc110-reset-fg",
+    "extensions.osc52-read",
     "extensions.iterm2-images",
   ])
 })
@@ -5213,16 +6170,19 @@ it("#31741 builds a Mac subject from the producer's os word, not the darwin lite
 const defaultClipboardCases: Array<{
   name: string
   featureId?: string
-  profile?: LinuxClipboardAdapter["profile"]
+  profile?: ClipboardAdapter["profile"]
   subject?: { kind: "term" | "lib" | "mux"; id: string; os: string }
   targetless?: boolean
   mismatched?: boolean
   unowned?: boolean
-  attached?: boolean
-  attachedMux?: "tmux" | "screen"
+  attached?: boolean | "terminal-only" | "clipboard-only"
+  attachedMux?: "tmux" | "screen" | "zellij" | "herdr"
   refuseWrite?: boolean
   nullMode2004?: boolean
-  pasteboard?: "darwin"
+  pasteboard?: "darwin" | "windows"
+  menuPaste?: boolean
+  /** The app's own Command-V on a rented Mac (#34529). */
+  macPaste?: boolean
   /** The app the recorded pasteboard belongs to; defaults to the subject's own id. */
   pasteboardApp?: string
   /** The declined row must name these, instead of claiming the run had no fixture (#31741). */
@@ -5231,6 +6191,10 @@ const defaultClipboardCases: Array<{
   noPrimary?: boolean
   /** What the app's own documentation says a read does as shipped. */
   readDefault?: "ask" | "deny" | "absent"
+  /** Another row of the same run. */
+  beside?: string
+  /** The app is asked, its question stays unanswered, and the row stays open. */
+  asks?: boolean
   eligible: boolean
 }> = [
   { name: "direct Kitty default paste", eligible: true },
@@ -5278,6 +6242,18 @@ const defaultClipboardCases: Array<{
     nullMode2004: true,
     eligible: true,
   },
+  // #34529: both were refused by name, although the launcher proves their attachment like the other two.
+  ...(["zellij", "herdr"] as const).flatMap((id) =>
+    ["extensions.clipboard-paste", "modes.bracketed-paste", "extensions.osc52-write"].map((featureId) => ({
+      name: `verified ${id} default ${featureId}`,
+      featureId,
+      subject: { kind: "mux" as const, id, os: "linux", outerTerminal: "kitty" },
+      attachedMux: id,
+      // Zellij answers nothing about mode 2004 (run f6a218a1), so there it is set blind, as for Screen.
+      nullMode2004: id === "zellij",
+      eligible: true,
+    })),
+  ),
   { name: "default OSC52 write", featureId: "extensions.osc52-write", eligible: true },
   {
     name: "default OSC52 write on other Linux app",
@@ -5371,12 +6347,30 @@ const defaultClipboardCases: Array<{
     eligible: false,
   },
   ...(["ask", "absent"] as const).map((readDefault) => ({
-    name: `default OSC52 read where the documented default is ${readDefault}`,
+    name: `default OSC52 read beside another row where the documented default is ${readDefault}`,
     featureId: "extensions.osc52-read",
     subject: { kind: "term" as const, id: "kitty", os: "linux" },
     readDefault,
+    beside: "device.primary-da",
     eligible: false,
   })),
+  // #34529: only alone, because an open question could cover another row's picture.
+  {
+    name: "default OSC52 read alone where the documented default is absent",
+    featureId: "extensions.osc52-read",
+    subject: { kind: "term", id: "wezterm", os: "linux" },
+    readDefault: "absent",
+    eligible: false,
+  },
+  {
+    name: "default OSC52 read alone, which puts Ghostty's own question on screen",
+    featureId: "extensions.osc52-read",
+    subject: { kind: "term", id: "ghostty", os: "linux" },
+    readDefault: "ask",
+    asks: true,
+    expectRefusalNames: ["default asks the user; the prompt was not answered"],
+    eligible: false,
+  },
   {
     name: "unverified mux subject without attachment proof",
     subject: { kind: "mux", id: "tmux", os: "linux" },
@@ -5465,6 +6459,108 @@ const defaultClipboardCases: Array<{
     pasteboardApp: "cmux",
     expectRefusalNames: ["belongs to", "cmux", "not to the run subject", "iterm2"],
     eligible: false,
+  },
+  ...["extensions.clipboard-paste", "modes.bracketed-paste"].map((featureId) => ({
+    name: `hosted console menu for ${featureId}`,
+    featureId,
+    subject: { kind: "term" as const, id: "conhost", os: "windows" },
+    pasteboard: "windows" as const,
+    menuPaste: true,
+    targetless: true,
+    eligible: true,
+  })),
+  // Terminal.app and Warp answer nothing about mode 2004, so there it is set blind, as for Screen (#34529).
+  ...["iterm2", "terminal-app", "warp", "cmux", "cursor", "com.microsoft.VSCode"].flatMap((id) =>
+    ["extensions.clipboard-paste", "modes.bracketed-paste"].map((featureId) => ({
+      name: `rented Mac, ${id}, Command-V for ${featureId}`,
+      featureId,
+      subject: { kind: "term" as const, id, os: MACOS },
+      pasteboard: "darwin" as const,
+      macPaste: true,
+      nullMode2004: id === "terminal-app" || id === "warp",
+      targetless: true,
+      eligible: true,
+    })),
+  ),
+  {
+    name: "rented Mac, an app whose paste key nobody read",
+    subject: { kind: "term", id: "alacritty", os: MACOS },
+    pasteboard: "darwin",
+    macPaste: true,
+    targetless: true,
+    eligible: false,
+    expectRefusalNames: ["reviewed", "paste"],
+  },
+  {
+    name: "hosted console OSC52 write without a paste command",
+    featureId: "extensions.osc52-write",
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    pasteboard: "windows",
+    targetless: true,
+    eligible: true,
+  },
+  {
+    name: "hosted console without a reviewed paste command",
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    pasteboard: "windows",
+    targetless: true,
+    eligible: false,
+    expectRefusalNames: ["reviewed", "paste"],
+  },
+  {
+    name: "hosted console with a different pasteboard app",
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    pasteboard: "windows",
+    pasteboardApp: "windows-terminal",
+    menuPaste: true,
+    eligible: false,
+    expectRefusalNames: ["belongs to", "windows-terminal", "conhost"],
+  },
+  {
+    name: "Windows pasteboard with an otherwise eligible Linux subject",
+    subject: { kind: "term", id: "kitty", os: "linux" },
+    pasteboard: "windows",
+    menuPaste: true,
+    eligible: false,
+  },
+  {
+    name: "Windows pasteboard with a multiplexer attached",
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    pasteboard: "windows",
+    menuPaste: true,
+    attached: true,
+    eligible: false,
+  },
+  {
+    name: "Windows pasteboard when only the terminal reports a multiplexer",
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    pasteboard: "windows",
+    menuPaste: true,
+    attached: "terminal-only",
+    eligible: false,
+  },
+  {
+    name: "Windows pasteboard when only the clipboard reports a multiplexer",
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    pasteboard: "windows",
+    menuPaste: true,
+    attached: "clipboard-only",
+    eligible: false,
+  },
+  {
+    name: "Windows pasteboard on a different Windows app even when the app field matches",
+    subject: { kind: "term", id: "windows-terminal", os: "windows" },
+    pasteboard: "windows",
+    menuPaste: true,
+    eligible: false,
+  },
+  {
+    name: "Darwin pasteboard has no implicit paste key",
+    subject: { kind: "term", id: "iterm2", os: MACOS },
+    pasteboard: "darwin",
+    targetless: true,
+    eligible: false,
+    expectRefusalNames: ["reviewed", "paste"],
   },
   { name: "targetless receipt", targetless: true, eligible: false },
   {
@@ -5573,7 +6669,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
         }),
       trace,
       verify,
-    )) as LinuxClipboardAdapter["withClipboardFixture"])
+    )) as ClipboardAdapter["withClipboardFixture"])
   const processIdentity = { pid: 42, startTicks: "1", ttyRdev: 34816 }
   const muxAttachmentProof = attachedMux
     ? {
@@ -5599,7 +6695,18 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
         session: "fixture",
       }
     : undefined
-  const clipboard: LinuxClipboardAdapter = {
+  const menuPress = vi.fn(async () => {
+    const text = bracketedPaste ? `\x1b[200~${clipboardText}\x1b[201~` : clipboardText
+    process.stdin.emit("data", Buffer.from(text))
+  })
+  // Each key pastes the selection its real binding reads: Shift+Insert PRIMARY, Ctrl+Shift+V CLIPBOARD.
+  const injectKey = vi.fn(async (keys: string) => {
+    const pasted = keys === "shift+Insert" ? primaryText : clipboardText
+    const text = keys === "a" ? "a" : bracketedPaste ? `\x1b[200~${pasted}\x1b[201~` : pasted
+    process.stdin.emit("data", Buffer.from(text))
+  })
+  const macRoute = scenario.macPaste ? darwinPasteRoute(subject.id, injectKey) : undefined
+  const clipboard: ClipboardAdapter = {
     profile: scenario.profile ?? "default",
     config: "fixture",
     permissions: "clipboard: read=default,write=default",
@@ -5609,6 +6716,10 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
       pasteboard: scenario.pasteboard,
       pasteboardApp: scenario.pasteboardApp ?? (subject.kind === "term" ? subject.id : "kitty"),
     }),
+    ...(scenario.menuPaste && {
+      pasteRoute: { selection: "clipboard" as const, label: "Edit > Paste", press: menuPress, binding: "own menu" },
+    }),
+    ...(macRoute && { pasteRoute: macRoute }),
     assertOwned: async () => {},
     readTitle: async () => {
       throw new Error("This clipboard fixture has no title reader")
@@ -5616,14 +6727,8 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     dispose: async () => {},
     withClipboardFixture,
     ...(!scenario.noPrimary && { withPrimaryFixture }),
-    ...(muxAttachmentProof && { muxAttachmentProof }),
+    ...(muxAttachmentProof && scenario.attached !== "terminal-only" && { muxAttachmentProof }),
   }
-  // Each key pastes the selection its real binding reads: Shift+Insert PRIMARY, Ctrl+Shift+V CLIPBOARD.
-  const injectKey = vi.fn(async (keys: string) => {
-    const pasted = keys === "shift+Insert" ? primaryText : clipboardText
-    const text = keys === "a" ? "a" : bracketedPaste ? `\x1b[200~${pasted}\x1b[201~` : pasted
-    process.stdin.emit("data", Buffer.from(text))
-  })
   const featureId = scenario.featureId ?? "extensions.clipboard-paste"
   const isOsc52 = featureId.startsWith("extensions.osc52-")
   const isOsc52WriteOrRoundtrip = featureId === "extensions.osc52-write" || featureId === "extensions.osc52-clipboard"
@@ -5633,10 +6738,14 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
       ? appSemanticDeclarations({ kind: "term", id: "xterm", version: "411", os: "linux" })
       : undefined
   const collected = runProbeBatch({
-    ids: [featureId],
+    ids: [featureId, ...(scenario.beside ? [scenario.beside] : [])],
     subject,
     captureRunId: "a".repeat(32),
-    ownedTerminal: { ...geometryOwner(measured(24, 80)), clipboard, ...(muxAttachmentProof && { muxAttachmentProof }) },
+    ownedTerminal: {
+      ...geometryOwner(measured(24, 80)),
+      clipboard,
+      ...(muxAttachmentProof && scenario.attached !== "clipboard-only" && { muxAttachmentProof }),
+    },
     input: { injectKey, injectClick: async () => {} },
     ...(appDeclarations && { appDeclarations }),
   })
@@ -5676,7 +6785,12 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
         // The row says how it was measured: selection and key are in its evidence (@cto a4ec8fe2 condition 2).
         const route = isXtermPaste
           ? { selection: "primary", key: "shift+Insert" }
-          : { selection: "clipboard", key: "ctrl+shift+v" }
+          : { selection: "clipboard", key: macRoute?.label ?? (scenario.menuPaste ? "Edit > Paste" : "ctrl+shift+v") }
+        if (scenario.menuPaste) {
+          expect(batch.assertions.find((assertion) => assertion.featureId === featureId)?.expected).toContain(
+            "SendInput",
+          )
+        }
         expect(batch.assertions.find((assertion) => assertion.featureId === featureId)).toMatchObject({
           action: `clipboard-paste:${route.selection}:${route.key}`,
         })
@@ -5735,18 +6849,19 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
         }),
       )
     } else {
-      expect(batch.assertions).toEqual([])
+      expect(batch.assertions.filter((assertion) => assertion.featureId === featureId)).toEqual([])
     }
   }
-  expect(withClipboardFixture).toHaveBeenCalledTimes(scenario.eligible && !isXtermPaste ? 1 : 0)
+  expect(withClipboardFixture).toHaveBeenCalledTimes((scenario.eligible && !isXtermPaste) || scenario.asks ? 1 : 0)
   expect(withPrimaryFixture).toHaveBeenCalledTimes(scenario.eligible && isXtermPaste ? 1 : 0)
-  const pasteKey = isXtermPaste ? "shift+Insert" : "ctrl+shift+v"
+  const pasteKey = macRoute?.label ?? (isXtermPaste ? "shift+Insert" : "ctrl+shift+v")
   expect(injectKey.mock.calls.map(([keys]) => keys)).toEqual(
-    scenario.eligible && !isOsc52 ? ["a", pasteKey, pasteKey, pasteKey] : [],
+    scenario.eligible && !isOsc52 ? (scenario.menuPaste ? ["a"] : ["a", pasteKey, pasteKey, pasteKey]) : [],
   )
+  expect(menuPress).toHaveBeenCalledTimes(scenario.menuPaste && scenario.eligible ? 3 : 0)
   expect(clipboardText).toBe(baseline)
   expect(primaryText).toBe(primaryBaseline)
-  if (scenario.eligible && isOsc52) {
+  if ((scenario.eligible && isOsc52) || scenario.asks) {
     expect(writes.join("")).toContain("\x1b]52;c;")
   } else {
     expect(writes.join("")).not.toContain("\x1b]52;")
@@ -5967,6 +7082,7 @@ it("retains SGR capture source shape and pixel-geometry refusal for strict offli
     if (value.includes("\x1bP$qm")) {
       process.stdin.emit("data", Buffer.from(`\x1bP1$r${sgrState}m\x1b\\\x1b[?1;2c`))
     }
+    answerStatus(value)
     return true
   }) as typeof process.stdout.write
   const capture = vi.fn(async () => {
@@ -7873,6 +8989,7 @@ it.each([25, 7].flatMap((missing) => ["reply", "malformed", "timeout"].map((diag
       const index = plain.indexOf(text)
       if (index >= 0 && raw[index]) process.stdin.emit("data", Buffer.from(raw[index]!))
       if (text === "\x1b[c") process.stdin.emit("data", Buffer.from(da1))
+      answerStatus(text)
       return true
     }) as typeof process.stdout.write)
     const capture = vi.fn(async () => {
@@ -7897,12 +9014,18 @@ it.each([25, 7].flatMap((missing) => ["reply", "malformed", "timeout"].map((diag
         queries: [
           { sequence: "\x1b[?25$p\x1b[c" },
           { sequence: "\x1b[?7$p\x1b[c" },
-          ...plain.map((sequence, index) => ({
-            sequence,
-            raw: raw[index],
-            rawBase64: Buffer.from(raw[index]!).toString("base64"),
-            reason: diagnostic === "reply" ? "reply" : "timeout",
-          })),
+          ...plain.flatMap((sequence, index) => [
+            // The first question got no usable answer, so the status question goes out before the second.
+            ...(index === 1 && diagnostic !== "reply"
+              ? [{ sequence: "\x1b[5n", raw: "\x1b[0n", reason: "reply" }]
+              : []),
+            {
+              sequence,
+              raw: raw[index],
+              rawBase64: Buffer.from(raw[index]!).toString("base64"),
+              reason: diagnostic === "reply" ? "reply" : "timeout",
+            },
+          ]),
         ],
       })
       if (diagnostic !== "reply") {
@@ -8241,6 +9364,7 @@ it.each([
     if ((id === "cursor.shape" || id === "modes.alt-screen.exit") && bytes === "\x1b[6n") {
       process.stdin.emit("data", Buffer.from(cursorReply))
     }
+    answerStatus(bytes)
     if (/^\x1b\[\d+;\d+H.$/.test(bytes)) witness = bytes.slice(-1)
     return true
   }) as typeof process.stdout.write
@@ -8554,6 +9678,8 @@ it("a callback that outlives its wall cannot write while the next probe runs and
     slow.wallMs = 80
     slow.term = async (source) => {
       source.write("\x1b[c")
+      source.write("\x1b[?1049h\x1b[?1000;1006h\x1b[?25l")
+      source.write("\x1b[?1006l\x1b[?7h")
       order.push("slow:before-hang")
       await afterTheWall
       order.push("slow:late-write")
@@ -8563,8 +9689,10 @@ it("a callback that outlives its wall cannot write while the next probe runs and
     next.termWrites = "query"
     delete next.termNeedsDisposable
     next.wallMs = 20_000
+    let beforeNext: string[] = []
     next.term = async (source) => {
       order.push("next:started")
+      beforeNext = [...ttyWrites]
       source.write("\x1b[5n")
       return { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "next ran after the wall" }] }
     }
@@ -8574,6 +9702,7 @@ it("a callback that outlives its wall cannot write while the next probe runs and
       out: { write: (text: string) => ttyWrites.push(text) } as unknown as NodeJS.WriteStream,
       ownedTerminal: geometryOwner(measured(30, 100)),
     })
+    expect.soft(beforeNext).toContain("\x1b[?1049l\x1b[?1000l\x1b[?25h")
     const row = batch.results.find((result) => result.featureId === slow.id)!
     const nextRow = batch.results.find((result) => result.featureId === next.id)!
     expect.soft(nextRow.status).toBe("probe-todo")
@@ -9798,6 +10927,71 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
     expect(cursor).toBe(true)
   })
 
+  it.each([
+    [0, 100, "normal", "unsupported"],
+    [4, 100, "normal", "unsupported"],
+    [4, 320, "normal", "unsupported"],
+    [4, 100, "changed reply", "probe-todo"],
+    [0, 100, "silent", "unsupported"],
+    [2, 100, "normal", "probe-todo"],
+    [0, 101, "normal", "probe-todo"],
+    [0, 100, "late control", "probe-todo"],
+    [0, 100, "changed reply", "probe-todo"],
+    [0, 100, "changed baseline", "probe-todo"],
+  ] as const)(
+    "only three timely visible paints qualify a missing hold (Ps %s, last picture %s ms, %s)",
+    async (ps, last, behavior, expected) => {
+      const { source, writes } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 }, ps)
+      const write = source.write
+      const capture = source.capture!
+      let clock = 0
+      let targets = 0
+      source.now = () => clock
+      source.captureDuringSettle = true
+      if (behavior === "silent") source.queryWithSentinel = async () => null
+      if (behavior === "changed reply") {
+        source.queryWithSentinel = async (_, pattern) => pattern.exec(`\x1b[?2026;${targets === 0 ? ps : 2}$y`)
+      }
+      source.write = (text) => write(text.replace("\x1b[?2026h", ""))
+      source.capture = async (request) => {
+        const frame = await capture(request)
+        if (frame.kind === "text-cells") throw new Error("The held paint is compared in pixel frames")
+        const slow = behavior === "late control" && request.label.endsWith(" control") && targets === 2
+        const delay = request.role === "target" && ++targets === (ps === 4 ? 1 : 3) ? last : slow ? 101 : 70
+        const capturedAt = clock + (request.settleMs ?? 150) + delay
+        clock = capturedAt + 130
+        if (behavior === "changed baseline" && targets === 2 && request.label.endsWith(" cleared")) {
+          return { ...frame, capturedAt, pixelsDigest: "sha256:other" }
+        }
+        return { ...frame, capturedAt }
+      }
+      const result = await definition().term!(source)
+      expect(result.observation?.outcome ?? result.tests?.[0]?.status).toBe(expected)
+      if (ps === 4 && expected === "unsupported") expect(result.observation?.assertionType).toBe("query_reply")
+      if (ps === 0) expect(targets).toBe(3)
+      expect(writes.at(-1)).toContain("\x1b[?2026l")
+    },
+  )
+
+  it("keeps a visible hold open when the terminal reports mode 2026 permanently reset", async () => {
+    const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 }, 4)
+    const result = await definition().term!(source)
+    expect(result.observation).toBeUndefined()
+    expect(result.tests?.[0]?.status).toBe("probe-todo")
+    expect(result.note).toContain("permanently reset")
+  })
+
+  it("leaves early paint open when the terminal reports mode 2026 available with a flush timeout", async () => {
+    const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 }, 2)
+    source.syncOutputFlushMs = 10_000
+    const write = source.write
+    source.write = (text) => write(text.replace("\x1b[?2026h", ""))
+    const result = await definition().term!(source)
+    expect(result.observation).toBeUndefined()
+    expect(result.tests?.[0]?.status).toBe("probe-todo")
+    expect(result.note).toContain("reports mode 2026 available")
+  })
+
   it("a subject without the hold flag only records the DECRPM reply", async () => {
     const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 })
     delete source.syncOutputRenderedHold
@@ -9812,7 +11006,7 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
     "34568: no-DECRPM rendered hold replays through viprobe call-log and finalizes cleanly (%s)",
     async (mode) => {
       const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 })
-      source.mux = "screen"
+      source.mux = "tmux"
       source.queryWithSentinel = async () => null
       if (mode === "ignores-hold") {
         let shown = false
@@ -9875,11 +11069,8 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
         expect(finalized.assertionType).toBe("screenshot")
         expect(finalized.reason).toContain("no DECRPM 2026 reply; decided by same-run paint pair")
       } else {
-        expect(finalized.status).toBe("untestable")
-        expect(isDeclaredUntestable(finalized)).toBe(true)
-        expect(finalized.reason).toContain("DECRPM 2026 got no reply")
-        expect(finalized.reason).toContain("same-run paint pair showed no hold")
-        expect(finalized.reason).toContain("under screen")
+        expect(finalized.status).toBe("probe-todo")
+        expect(finalized.reason).toContain("are required to rule out a hold")
       }
     },
   )
@@ -10039,5 +11230,370 @@ describe("OSC 8 app link read", () => {
     const none = await arm(source([null, null, null, null, null, null]))
     expect(none.notTested?.noObservable).toBe(NO_SAME_PATH_CONTROL)
     expect((await arm(source())).tests?.[0]?.status).toBe("probe-todo")
+  })
+})
+
+// @failure A question that ran out of time left its answer owed, and the next row read that late answer as its own:
+//   unicode.tab-stops read Unsupported because the wide-character row before it had stalled (#34529).
+// @level l1
+// @consumer runProbeBatch -> the owed answer in tty.ts -> the next row's grade
+describe("a row after an answer that came too late", () => {
+  const WIDE = "unicode.wrap-boundary"
+  const TABS = "unicode.tab-stops"
+  /** What the two rows ask in turn: the edge, the wrapped letters, the wide character; the letter, the tab. */
+  const POSITIONS = ["\x1b[1;80R", "\x1b[2;2R", "\x1b[2;3R", "\x1b[1;2R", "\x1b[1;10R"]
+
+  /** Keeps quiet from question `stall` on: for good, or until something else is asked, and then answers in order. */
+  function stallingTerminal(positions: readonly string[], stall: number, wakes: boolean) {
+    const asked: string[] = []
+    const left = [...positions]
+    const waiting: string[] = []
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const sent = Buffer.from(chunk).toString("utf8")
+      const answer =
+        sent === "\x1b[6n" ? left.shift() : { "\x1b[5n": "\x1b[0n", "\x1b[c": "\x1b[?62;4c" }[sent as "\x1b[c"]
+      if (answer === undefined) return true
+      asked.push(sent)
+      waiting.push(answer)
+      const quiet = asked.length === stall + 1 || (asked.length > stall && !wakes)
+      if (!quiet) for (const late of waiting.splice(0)) process.stdin.emit("data", Buffer.from(late))
+      return true
+    }) as typeof process.stdout.write
+    return asked
+  }
+
+  async function run(ids: string[]) {
+    verifiedBatchFixture()
+    vi.mocked(measureUtf8Decoding).mockResolvedValue("utf8")
+    vi.useFakeTimers()
+    try {
+      const [batch] = await Promise.all([
+        runProbeBatch({
+          ids,
+          subject: { kind: "term", id: "xterm", version: "414", os: "linux" },
+          ownedTerminal: geometryOwner(measured(24, 80)),
+        }),
+        vi.runAllTimersAsync(),
+      ])
+      return { batch, row: (id: string) => batch.results.find(({ featureId }) => featureId === id)! }
+    } finally {
+      vi.useRealTimers()
+      vi.mocked(measureUtf8Decoding).mockRestore()
+    }
+  }
+
+  it("is graded from its own answer once the late one has come", async () => {
+    const asked = stallingTerminal(POSITIONS, 2, true)
+    const { batch, row } = await run([WIDE, TABS])
+    expect(["supported", "unsupported"]).not.toContain(row(WIDE).status)
+    expect(row(TABS).status).toBe("supported")
+    expect(asked).toEqual(["\x1b[6n", "\x1b[6n", "\x1b[6n", "\x1b[5n", "\x1b[6n", "\x1b[6n"])
+    const trace = JSON.parse(batch.rawReplies[TABS]!) as { queries: { sequence: string; raw: string }[] }
+    expect(trace.queries[0]).toMatchObject({ sequence: "\x1b[5n", raw: "\x1b[2;3R\x1b[0n" })
+  })
+
+  it("stays open while the late one has not come", async () => {
+    const asked = stallingTerminal(POSITIONS, 2, false)
+    const { batch, row } = await run([WIDE, TABS])
+    expect(row(TABS)).toMatchObject({ status: "probe-todo", reason: ANSWER_STILL_OWED })
+    expect(batch.assertions.filter(({ featureId }) => featureId === TABS)).toEqual([])
+    expect(asked).toEqual(["\x1b[6n", "\x1b[6n", "\x1b[6n", "\x1b[5n"])
+  })
+
+  it("is graded from its own answer after a row that ran out of its whole time", async () => {
+    const wide = ALL_PROBES.find((probe) => probe.id === WIDE)!
+    const { wallMs } = wide
+    try {
+      wide.wallMs = 80
+      stallingTerminal(POSITIONS, 2, true)
+      const { row } = await run([WIDE, TABS])
+      expect(row(WIDE)).toMatchObject({ status: "probe-todo", reason: "Probe exceeded 80ms" })
+      expect(row(TABS).status).toBe("supported")
+    } finally {
+      if (wallMs === undefined) delete wide.wallMs
+      else wide.wallMs = wallMs
+    }
+  })
+
+  it("keeps the late answer out of the text the identity check reads", async () => {
+    stallingTerminal(["\x1b[5;10R"], 0, true)
+    const { batch, row } = await run(["cursor.move.back", "device.primary-da"])
+    expect(row("device.primary-da").status).toBe("supported")
+    expect(batch.rawReplies["device.primary-da"]).toBe("\x1b[?62;4c")
+  })
+})
+
+describe("#34529 Piece 23: answer-only colour rows, iTerm2 order, and legacy startup key", () => {
+  const agree25x80 = {
+    status: "agree" as const,
+    rows: 25,
+    cols: 80,
+    query: {
+      sequence: "\x1b[18t" as const,
+      outbound: "\x1b[18t\x1b[c" as const,
+      reason: "reply" as const,
+      raw: "\x1b[8;25;80t\x1b[?64;1;2;4c",
+      rawBase64: Buffer.from("\x1b[8;25;80t\x1b[?64;1;2;4c").toString("base64"),
+    },
+  }
+
+  function installDisposableReceipt(hostedMac = false) {
+    const directory = mkdtempSync(join(tmpdir(), "terminfo-piece23-"))
+    receiptDirectories.push(directory)
+    const path = join(directory, "host-measured.json")
+    writeFileSync(path, JSON.stringify(hostedMac ? hostedLaunchReceipt() : validContainerReceipt()))
+    process.env.TERMINFO_DISPOSABLE_RECEIPT = path
+  }
+
+  function colourAnsweringTerminal(options: { onFirstOsc10Set?: () => void } = {}) {
+    let fg = "rgb:1010/1010/1010"
+    let bg = "rgb:0000/0000/0000"
+    let cursor = "rgb:2020/2020/2020"
+    let palette0 = "rgb:3030/3030/3030"
+    let sawFirstOsc10Set = false
+    const to16 = (rgb: string) =>
+      rgb.replace(/^rgb:([0-9a-f]{2})\/([0-9a-f]{2})\/([0-9a-f]{2})$/i, (_, r, g, b) => `rgb:${r}${r}/${g}${g}/${b}${b}`)
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = Buffer.from(chunk).toString("utf8")
+      const set10 = /^\x1b\]10;(rgb:[^\x07\x1b]+)\x07$/.exec(text)
+      if (set10) {
+        fg = to16(set10[1]!)
+        if (!sawFirstOsc10Set) {
+          sawFirstOsc10Set = true
+          options.onFirstOsc10Set?.()
+        }
+        return true
+      }
+      if (text === "\x1b]110\x07") {
+        fg = "rgb:1010/1010/1010"
+        return true
+      }
+      const set11 = /^\x1b\]11;(rgb:[^\x07\x1b]+)\x07$/.exec(text)
+      if (set11) {
+        bg = to16(set11[1]!)
+        return true
+      }
+      if (text === "\x1b]111\x07") {
+        bg = "rgb:0000/0000/0000"
+        return true
+      }
+      const set12 = /^\x1b\]12;(rgb:[^\x07\x1b]+)\x07$/.exec(text)
+      if (set12) {
+        cursor = to16(set12[1]!)
+        return true
+      }
+      if (text === "\x1b]112\x07") {
+        cursor = "rgb:2020/2020/2020"
+        return true
+      }
+      const set4 = /^\x1b\]4;0;(rgb:[^\x07\x1b]+)\x07$/.exec(text)
+      if (set4) {
+        palette0 = to16(set4[1]!)
+        return true
+      }
+      if (text === "\x1b]104;0\x07") {
+        palette0 = "rgb:3030/3030/3030"
+        return true
+      }
+      if (text === "\x1b]10;?\x07\x1b[c") {
+        process.stdin.emit("data", Buffer.from(`\x1b]10;${fg}\x1b\\\x1b[?64;1;2;4c`))
+      } else if (text === "\x1b]11;?\x07\x1b[c") {
+        process.stdin.emit("data", Buffer.from(`\x1b]11;${bg}\x1b\\\x1b[?64;1;2;4c`))
+      } else if (text === "\x1b]12;?\x07\x1b[c") {
+        process.stdin.emit("data", Buffer.from(`\x1b]12;${cursor}\x1b\\\x1b[?64;1;2;4c`))
+      } else if (text === "\x1b]4;0;?\x07\x1b[c") {
+        process.stdin.emit("data", Buffer.from(`\x1b]4;0;${palette0}\x1b\\\x1b[?64;1;2;4c`))
+      } else if (text === "\x1b]5;0;?\x07\x1b[c") {
+        process.stdin.emit("data", Buffer.from(`\x1b]5;0;rgb:4040/4040/4040\x1b\\\x1b[?64;1;2;4c`))
+      }
+      return true
+    }) as typeof process.stdout.write
+  }
+
+  it("grades all eight colour rows by answers after a 25x80 -> 25x81 width change and records both widths", async () => {
+    verifiedBatchFixture()
+    installDisposableReceipt()
+    let currentCols = 80
+    colourAnsweringTerminal({
+      onFirstOsc10Set: () => {
+        currentCols = 81
+      },
+    })
+    const capture = vi.fn()
+    const eightIds = [
+      "extensions.osc110-reset-fg",
+      "extensions.osc30001-color-stack-push",
+      "extensions.osc30101-color-stack-pop",
+      "extensions.osc104-reset-palette",
+      "extensions.osc111-reset-bg",
+      "extensions.osc112-reset-cursor",
+      "extensions.osc12-cursor-color",
+      "extensions.osc5-special-color",
+    ]
+    const batch = await runProbeBatch({
+      ids: eightIds,
+      subject: { kind: "term", id: "kitty", os: "linux" },
+      ownedTerminal: geometryOwner(measured(25, 80, darwinGeometrySource), async () =>
+        measured(25, currentCols, darwinGeometrySource),
+      ),
+      geometryCorroboration: agree25x80,
+      capture,
+    })
+    expect(capture).not.toHaveBeenCalled()
+    const statusOf = (id: string) => batch.results.find((r) => r.featureId === id)?.status
+    expect(statusOf("extensions.osc110-reset-fg")).toBe("supported")
+    expect(statusOf("extensions.osc30001-color-stack-push")).toBe("unsupported")
+    expect(statusOf("extensions.osc30101-color-stack-pop")).toBe("unsupported")
+    expect(statusOf("extensions.osc104-reset-palette")).toBe("supported")
+    expect(statusOf("extensions.osc111-reset-bg")).toBe("supported")
+    expect(statusOf("extensions.osc112-reset-cursor")).toBe("supported")
+    expect(statusOf("extensions.osc12-cursor-color")).toBe("supported")
+    expect(statusOf("extensions.osc5-special-color")).toBe("supported")
+
+    const geom = JSON.parse(batch.rawReplies["collector.geometry"]!) as {
+      checks: Array<{
+        featureId: string
+        pre?: { rows: number; cols: number }
+        post?: { rows: number; cols: number }
+        widthChange?: {
+          atStart: { rows: number; cols: number }
+          beforeRow: { rows: number; cols: number }
+          afterRow?: { rows: number; cols: number }
+          decidedByAnswersOnly: boolean
+        }
+      }>
+    }
+    // osc110 started at 25x80 and finished at 25x81 during its own OSC 10 write.
+    const osc110Check = geom.checks.find((c) => c.featureId === "extensions.osc110-reset-fg")
+    expect(osc110Check?.widthChange).toEqual({
+      atStart: { rows: 25, cols: 80 },
+      beforeRow: { rows: 25, cols: 80 },
+      afterRow: { rows: 25, cols: 81 },
+      decidedByAnswersOnly: true,
+    })
+    // osc30001 started after the jump (at 25x81) and names both startup 25x80 and pre-row 25x81.
+    const osc30001Check = geom.checks.find((c) => c.featureId === "extensions.osc30001-color-stack-push")
+    expect(osc30001Check?.widthChange).toEqual({
+      atStart: { rows: 25, cols: 80 },
+      beforeRow: { rows: 25, cols: 81 },
+      afterRow: { rows: 25, cols: 81 },
+      decidedByAnswersOnly: true,
+    })
+    const osc30001Trace = JSON.parse(batch.rawReplies["extensions.osc30001-color-stack-push"]!) as {
+      widthChange?: unknown
+    }
+    expect(osc30001Trace.widthChange).toEqual(osc30001Check?.widthChange)
+    const osc30001Obs = batch.observations.find((o) => o.featureId === "extensions.osc30001-color-stack-push")
+    expect(osc30001Obs?.note).toContain("25x80")
+    expect(osc30001Obs?.note).toContain("25x81")
+
+    const decoded = decodeCollectorDraft("piece23-answers.json", JSON.stringify(asRun(batch)), manifest, sourceRevision)
+    expect(decoded.run.results.find((r) => r.featureId === "extensions.osc110-reset-fg")?.status).toBe("supported")
+    expect(decoded.run.results.find((r) => r.featureId === "extensions.osc30001-color-stack-push")?.status).toBe(
+      "unsupported",
+    )
+  })
+
+  it("refuses any of the eight rows when width changed AND no colour answer comes (picture fallback), never Yes or No", async () => {
+    verifiedBatchFixture()
+    installDisposableReceipt()
+    // Terminal answers only DA1 sentinel (silent on every OSC colour query), forcing picture fallback.
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = Buffer.from(chunk).toString("utf8")
+      if (text.endsWith("\x1b[c")) {
+        process.stdin.emit("data", Buffer.from("\x1b[?64;1;2;4c"))
+      }
+      return true
+    }) as typeof process.stdout.write
+    const capture = vi.fn()
+    const ids = [
+      "extensions.osc5-special-color",
+      "extensions.osc12-cursor-color",
+      "extensions.osc104-reset-palette",
+      "extensions.osc110-reset-fg",
+      "extensions.osc111-reset-bg",
+      "extensions.osc112-reset-cursor",
+      "extensions.osc30001-color-stack-push",
+      "extensions.osc30101-color-stack-pop",
+      "extensions.iterm2-images",
+    ]
+    const batch = await runProbeBatch({
+      ids,
+      subject: { kind: "term", id: "kitty", os: "linux" },
+      ownedTerminal: geometryOwner(measured(25, 80, darwinGeometrySource), async () =>
+        measured(25, 81, darwinGeometrySource),
+      ),
+      geometryCorroboration: agree25x80,
+      capture,
+    })
+    expect(capture).not.toHaveBeenCalled()
+    for (const id of ids) {
+      const row = batch.results.find((r) => r.featureId === id)!
+      expect(row.status, id).toBe("probe-invalid")
+      expect(row.harnessOutcome, id).toBe("geometry-refused")
+      expect(row.reason, id).toContain("25x81")
+      expect(row.reason, id).toContain("25x80")
+      expect(["supported", "unsupported"]).not.toContain(row.status)
+    }
+    const geom = JSON.parse(batch.rawReplies["collector.geometry"]!) as {
+      checks: Array<{ featureId: string; diagnostic?: string; widthChange?: { decidedByAnswersOnly: boolean } }>
+    }
+    for (const id of ids.slice(0, 8)) {
+      const check = geom.checks.find((c) => c.featureId === id)
+      expect(check?.diagnostic, id).toContain("25x81")
+      expect(check?.widthChange?.decidedByAnswersOnly, id).toBe(false)
+    }
+  })
+
+  it("leaves osc110, osc30001, and osc30101 open (never No) when a modal dialog blocks all answers", async () => {
+    verifiedBatchFixture()
+    installDisposableReceipt(true)
+    // Complete silence (no OSC reply, no DA1) as when iTerm2's modal sheet blocks PTY replies.
+    process.stdout.write = (() => true) as typeof process.stdout.write
+    vi.useFakeTimers()
+    try {
+      const promise = runProbeBatch({
+        ids: ["extensions.osc110-reset-fg", "extensions.osc30001-color-stack-push", "extensions.osc30101-color-stack-pop"],
+        subject: { kind: "term", id: "iterm2", os: "macos" },
+        ownedTerminal: geometryOwner(measured(25, 80, darwinGeometrySource), async () =>
+          measured(25, 80, darwinGeometrySource),
+        ),
+        geometryCorroboration: agree25x80,
+      })
+      await vi.runAllTimersAsync()
+      const batch = await promise
+      for (const id of [
+        "extensions.osc110-reset-fg",
+        "extensions.osc30001-color-stack-push",
+        "extensions.osc30101-color-stack-pop",
+      ]) {
+        const row = batch.results.find((r) => r.featureId === id)!
+        expect(["probe-todo", "probe-invalid"], id).toContain(row.status)
+        expect(["supported", "unsupported"], id).not.toContain(row.status)
+      }
+      expect(batch.observations.filter((o) => o.outcome === "supported" || o.outcome === "unsupported")).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps older stored runs carrying collector.iterm2Osc10Startup readable", async () => {
+    verifiedBatchFixture()
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      if (Buffer.from(chunk).toString("utf8").endsWith("\x1b[c")) {
+        process.stdin.emit("data", Buffer.from("\x1b[?64;1;2;4c"))
+      }
+      return true
+    }) as typeof process.stdout.write
+    const batch = await runProbeBatch({ ids: ["device.primary-da"] })
+    const stored = asRun(batch)
+    stored.rawReplies["collector.iterm2Osc10Startup"] = JSON.stringify({
+      status: "settled",
+      wrote: true,
+      sizeBefore: { rows: 25, cols: 80 },
+      sizeAfter: { rows: 25, cols: 80 },
+    })
+    const decoded = decodeCollectorDraft("legacy-iterm2-startup.json", JSON.stringify(stored), manifest, sourceRevision)
+    expect(decoded.run.rawReplies["collector.iterm2Osc10Startup"]).toContain('"settled"')
   })
 })

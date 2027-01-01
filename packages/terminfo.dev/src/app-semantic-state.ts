@@ -17,25 +17,54 @@ import { createHash, randomUUID } from "node:crypto"
 import { readCallLog } from "viprobe"
 import { ANSI_REGEX } from "@silvery/ansi"
 import {
+  MUX_ALT_SCROLL_ROW,
+  MUX_BACKGROUND_ROW,
+  MUX_CHECKSUM_MADE_UP,
+  MUX_CHECKSUM_ROW,
+  MUX_CLIPBOARD_READ_ROW,
+  MUX_COLOR_STACK_ROWS,
+  MUX_CURSOR_COLOR_ROW,
+  MUX_FOCUS_ROW,
+  MUX_OSC633E_ROW,
+  SCREEN_KITTY_LOG_ROWS,
+  MUX_OSC720_ROW,
+  MUX_OUTER_LOG_ROWS,
+  MUX_SMOOTH_SCROLL_ROW,
+  MUX_SCREEN_SYNC_OUTPUT_ROW,
   MUX_OUTER_UNDERLINE_COLOUR_ROWS,
+  MUX_PRINTED_CONTROL_WRITE,
   MUX_TITLE_CONTROL_WRITE,
+  MUX_TITLE_ROWS,
+  MUX_TITLE_STEPS,
+  REVIEWED_TERMINAL_APP_VERSIONS,
+  muxTitleStepName,
   settledTitle,
   sgrProbes,
   type AppSemanticReading,
   type LinuxMuxAttachmentProof,
   type MuxOuterRow,
+  type MuxTitleStep,
   type ProbeSubject,
   type TermProbeSource,
 } from "@terminfo/probe-defs"
 import { kittyAncestor, type LiveExecutable } from "./linux-capture.ts"
-import type { LinuxClipboardAdapter } from "./linux-clipboard.ts"
+import type { ClipboardAdapter } from "./linux-clipboard.ts"
 import { MUX_PROFILE_CONFIG_FILES } from "./disposable-receipt.ts"
 import { readWindowsWezTermRows } from "./windows-wezterm-text.ts"
 import type { ITermPromptRead, ITermPromptSession } from "./iterm2-protocol.ts"
 import { retain as retainCaptureArtifact } from "./capture-core.ts"
+import { CMUX_SHELL_MARK_FEATURES } from "./ghostty-shell-marks.ts"
 import { WEZTERM_LINUX_SEMANTIC_BUILDS } from "./wezterm-linux-reviewed.ts"
+import {
+  WEZTERM_ZONES_FEATURES,
+  WEZTERM_ZONES_VERSION,
+  createFileWezTermZonesClient,
+  readWezTermZones,
+  verifyWezTermZonesConfig,
+  type WezTermZonesFeature,
+} from "./wezterm-zones.ts"
 
-// Reviewed declarations match the exact App/mux version.
+// A row matches one exact App/mux version. Its `reason` decides a place only with `reviewed`.
 // This is also the collector-side home for the owned semantic reader's App selection.
 const promptFeatures = [
   "extensions.osc133-a",
@@ -62,16 +91,42 @@ type AppSemanticCapability = {
   os: string
   featureId: string
   reason?: string
+  /** The review behind `reason`: its date and the exact build it examined. Reading the source alone is none. */
+  reviewed?: { on: string; build: string }
   pending?: string
   requiresMissingSessionBus?: true
   outerCommands?: true
-  reader?: "grid" | "cycle" | "cwd" | "report" | "osc8" | "kitty-prompt" | "kitty-cwd"
+  reader?: "grid" | "cycle" | "cwd" | "report" | "osc8" | "kitty-prompt" | "kitty-cwd" | "wezterm-zones"
   command?: { code: string; body: string }
   reportControls?: {
     sentinel: { code: string; body: string; line: string }
     handled: { code: string; body: string; line: string }
     targetLine: string
   }
+}
+
+/**
+ * Two Apps log every OSC they have no handler for. This is that line for a command, and the words it starts with.
+ * WezTerm: term/src/terminalstate/performer.rs:776-785, the parameters joined by spaces. Alacritty 0.17.0: its parser,
+ * vte 0.15.0 ansi.rs:1332-1341, each parameter in brackets and each character quoted. Both launches turn the log on.
+ */
+const unhandledOscLog: Readonly<Record<string, { start: string; line: (body: string) => string }>> = {
+  wezterm: { start: "Unhandled OSC  ", line: (body) => `Unhandled OSC  ${body.replaceAll(";", " ")}` },
+  alacritty: {
+    start: "[unhandled osc_dispatch]: ",
+    line: (body) => {
+      const parameters = body.split(";").map((part) => `[${[...part].map((letter) => `'${letter}'`).join("")}],`)
+      return `[unhandled osc_dispatch]: [${parameters.join("")}] at line 1341`
+    },
+  },
+}
+
+/** How each App with a reader on Linux says its version. */
+const linuxVersionLine: Readonly<Record<string, RegExp>> = {
+  kitty: /^kitty (\S+) created by /m,
+  ghostty: /^Ghostty (\S+)/m,
+  wezterm: /^wezterm (\S+)/m,
+  alacritty: /^alacritty (\S+)/m,
 }
 
 // 34841: the reachable reads of Terminal.app 2.15 on macOS 26.6.2, each exercised on an owned Mac on 2026-11-18.
@@ -117,7 +172,13 @@ export const XTERM_LINUX_BUILDS = [
   },
 ] as const
 
-const declarations: readonly AppSemanticCapability[] = [
+/**
+ * #34529 Piece 54: xterm 414 measures these 22 OSC rows via its `--enable-trace` control build instead of declaring
+ * them "Untestable (no way)". xterm 412 keeps its reviewed declarations intact.
+ */
+const XTERM_LINUX_412_ONLY = XTERM_LINUX_BUILDS.filter(({ version }) => version === "412")
+
+export const declarations: readonly AppSemanticCapability[] = [
   // CTO316a2912: this Mac apparatus cannot observe these rows; no capability verdict.
   ...[
     ...promptFeatures,
@@ -164,6 +225,75 @@ const declarations: readonly AppSemanticCapability[] = [
         featureId,
         outerCommands: true as const,
       })),
+  ),
+  // #34529: what each multiplexer passes on, read from Kitty's log. Herdr has no 9;4 here: it keeps the text of OSC 9
+  // to recognize an agent's state (src/pane/osc.rs), so a missing line wouldn't say that it ignores the command.
+  ...[
+    ...TMUX_LINUX_BUILDS.map(({ version }) => ({
+      id: "tmux",
+      version,
+      more: ["editing.decrqcra", "extensions.osc633-e", "modes.decsclm"],
+    })),
+    {
+      id: "screen",
+      version: "5.0.3",
+      // Screen passes every title on without a setting, so its titles are read there too. Its own query stays unasked.
+      more: [
+        "extensions.osc9-progress",
+        "extensions.osc2-title",
+        "device.xtwinops-22",
+        "device.xtwinops-23",
+        "editing.decrqcra",
+        "extensions.osc11-bg-color",
+        "extensions.osc12-cursor-color",
+        "extensions.osc720-scroll-up",
+        "modes.alt-scroll-1007",
+        "modes.focus-tracking",
+        "modes.synchronized-output",
+        "modes.xtpushcolors",
+        "modes.xtpopcolors",
+        ...Object.keys(SCREEN_KITTY_LOG_ROWS),
+      ],
+    },
+    {
+      id: "zellij",
+      version: "0.46.1",
+      more: [
+        "extensions.osc22-pointer",
+        "extensions.osc9-progress",
+        "extensions.osc12-cursor-color",
+        "extensions.osc720-scroll-up",
+        "modes.alt-scroll-1007",
+        "modes.decsclm",
+        "modes.reverse-video",
+        "sgr.hidden",
+        "sgr.overline",
+        "sgr.underline.double",
+      ],
+    },
+    {
+      id: "herdr",
+      version: "0.9.5",
+      more: [
+        "extensions.osc9-progress",
+        "extensions.osc22-pointer",
+        "extensions.osc633-e",
+        "modes.decsclm",
+        "sgr.hidden",
+        "sgr.overline",
+        "sgr.underline.color",
+        "sgr.underline-color-indexed",
+        "sgr.underline-color-rgb",
+      ],
+    },
+  ].flatMap(({ id, version, more }) =>
+    [
+      ...Object.keys(MUX_OUTER_LOG_ROWS).filter((featureId) => featureId !== "extensions.osc9-progress"),
+      "extensions.osc52-read",
+      "extensions.osc0-icon-title",
+      "extensions.osc1-icon",
+      ...more,
+    ].map((featureId) => ({ kind: "mux", id, version, os: "linux", featureId, outerCommands: true as const })),
   ),
   // 33630 (@cto 7cacdfb5): reverse video reads the outer record on Screen 5.0.3 only; tmux keeps its pixel branch.
   {
@@ -267,8 +397,7 @@ const declarations: readonly AppSemanticCapability[] = [
       targetLine: `resetting dynamic color ${colour} not implemented`,
     },
   })),
-  // WezTerm Linux audited builds (wezterm-linux-reviewed.ts):
-  // term/src/terminalstate/performer.rs:776-785 space-joins unspecified OSC parameters in this warning when logging is on.
+  // WezTerm Linux audited builds (wezterm-linux-reviewed.ts), read through unhandledOscLog.
   ...WEZTERM_LINUX_SEMANTIC_BUILDS.flatMap(({ version }) =>
     (
       [
@@ -298,13 +427,47 @@ const declarations: readonly AppSemanticCapability[] = [
       featureId,
       reader: "report" as const,
       command: { code, body },
-      reportControls: {
-        sentinel: { code: "7655", body: "7655;{nonce}", line: "Unhandled OSC  7655 {nonce}" },
-        handled: { code: "2", body: "2;Q-{nonce}", line: "Unhandled OSC  2 Q-{nonce}" },
-        targetLine: `Unhandled OSC  ${body.replaceAll(";", " ")}`,
-      },
     })),
   ),
+  // #34529: Alacritty's own log names each of these as unhandled, so a run measures them (unhandledOscLog).
+  ...(
+    [
+      ["extensions.osc7-cwd", "7", "7;file://localhost/terminfo-cwd"],
+      ["extensions.osc9-progress", "9", "9;4;1;50"],
+      ["extensions.osc113-reset-pointer-fg", "113", "113"],
+      ["extensions.osc114-reset-pointer-bg", "114", "114"],
+      ["extensions.osc117-reset-highlight-bg", "117", "117"],
+      ["extensions.osc119-reset-highlight-fg", "119", "119"],
+      ["extensions.osc133-a", "133", "133;A"],
+      ["extensions.osc133-b", "133", "133;B"],
+      ["extensions.osc133-c", "133", "133;C"],
+      ["extensions.osc133-d", "133", "133;D;0"],
+      ["extensions.osc133-p", "133", "133;P"],
+      ["extensions.semantic-prompts", "133", "133;A"],
+      ["extensions.osc176-app-id", "176", "176;terminfo-test"],
+      ["extensions.osc440-audio", "440", "440;bell.wav"],
+      ["extensions.osc555-flash", "555", "555"],
+      ["extensions.osc633-a", "633", "633;A"],
+      ["extensions.osc633-b", "633", "633;B"],
+      ["extensions.osc633-c", "633", "633;C"],
+      ["extensions.osc633-d", "633", "633;D;0"],
+      ["extensions.osc633-e", "633", "633;E;ls -la;nonce123"],
+      ["extensions.osc633-p", "633", "633;P;Cwd=/tmp"],
+      ["extensions.osc-633-vscode", "633", "633;A"],
+      ["extensions.osc666-termprop", "666", "666;test-prop=value"],
+      ["extensions.osc710-font-normal", "710", "710;monospace"],
+      ["extensions.osc720-scroll-up", "720", "720;3"],
+      ["extensions.osc3008-context", "3008", `3008;start=${OSC3008_CONTEXT_ID};type=command`],
+    ] as const
+  ).map(([featureId, code, body]) => ({
+    kind: "term",
+    id: "alacritty",
+    version: "0.17.0",
+    os: "linux",
+    featureId,
+    reader: "report" as const,
+    command: { code, body },
+  })),
   // CTO third-table Ask4: preserve the separately delivered bus-dependent rows.
   ...[
     { kind: "term", id: "kitty", version: "0.49.2" },
@@ -325,7 +488,7 @@ const declarations: readonly AppSemanticCapability[] = [
       reason: `Untestable (no setup): ${subject.id} ${subject.version} desktop notification delivery requires a session bus.`,
     })),
   ),
-  ...XTERM_LINUX_BUILDS.flatMap(({ version, sha256, ctlseqs, unknown }) =>
+  ...XTERM_LINUX_412_ONLY.flatMap(({ version, sha256, ctlseqs, unknown }) =>
     promptFeatures.map((featureId) => ({
       kind: "term",
       id: "xterm",
@@ -344,15 +507,6 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.2 drops OSC 133/633 without storing, reporting or forwarding a prompt mark. Read ansi.c:1267-1289, mark.c, comm.c, doc/screen.texinfo and doc/screen.1 in screen-5.0.2.tar.gz (SHA256 ca9a2c7e); its character search does not read prompt marks.",
   })),
-  ...promptFeatures.map((featureId) => ({
-    kind: "mux",
-    id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId,
-    reason:
-      "Untestable (no way): GNU Screen 5.0.3 drops OSC 133/633 without storing, reporting or forwarding a prompt mark. Read StringEnd in ansi.c:1228-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff); OSC allowlist is 83 and 0, 1, 2, 11, 20, 39, 49 at :1272 and its character search does not read prompt marks.",
-  })),
   {
     kind: "term",
     id: "kitty",
@@ -370,29 +524,26 @@ const declarations: readonly AppSemanticCapability[] = [
     featureId: "extensions.osc133-b",
     reason:
       "Untestable (no way): Kitty 0.51.1 has no OSC 133 B arm or input-mark reader. Read tag v0.51.1 kitty/screen.c:3911-3944 (shell_prompt_marking switches on A/C/D only); no command-specific log reports this handled OSC's unknown letter.",
+    reviewed: {
+      on: "2026-12-31",
+      build:
+        "kitty 0.51.1 (official kitty-0.51.1-x86_64.txz, SHA-256 d309be978f017dbd); source tag v0.51.1: kitty/screen.c (SHA-256 aacde9e9a601fdb2) :3911-3944 has arms for A, C and D only, and B reaches no other code: nothing is stored that a display, key, mouse action, remote command or report could show",
+    },
   },
-  ...WEZTERM_LINUX_SEMANTIC_BUILDS.flatMap(({ version, rev }) =>
-    ["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
-      kind: "term",
-      id: "wezterm",
-      version,
-      os: "linux",
-      featureId,
-      reason: `Untestable (no way): WezTerm ${version} exposes semantic zones but no command-exit status, so it cannot observe OSC 133 D or the complete A/C/D cycle. Read e2a98e1b8af1..${rev} term/src/terminalstate/performer.rs:904-906 (empty CommandStatus arm, byte-identical through rev ${rev}), term/src/lib.rs:117-123 and public pane semantic-zone documentation.`,
-    })),
+  ...WEZTERM_LINUX_SEMANTIC_BUILDS.filter(({ version }) => version !== WEZTERM_ZONES_VERSION).flatMap(
+    ({ version, rev }) =>
+      ["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
+        kind: "term",
+        id: "wezterm",
+        version,
+        os: "linux",
+        featureId,
+        reason: `Untestable (no way): WezTerm ${version} exposes semantic zones but no command-exit status, so it cannot observe OSC 133 D or the complete A/C/D cycle. Read e2a98e1b8af1..${rev} term/src/terminalstate/performer.rs:904-906 (empty CommandStatus arm, byte-identical through rev ${rev}), term/src/lib.rs:117-123 and public pane semantic-zone documentation.`,
+      })),
   ),
-  ...["extensions.osc633-e", "extensions.osc633-p"].map((featureId) => ({
-    kind: "term",
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
-    featureId,
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 has no OSC 633 parser or corresponding stored command-line/Cwd reader. Read tag v1.4.0 src/terminal/osc.zig:485 and src/input/Binding.zig; opening a new tab is not this probe's Cwd reader.",
-  })),
-  // #33529 (@chief 2026-11-11T15:18Z): no readback at ghostty's SHIPPED default, which is what every App run is
-  // launched at. The notification that carries the exit code needs three deviations from that default, and a
-  // launch naming a notification setting is refused as non-default, so that route can never grade this row.
+  // #33529 (@chief 2026-11-11T15:18Z): the notice that carries D's exit code needs settings that Ghostty doesn't ship
+  // with, so it never grades these rows. What D does as delivered is read from a line selection (#34529,
+  // ghostty-shell-marks.ts).
   ...["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
     kind: "term",
     id: "ghostty",
@@ -400,17 +551,8 @@ const declarations: readonly AppSemanticCapability[] = [
     os: "linux",
     featureId,
     pending:
-      "This run did not record Ghostty command-finish notifications with notify-on-command-finish enabled or read the marks needed to decide the full prompt cycle.",
+      "This run could not select text around Ghostty's prompt marks, so neither the end mark nor the full prompt cycle was read.",
   })),
-  {
-    kind: "term",
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
-    featureId: "extensions.osc666-termprop",
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 has no OSC 666 terminal-property handler or public property readback. Read tag v1.4.0 src/terminal/osc.zig:978-982,752,1103; src/terminal/stream.zig:579 and src/termio/Termio.zig:346-349 keep unknown OSC capture disabled, so the command is discarded without a target-state reading.",
-  },
   {
     kind: "mux",
     id: "screen",
@@ -429,7 +571,7 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.3 drops OSC 666 without storing, reporting or forwarding a terminal property. Read ansi.c:1272-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff); the OSC allowlist and non-title exit expose no property reading.",
   },
-  ...XTERM_LINUX_BUILDS.map(({ version, sha256, codes, unknown }) => ({
+  ...XTERM_LINUX_412_ONLY.map(({ version, sha256, codes, unknown }) => ({
     kind: "term",
     id: "xterm",
     version,
@@ -437,24 +579,6 @@ const declarations: readonly AppSemanticCapability[] = [
     featureId: "extensions.osc666-termprop",
     reason: `Untestable (no way): xterm ${version} has no OSC 666 terminal-property handler or public property readback. Read misc.c:${codes},${unknown}-${unknown + 2} in xterm-${version}.tgz (SHA256 ${sha256}); the unknown-OSC arm only traces an unnamed rejection and stores no property.`,
   })),
-  {
-    kind: "term",
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
-    featureId: "extensions.osc176-app-id",
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 has no OSC 176 application-id handler or target-state readback. Read tag v1.4.0 src/terminal/osc.zig:889-901,926-950: the 17 state rejects the next digit; default unknown_max_bytes=0 at 496 discards it through invalid at 752 and null at 1103. The app-id is neither stored nor reported.",
-  },
-  {
-    kind: "term",
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
-    featureId: "extensions.osc440-audio",
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 has no OSC 440 audio handler or playback readback. Read tag v1.4.0 src/terminal/osc.zig:926-950: the 4 state accepts a delimiter, not another 4; default unknown_max_bytes=0 at 496 discards it through invalid at 752 and null at 1103. No audio action or command-specific rejection is reported.",
-  },
   {
     kind: "mux",
     id: "screen",
@@ -509,7 +633,7 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.3 drops OSC 3008 without storing, forwarding or reporting context tags. Read the complete StringEnd OSC dispatch in ansi.c:1242-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff); the target reaches the non-title break at :1293-1294. No public context reading or command-specific rejection is exposed.",
   },
-  ...XTERM_LINUX_BUILDS.flatMap(({ version, sha256, unknown }) => [
+  ...XTERM_LINUX_412_ONLY.flatMap(({ version, sha256, unknown }) => [
     {
       kind: "term",
       id: "xterm",
@@ -552,8 +676,13 @@ const declarations: readonly AppSemanticCapability[] = [
     featureId: "extensions.osc3008-context",
     reason:
       "Untestable (no way): Kitty 0.51.1 recognizes OSC 3008 but its context callback stores no state and exposes no readback. Read tag v0.51.1 kitty/vt-parser.c (unchanged from v0.49.2), kitty/screen.c:3834-3837 and kitty/window.py:1714-1715: dispatch reaches the empty Window.osc_context callback. Generic OSC consumption tracing is not a command-specific rejection or context reading.",
+    reviewed: {
+      on: "2026-12-31",
+      build:
+        "kitty 0.51.1 (official kitty-0.51.1-x86_64.txz, SHA-256 d309be978f017dbd); source tag v0.51.1: kitty/screen.c (SHA-256 aacde9e9a601fdb2) :3834-3837 only calls kitty/window.py (SHA-256 91f5bbabcb55e048) :1714-1715, whose body is empty: nothing is stored, shown, run or reported",
+    },
   },
-  ...XTERM_LINUX_BUILDS.flatMap(({ version, sha256, codes, dispatch, unknown, colours }) => [
+  ...XTERM_LINUX_412_ONLY.flatMap(({ version, sha256, codes, dispatch, unknown, colours }) => [
     {
       kind: "term",
       id: "xterm",
@@ -580,50 +709,6 @@ const declarations: readonly AppSemanticCapability[] = [
     },
   ]),
   {
-    kind: "term",
-    id: "alacritty",
-    version: "0.17.0",
-    os: "linux",
-    featureId: "extensions.osc710-font-normal",
-    reason:
-      "Untestable (no way): Alacritty 0.17.0's locked VTE 0.15.0 OSC parser has no OSC 710 font-selection handler. Read the complete OSC dispatch in vte-0.15.0/src/ansi.rs:1329-1525 (crate SHA256 a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd, pinned by Alacritty's Cargo.lock:2119-2125): 710 reaches only the unhandled Debug path at 1341/1523, not Alacritty's Term handler. The existing Warn launch has no qualified same-run report reader; silence is not Unsupported.",
-  },
-  // Alacritty does not implement OSC 133/633: the sequence is dropped at the parser, before any
-  // handler runs, so this is a source read of an absent feature rather than a missing probe. The
-  // version link is the shipped crate, not the engine receipt alone: Alacritty 0.17.0 pins
-  // alacritty_terminal 0.26.0 (alacritty/Cargo.toml:3,13-15 at tag v0.17.0, file SHA256
-  // ccbe547a224e9a13d3a08e6cd24f2c1fd1c92c28e02eda9324c14892244238ff), which is the crate the
-  // App backend builds (receipt: upstreamCrate alacritty_terminal 0.26.0, crate SHA256
-  // bda177466b9524d59f1b12f0dd30b68696788e9992a7e959021c4a0ed96fcf59), and that crate's locked
-  // VTE 0.15.0 is the same dispatch already cited for its OSC 710 row.
-  ...promptFeatures.map((featureId) => ({
-    kind: "term",
-    id: "alacritty",
-    version: "0.17.0",
-    os: "linux",
-    featureId,
-    reason:
-      "Untestable (no way): Alacritty 0.17.0 does not implement OSC 133 or OSC 633 at all - the sequence is dropped at the parser, so no prompt mark exists to observe. This is a source read of an absent feature, not a silent runtime probe. It ships alacritty_terminal 0.26.0 (alacritty/Cargo.toml:3,13-15 at tag v0.17.0, file SHA256 ccbe547a224e9a13d3a08e6cd24f2c1fd1c92c28e02eda9324c14892244238ff), the crate this App backend is built from (engine receipt: upstreamCrate alacritty_terminal 0.26.0, crate SHA256 bda177466b9524d59f1b12f0dd30b68696788e9992a7e959021c4a0ed96fcf59), and that crate's locked VTE 0.15.0 (crate SHA256 a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd) dispatches only OSC 0/2, 4, 8, 10-12, 22, 50, 52, 104 and 110-112: ansi.rs:1329-1525 sends every other code to `_ => unhandled(params)` at :1523, whose Debug line at :1341 never reaches the handler. alacritty_terminal 0.26.0 has no prompt-mark code at all - impl Handler for Term (src/term/mod.rs:1059) declares no OSC 133/633 method, and semantic_escape_chars there is selection word separators - and Alacritty's own escape table (extra/man/alacritty-escapes.7.scd:215-255 at the same tag, file SHA256 bf0e0fdadcb3be999e810ba07794f305f8ebb749491c872f2bf84970fa13da44) lists no 133 or 633.",
-  })),
-  // #32889: Alacritty 0.17.0 implements none of OSC 176, 3008, 440 or 666; VTE drops all four at
-  // the parser before any handler runs, corroborated by the 47 [unhandled osc_dispatch] lines in
-  // run 2026-11-10T00-20-28-870Z-502b6144aa69 / 2026-11-10T01-37-06-356Z-f7a0a479fab4.
-  ...(
-    [
-      ["extensions.osc176-app-id", "176"],
-      ["extensions.osc3008-context", "3008"],
-      ["extensions.osc440-audio", "440"],
-      ["extensions.osc666-termprop", "666"],
-    ] as const
-  ).map(([featureId, code]) => ({
-    kind: "term" as const,
-    id: "alacritty",
-    version: "0.17.0",
-    os: "linux",
-    featureId,
-    reason: `Untestable (no way): Alacritty 0.17.0 does not implement OSC ${code} - its locked VTE 0.15.0 parser drops the sequence before any handler runs, so no state or reply exists to observe. Read from source, not measured. It ships alacritty_terminal 0.26.0 (alacritty/Cargo.toml:3,13-15 at tag v0.17.0, file SHA256 ccbe547a224e9a13d3a08e6cd24f2c1fd1c92c28e02eda9324c14892244238ff; engine receipt: upstreamCrate alacritty_terminal 0.26.0, crate SHA256 bda177466b9524d59f1b12f0dd30b68696788e9992a7e959021c4a0ed96fcf59), and that crate's locked VTE 0.15.0 (crate SHA256 a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd, pinned by Cargo.lock:2119-2125) dispatches only OSC 0/2, 4, 8, 10-12, 22, 50, 52, 104 and 110-112: ansi.rs:1329-1525 sends every other code to \`_ => unhandled(params)\` at :1523, whose Debug line at :1341 never reaches the handler. Across alacritty_terminal 0.26.0, impl Handler for Term (src/term/mod.rs:1059) has no osc_dispatch override (only dynamic_color_sequence at :1675 and set_title at :2221), and Alacritty's own escape table (extra/man/alacritty-escapes.7.scd:215-255 at tag v0.17.0, file SHA256 bf0e0fdadcb3be999e810ba07794f305f8ebb749491c872f2bf84970fa13da44) lists no ${code}.`,
-  })),
-  {
     kind: "mux",
     id: "screen",
     version: "5.0.2",
@@ -631,15 +716,6 @@ const declarations: readonly AppSemanticCapability[] = [
     featureId: "extensions.osc7-cwd",
     reason:
       "Untestable (no way): GNU Screen 5.0.2 drops OSC 7 without storing, forwarding or reporting a working directory. Read the complete StringEnd OSC dispatch in ansi.c:1233-1307 in screen-5.0.2.tar.gz (SHA256 ca9a2c7e); OSC 7 is outside the accepted title/colour list and reaches the non-title break. The outer terminal cannot supply Screen's missing own directory reading.",
-  },
-  {
-    kind: "mux",
-    id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId: "extensions.osc7-cwd",
-    reason:
-      "Untestable (no way): GNU Screen 5.0.3 drops OSC 7 without storing, forwarding or reporting a working directory. Read the complete StringEnd OSC dispatch in ansi.c:1242-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff); OSC 7 is outside the accepted title/colour list at :1272 and reaches the non-title break at :1293-1294. The outer terminal cannot supply Screen's missing own directory reading.",
   },
   {
     kind: "mux",
@@ -664,27 +740,9 @@ const declarations: readonly AppSemanticCapability[] = [
     id: "ghostty",
     version: "1.4.0",
     os: "linux",
-    featureId: "extensions.osc555-flash",
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 has no OSC 555 flash command or public flash readback. In ghostty-xpli4r8n1mqrzhbgxmkj4jfbpsjsqm3m-derived-source-tar (SHA256 d692bb9b), osc.zig:965-968 and 984-987 send a third 5 to unknownOrInvalid at 748-753; unknown_max_bytes defaults to 0 at 496, so it marks the sequence invalid. end() at 1092-1103 returns no command and logs nothing. That silent parser rejection is not a command-specific refusal or flash reading.",
-  },
-  {
-    kind: "term",
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
     featureId: "extensions.osc3008-context",
     reason:
       "Untestable (no way): Ghostty 1.4.0 parses OSC 3008 but keeps no context state and exposes no readback. In ghostty-xpli4r8n1mqrzhbgxmkj4jfbpsjsqm3m-derived-source-tar (SHA256 d692bb9b), osc.zig:1170 sends 3008 to parsers.hierarchical_context.parse, which validates the uapi start=<id>/end=<id> form and warns at hierarchical_context.zig:274; the parsed command then reaches stream.zig:2968, which lists .hierarchical_context among unimplemented OSC callbacks and only runs log.debug at :2970 (absent from the shipped binary: strings finds 0), a level main_ghostty.zig:203-211 pins off in every non-debug build. No context stack, environment, reply or public readback exists in src. A spec-valid payload leaves no observable trace, and the parser warning a malformed payload produces is payload validation, not a command-specific refusal.",
-  },
-  {
-    kind: "term",
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
-    featureId: "extensions.osc710-font-normal",
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 has no OSC 710 font-selection command or public font readback. In ghostty-xpli4r8n1mqrzhbgxmkj4jfbpsjsqm3m-derived-source-tar (SHA256 d692bb9b), osc.zig:989-995 sends the digit 1 after 7 to unknownOrInvalid at 748-753; unknown_max_bytes defaults to 0 at 496, so it marks the sequence invalid. end() at 1092-1103 returns no command and logs nothing. That silent parser rejection is not a command-specific refusal or font reading.",
   },
   {
     kind: "mux",
@@ -722,24 +780,6 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.3 drops OSC 710 without storing, forwarding or reporting a font selection. Read the complete StringEnd OSC dispatch in ansi.c:1228-1311 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 710 parses typ 710 and misses the accepted title/colour list (0, 1, 2, 11, 20, 39, 49, and 83 for commands) at :1272, so it reaches the non-title break at :1293-1294. Screen has no font state, log or readback, and the outer terminal cannot supply Screen's missing own font reading.",
   },
-  ...TMUX_LINUX_BUILDS.flatMap(({ version, sha256 }) => [
-    {
-      kind: "mux",
-      id: "tmux",
-      version,
-      os: "linux",
-      featureId: "extensions.osc0-icon-title",
-      reason: `Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. tmux ${version}. Read in tmux-${version}.tar.gz (SHA256 ${sha256}): input_exit_osc at input.c:2699 dispatches OSC 0 and OSC 2, and OSC 1 reaches the unknown-OSC default at input.c:2775-2777. That dispatch is not an icon name.`,
-    },
-    {
-      kind: "mux",
-      id: "tmux",
-      version,
-      os: "linux",
-      featureId: "extensions.osc1-icon",
-      reason: `Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. tmux ${version}. Read in tmux-${version}.tar.gz (SHA256 ${sha256}): input_exit_osc at input.c:2699 does not dispatch OSC 1, so it reaches the unknown-OSC default at input.c:2775-2777. That drop is not an icon name.`,
-    },
-  ]),
   {
     kind: "mux",
     id: "screen",
@@ -752,29 +792,11 @@ const declarations: readonly AppSemanticCapability[] = [
   {
     kind: "mux",
     id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId: "extensions.osc0-icon-title",
-    reason:
-      "Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. GNU Screen 5.0.3. Read the StringEnd OSC dispatch in ansi.c:1228-1311 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 0 is in the title/colour list at ansi.c:1272. That title is not an icon name.",
-  },
-  {
-    kind: "mux",
-    id: "screen",
     version: "5.0.2",
     os: "linux",
     featureId: "extensions.osc1-icon",
     reason:
       "Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. GNU Screen 5.0.2. Read the StringEnd OSC dispatch in ansi.c:1223-1312 in screen-5.0.2.tar.gz (SHA256 ca9a2c7e): OSC 1 is in the title/colour list at ansi.c:1267. That title is not an icon name.",
-  },
-  {
-    kind: "mux",
-    id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId: "extensions.osc1-icon",
-    reason:
-      "Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. GNU Screen 5.0.3. Read the StringEnd OSC dispatch in ansi.c:1228-1311 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 1 is in the title/colour list at ansi.c:1272. That title is not an icon name.",
   },
   // #32889 step 1: tmux 3.8 and 3.8a carry no handler for any of these five codes, and the drop is the
   // unknown-OSC default in its own input parser. Read in tmux-3.8.tar.gz
@@ -803,22 +825,8 @@ const declarations: readonly AppSemanticCapability[] = [
       reason: `Untestable (no way): tmux ${version} has no OSC ${code} handler and drops it in the unknown-OSC default of its input parser. Read from source, not measured. Read in tmux-${version}.tar.gz (SHA256 ${sha256}): input_exit_osc at input.c:2699 dispatches only 0, 2, 4, 7, 8, 9, 10, 11, 12, 52, 104, 110, 111, 112 and 133, and every other option reaches the default at input.c:2775-2777, which only logs at debug level and returns. The file's only pass-through is DCS (input_exit_dcs, the allow-passthrough option), which does not carry OSC. A debug-only drop with no state, reply or readback is not a command-specific refusal, and the run image's tmux ${version} keeps no verbose log to read it from.`,
     })),
   ),
-  // #32947 (@cto 8ca3f1d9): remaining 19 Linux App semantic-prompt rows at their exact pinned versions.
-  ...[
-    "extensions.osc633-a",
-    "extensions.osc633-b",
-    "extensions.osc633-c",
-    "extensions.osc633-d",
-    "extensions.osc-633-vscode",
-  ].map((featureId) => ({
-    kind: "term" as const,
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
-    featureId,
-    reason:
-      'Untestable (no way): Ghostty 1.4.0 has no OSC 633 parser and drops the sequence silently without a target-state reading or log. In ghostty-xpli4r8n1mqrzhbgxmkj4jfbpsjsqm3m-derived-source-tar (SHA256 d692bb9b), src/terminal/osc.zig:455-505 lists 133 and no 633; state .@"6" at :972-975 sends 3 to unknownOrInvalid at :748-753 (unknown_max_bytes=0 at :496), so end() at :1092-1103 returns null and logs nothing.',
-  })),
+  // #32947 (@cto 8ca3f1d9): remaining Linux App semantic-prompt rows at their exact pinned versions.
+  // #34529 Piece 55 step 2: Ghostty 1.4.0 Linux OSC 633 A/B/C/D and osc-633-vscode now measure via Ghostty's own parser.
   ...["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-c", "extensions.osc133-p"].map((featureId) => ({
     kind: "term" as const,
     id: "ghostty",
@@ -922,7 +930,6 @@ const declarations: readonly AppSemanticCapability[] = [
       "extensions.osc633-b",
       "extensions.osc633-c",
       "extensions.osc633-d",
-      "extensions.osc633-e",
       "extensions.osc-633-vscode",
     ].map((featureId) => ({
       kind: "term" as const,
@@ -933,6 +940,68 @@ const declarations: readonly AppSemanticCapability[] = [
       reason:
         'Untestable (no way): cmux 0.65.2 has no OSC 633 parser — the fork OSC command table lists 133 and no 633 — so the sequence is dropped without a target-state reading or a report. Read tag v0.65.2 (9d01f956c51cd895e10e7d56b6dd7b5f6fcce625) and the vendored ghostty fork cb1ef7091cdef0b581ee2cbd83742b653253523e: src/terminal/osc.zig:371 lists @"133" in the command table (with @"8" at :335) and the file has zero occurrences of 633. No read surface carries a mark: the control-socket read plane (ControlCommandExecutionPolicy+ReadPlane.swift) enumerates only surface/workspace/window/pane/system list-and-text methods, cmux-tui/spec/sdk-schema.json (protocol 12, 118 commands, 50 events) has zero case-insensitive "prompt", and docs/cli-contract.md has no mark verb (read-screen returns {text}, vt-state returns the PTY byte stream, jump-to-last-prompt only focuses).',
     })),
+    // #34529 Piece 45 point 4 & Piece 80 point 3 (@cpo/term Dec 31): cmux 0.65.2 (build 113, cmux.dmg SHA-256
+    // 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f, executable SHA-256
+    // 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, tag v0.65.2 9d01f956c51c) embeds
+    // manaflow-ai/ghostty@cb1ef7091cdef0b581ee2cbd83742b653253523e. Its OSC parser drops 176 (src/terminal/osc.zig:578,
+    // 619,656,670-672), 440 (:320-365,576-588,651-673), 666 (:583,695-696,701-705), and 633 (:583,695-698) into state
+    // .invalid (:555 ignores remaining bytes; :797 returns null with zero log.* calls) so Parser.zig:270-273 emits
+    // null and never reaches stream.zig:2410's log.debug("unimplemented OSC callback: {}", .{cmd}) (unlike OSC 3008).
+    ...(
+      [
+        ["extensions.osc176-app-id", "an application id (OSC 176)"],
+        ["extensions.osc666-termprop", "a terminal property (OSC 666)"],
+        ["extensions.osc633-e", "a recorded command line (OSC 633 E)"],
+      ] as const
+    ).map(([featureId, what]) => ({
+      kind: "term" as const,
+      id: "cmux",
+      version,
+      os: "macos",
+      featureId,
+      reason: `Untestable (no way): cmux ${version} on macOS drops ${what} silently inside its embedded parser with no reply, screen change, log line, or control-socket read. Unlike OSC 3008, this sequence never reaches the parser's unimplemented-OSC log call.`,
+      reviewed: {
+        on: "2026-12-31",
+        build:
+          "cmux 0.65.2 (build 113, v0.65.2 9d01f956c51c, vendored ghostty@cb1ef7091, executable SHA-256 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, cmux.dmg SHA-256 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f)",
+      },
+    })),
+    // #34529 Piece 80 point 3 (@cpo/term Dec 31): cmux 0.65.2 embeds ghostty@cb1ef7091cdef0b581ee2cbd83742b653253523e,
+    // whose OSC parser drops OSC 440 silently into .invalid (src/terminal/osc.zig:320-365,576-588,651-673) while
+    // bell-features defaults to system=false, audio=false (src/config/Config.zig:3148,9176-9181; cmux
+    // Sources/GhosttyTerminalView.swift:2833-2888 & TerminalBellService.swift:37-51), so CoreAudio BEL stays silent.
+    // The "bell silent = open" rule in mac-osc440-audio.ts stays unchanged for apps whose exact source does not show
+    // OSC 440 as unknown.
+    {
+      kind: "term" as const,
+      id: "cmux",
+      version,
+      os: "macos",
+      featureId: "extensions.osc440-audio",
+      reason: `Untestable (no way): cmux ${version} on macOS drops OSC 440 silently inside its embedded Ghostty parser (manaflow-ai/ghostty@cb1ef7091cdef0b581ee2cbd83742b653253523e src/terminal/osc.zig:320-365 lists no 44/440 state, :576-588 enters .@"4", and :651-673 accepts only ';' before transitioning to .invalid, returning null with zero log calls), while bell-features defaults to system: false, audio: false (src/config/Config.zig:3148,9176-9181; Sources/GhosttyTerminalView.swift:2833-2888, TerminalBellService.swift:37-51) so BEL makes no CoreAudio sound as delivered.`,
+      reviewed: {
+        on: "2026-12-31",
+        build:
+          "cmux 0.65.2 (build 113, v0.65.2 9d01f956c51c, vendored ghostty@cb1ef7091cdef0b581ee2cbd83742b653253523e: src/terminal/osc.zig:320-365,576-588,651-673, src/config/Config.zig:3148,9176-9181, Sources/GhosttyTerminalView.swift:2833-2888, TerminalBellService.swift:37-51; executable SHA-256 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, cmux.dmg SHA-256 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f)",
+      },
+    },
+    // #34529 Piece 66 point 1 (@cpo/term Dec 31): cmux 0.65.2's embedded ghostty@cb1ef7091 parses OSC 3008 into
+    // .context_signal and hits src/terminal/stream.zig:2408-2410 log.debug("unimplemented OSC callback: {}", .{cmd}).
+    // src/main_c.zig:32 sets pub const std_options = main.std_options, and src/main_ghostty.zig:179-182 fixes
+    // .log_level = switch (builtin.mode) { .Debug => .debug, else => .info }, compiling .debug out in release builds.
+    {
+      kind: "term" as const,
+      id: "cmux",
+      version,
+      os: "macos",
+      featureId: "extensions.osc3008-context",
+      reason: `Untestable (no way): cmux ${version} on macOS parses OSC 3008 into an unimplemented callback that logs only at .debug (src/terminal/stream.zig:2408-2410), while libghostty inherits main.std_options (src/main_c.zig:32) which fixes .log_level to .info in every non-debug build (src/main_ghostty.zig:179-182). The delivered release build leaves no reply, screen change, macOS log line, or control-socket read.`,
+      reviewed: {
+        on: "2026-12-31",
+        build:
+          "cmux 0.65.2 (build 113, v0.65.2 9d01f956c51c, vendored ghostty@cb1ef7091cdef0b581ee2cbd83742b653253523e: src/terminal/stream.zig:2408-2410 .debug call, src/main_c.zig:32 std_options, src/main_ghostty.zig:179-182 .log_level fixed to .info in release builds; executable SHA-256 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, cmux.dmg SHA-256 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f)",
+      },
+    },
     {
       kind: "term" as const,
       id: "cmux",
@@ -963,31 +1032,33 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): Ghostty 1.4.0 on macOS stores OSC 8 hyperlinks in core page state and no Mac surface reads a URI back. Read tag v1.4.0 (SHA256 d692bb9b, the source of the bundle version the hosted run records): src/terminal/osc.zig:447,1160 and src/terminal/osc/parsers/hyperlink.zig parse and store the link in page.hyperlink_set (src/terminal/Screen.zig:2199,2222), read internally only by Surface.osc8URI (src/Surface.zig:4603-4613) for the hover and open-url paths. The one Mac consumer is the click action, macos/Sources/Ghostty/Ghostty.App.swift:808 openURL routing the osc8 kind to openUntrustedURL (:860-883), and hover only sets dirty.hyperlink_hover (src/Surface.zig:1717). There is no readback: src/apprt/embedded.zig and macos/Sources contain zero occurrences of hyperlink, so no C API, Swift API, AppleScript property (macos/Ghostty.sdef:89-100) or Shortcuts intent (macos/Sources/Features/App Intents/GetTerminalDetailsIntent.swift:35-47) returns a URI, and hyperlink-emitting serialization is reached only from the snapshot serializers (src/terminal/snapshot/grid.zig:405,412, src/terminal/snapshot/screen.zig:2526, src/terminal/snapshot/page.zig:1140,1145,1242) which have no CLI state-dump verb. The instrument's link-metadata read has no macOS provider, and its plain term fallback cannot stand in: it writes the link, reads the cursor, and always returns probe-todo because cursor movement cannot verify OSC 8 link metadata or click behaviour (packages/probe-defs/src/extensions.ts:7395-7402).",
   },
-  // 34841 (@cto Warp Q2 evidence class; REVISE 2 04:34 Nov 18): closed-source Terminal.app, so each row names the
-  // exact-version surfaces exercised on an owned Mac. OSC 133/633 A, D, semantic-prompts and 633 P stay open.
-  ...(
-    [
-      ["extensions.osc133-b", "an OSC 133 B prompt-end boundary inside the prompt line"],
-      ["extensions.osc633-b", "an OSC 633 B prompt-end boundary inside the prompt line"],
-      ["extensions.osc133-c", "an OSC 133 C output-start region"],
-      ["extensions.osc633-c", "an OSC 633 C output-start region"],
-      // @cto batch 1534 Nov 18: the P criterion is bare secondary-prompt start (new marks at two positions, history
-      // unchanged), not a prompt property; the only candidate surface, the mark store, is covered by the inventory.
-      ["extensions.osc133-p", "an OSC 133 P secondary-prompt start (a new prompt mark at each emitted position)"],
-      ["extensions.osc633-e", "an OSC 633 E recorded command line"],
-      // 34936 (@cpo/term b348b7a3, the 34871 rule: no readback, then a declaration): Wayland and systemd identities
-      // have no macOS surface. osc440 stays open (a host audio-device read is a candidate), as do osc710 and osc666.
-      ["extensions.osc176-app-id", "an OSC 176 application id (a Wayland app-id)"],
-      ["extensions.osc3008-context", "an OSC 3008 systemd context"],
-    ] as const
-  ).map(([featureId, effect]) => ({
-    kind: "term" as const,
-    id: "terminal-app",
-    version: "2.15",
-    os: "macos",
-    featureId,
-    reason: `Untestable (no way): Terminal.app 2.15 on macOS exposes no observable in this version and setup that could carry ${effect}. ${TERMINAL_APP_215_INVENTORY} No reachable read shows this sequence's effect; this records the observation surface, not whether Terminal.app parses the sequence.`,
-  })),
+  // #34529 Piece 45 point 1 & Piece 76 (@cpo/term Dec 31): Terminal.app reviewed versions live in one place
+  // (REVIEWED_TERMINAL_APP_VERSIONS in packages/probe-defs/src/terminal-app-prompt-marks.ts), shared with
+  // terminalAppCommandEndObservation. OSC 133 D and 633 D are deliberately NOT in `declarations` so every run
+  // still takes pictures and decides Untestable only when the same-run evidence holds. OSC 133 P moved out to
+  // Point 2 alongside 133 A and 633 A (View > Show Marks / Select Between Marks).
+  ...REVIEWED_TERMINAL_APP_VERSIONS.flatMap((reviewedVersion) =>
+    (
+      [
+        ["extensions.osc133-b", "an OSC 133 B prompt-end boundary"],
+        ["extensions.osc633-b", "an OSC 633 B prompt-end boundary"],
+        ["extensions.osc133-c", "an OSC 133 C output-start region"],
+        ["extensions.osc633-c", "an OSC 633 C output-start region"],
+        ["extensions.osc633-e", "an OSC 633 E recorded command line"],
+        ["extensions.osc176-app-id", "an application id (OSC 176)"],
+        ["extensions.osc3008-context", "a systemd context (OSC 3008)"],
+        ["extensions.osc666-termprop", "a terminal property (OSC 666)"],
+      ] as const
+    ).map(([featureId, effect]) => ({
+      kind: "term" as const,
+      id: "terminal-app",
+      version: reviewedVersion.version,
+      os: "macos",
+      featureId,
+      reason: `Untestable (no way): Terminal.app ${reviewedVersion.label} on macOS exposes no reply, menu, scripting property, or accessibility attribute that reads back ${effect}. ${reviewedVersion.surfaceSummary}`,
+      reviewed: reviewedVersion.reviewed,
+    })),
+  ),
   // 34882 (@chief 48acc556; inventory /hh/var/@dev11/34867-OSC8-READER-INVENTORY-2026-11-18.md, sha256 a62cf79d):
   // A per-cell link read decides it and replaces the row (WezTerm 20240203, 34646; iTerm2 3.7.9 now via readITermLinks).
   ...(
@@ -1056,6 +1127,130 @@ const declarations: readonly AppSemanticCapability[] = [
     featureId: "extensions.osc8",
     reason: `Untestable (no way): ${surface} OSC 8 has no query form, and the plain probe only reads the cursor, which cannot verify link metadata. This records the observation surface, not whether the app stores the link.`,
   })),
+  // #34529: iTerm2 3.7.10 asks before it hands the clipboard to a program. Seen as shipped in hosted run 52852495780
+  // (picture 061b5f44ef14: "Share clipboard contents with app in terminal?"); the read got no answer.
+  // Source at tag v3.7.10: sources/Pasting/PasteboardReporter.swift:32-39 picks never, always or ask. "Always" is
+  // SecureUserDefaults.allowPaste (sources/Settings/SecureUserDefaults.swift:92), a file that counts only when root owns
+  // it (:622-626); iTerm2 writes it "with administrator privileges" (:697-701), which asks for the password. So a run's
+  // settings can only choose "never" (PasteboardReporter.swift:20). Ruled out: pressing the button, and writing that
+  // file as root. OSC 52 write needs no permission and keeps its own result.
+  ...["extensions.osc52-read", "extensions.osc52-clipboard"].map((featureId) => ({
+    kind: "term" as const,
+    id: "iterm2",
+    version: "3.7.10",
+    os: "macos",
+    featureId,
+    reason:
+      "Untestable (no setup): iTerm2 asks before a program may read the clipboard. Allowing it for good needs an administrator’s password, so our test can’t get past the question.",
+    reviewed: {
+      on: "2026-12-30",
+      build: "iTerm2 3.7.10, executable SHA-256 cd9f91eb8c5322a37f2a5f72d19f4aeffa7ef263175a2d126ef1a27ffa29f883",
+    },
+  })),
+  // #34529 Piece 45 point 8 (@cpo/term Dec 31): Warp v0.2026.12.09.08.19.stable_01 on macOS (closed-source;
+  // executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256
+  // 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94) has no observable surface for OSC 176,
+  // 3008 or 666: no terminal reply, no window change, no default-launch parser log, write-only launch YAML,
+  // and warpctrl (warpdotdev/warp #12327, specs/warp-control-cli/PRODUCT.md) is off by default on Stable with
+  // no app-id, context or termprop read among its 84 default-authorized actions.
+  ...(
+    [
+      ["extensions.osc176-app-id", "an application id (OSC 176)"],
+      ["extensions.osc3008-context", "a systemd context (OSC 3008)"],
+      ["extensions.osc666-termprop", "a terminal property (OSC 666)"],
+    ] as const
+  ).map(([featureId, what]) => ({
+    kind: "term" as const,
+    id: "warp",
+    version: "v0.2026.12.09.08.19.stable_01",
+    os: "macos",
+    featureId,
+    reason: `Untestable (no way): Warp v0.2026.12.09.08.19.stable_01 on macOS (Warp.dmg SHA-256 727a73297312) offers no way to read back ${what}. It gives no reply, changes nothing on screen, writes no default parser log, and its launch config is write-only while warpctrl is off by default with no read for this state.`,
+    reviewed: {
+      on: "2026-12-31",
+      build:
+        "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
+    },
+  })),
+  // #34529 Piece 97 Part B (@cpo/term Dec 31): Warp v0.2026.12.09.08.19.stable_01 on macOS (executable SHA-256
+  // db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256
+  // 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94; no release tag in warpdotdev/warp — checked
+  // newest commit before build date 7c3f1f9e7850e430c13d478f3bd73f0826c24829, 2026-12-09T04:05:34Z):
+  // - Running program guard: app/src/terminal/model/blocks.rs:4037-4044 returns immediately when
+  //   active_block().state() != BlockState::BeforeExecution, so every running program (including our test) has
+  //   OSC 133 A, B and P ignored.
+  // - Between commands (BeforeExecution) as delivered (terminal.input.honor_ps1 default false,
+  //   app/src/terminal/session_settings.rs:299-308):
+  //   * Action: none externally (app/src/terminal/model/block.rs:3373-3395 updates only internal prompt grids).
+  //   * Display: app/src/terminal/block_list_element.rs:3345,2554-2565 paints Warp's own label_element and skips
+  //     rprompt_grid; app/src/terminal/model/header_grid.rs:30-69 routes Initial prompt text only into hidden
+  //     prompt_grid (used for the PS1 preview modal, never drawn in the pane).
+  //   * Report: no PTY reply, no warpctrl prompt-grid read, and default LevelFilter::Info
+  //     (crates/warp_logging/src/native.rs:600-620) logs nothing (opt-in RUST_LOG=warp_terminal::model::ansi=debug
+  //     logs parse-time Received prompt marker at crates/warp_terminal/src/model/ansi/mod.rs:1020-1026, which does
+  //     not show an effect).
+  // - Honest caveat: between commands, text between 133;P/A and 133;B goes to a hidden prompt grid that Warp does
+  //   not draw (header_grid.rs:30-69), which only the shell's own prompt could bring about.
+  // extensions.semantic-prompts is NOT listed here: it stays Unsupported (No) by 133 C and D unhandled beside A/B.
+  ...(
+    [
+      ["extensions.osc133-a", "OSC 133;A"],
+      ["extensions.osc133-b", "OSC 133;B"],
+      ["extensions.osc133-p", "OSC 133;P"],
+    ] as const
+  ).map(([featureId, mark]) => ({
+    kind: "term" as const,
+    id: "warp",
+    version: "v0.2026.12.09.08.19.stable_01",
+    os: "macos",
+    featureId,
+    reason: `Untestable (no way): Warp reads this mark only in the shell's own prompt, not from a running program. Warp v0.2026.12.09.08.19.stable_01 on macOS (Warp.dmg SHA-256 727a73297312; warpdotdev/warp commit 7c3f1f9e7850) ignores ${mark} while a command runs (blocks.rs:4037-4044), and between commands with default honor_ps1=false (session_settings.rs:299-308) draws its own prompt instead (block_list_element.rs:2554-2565,3345) with no external action, PTY reply, or default log (block.rs:3373-3395, native.rs:600-620); text between P/A and B goes only to a hidden prompt grid Warp doesn't draw (header_grid.rs:30-69), which only the shell's own prompt could bring about. Warp publishes no source tag for this build; that commit is the newest public one before it, and we assume the build matches it.`,
+    reviewed: {
+      on: "2026-12-31",
+      build:
+        "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
+    },
+  })),
+  // #34529 Piece 45 point 9b (@cpo/term 7b5e5958, 2026-12-31): five macOS notification rows where the app
+  // cannot post a system notification until a person presses Allow at macOS's prompt.
+  // iTerm2 3.7.10 OSC 777 is measured instead via iTerm2's debug log (ITERM2_DEBUG_LOG_PROBES: VT100XtermParser.m:301-355
+  // has no 777 branch -> VT100_NOTSUPPORT). VS Code and Cursor OSC 9 stay open per Piece 38 C.
+  ...(
+    [
+      [
+        "iterm2",
+        "3.7.10",
+        ["extensions.notifications"] as const,
+        "iTerm2 3.7.10, executable SHA-256 cd9f91eb8c5322a37f2a5f72d19f4aeffa7ef263175a2d126ef1a27ffa29f883",
+      ],
+      [
+        "terminal-app",
+        "2.15",
+        ["extensions.notifications", "extensions.osc777-notify"] as const,
+        "Terminal.app 2.15 (470.2): exercised on macOS 26.6.2 build 25G83 (CDHash arm64 113489a0, x86_64 df446fa4, Terminal.sdef SHA-256 efc515ec); Terminal.sdef (efc515ecd1be) and MainMenu.nib compared unchanged on macOS 26.7.3 build 25G342 (executable SHA-256 dc8af3c42d67, CDHash arm64 7616c741d6e8 / x86_64 bfb1cab192a8) on 2026-12-31 by @cpo/term",
+      ],
+      [
+        "warp",
+        "v0.2026.12.09.08.19.stable_01",
+        ["extensions.notifications", "extensions.osc777-notify"] as const,
+        "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
+      ],
+    ] as const
+  ).flatMap(([id, version, featureIds, build]) =>
+    featureIds.map((featureId) => ({
+      kind: "term" as const,
+      id,
+      version,
+      os: "macos",
+      featureId,
+      reason:
+        "Untestable (no setup): macOS asks the person before an app may show notifications. Our test never presses Allow, so it can't see whether this command would show one.",
+      reviewed: {
+        on: "2026-12-31",
+        build,
+      },
+    })),
+  ),
   // 34596 (REVISION 3): a no-setup reason, not a no-way one.
   ...["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
     kind: "term" as const,
@@ -1075,15 +1270,8 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): Kitty 0.49.2 has no OSC 133 P arm in its prompt-mark parser and logs no command-specific refusal for an unknown letter on handled OSC 133. Read tag v0.49.2 kitty/vt-parser.c:630-638, kitty/screen.c:3589-3612 (switches on A, C, D only) and docs/shell-integration.rst:438-440 (Kitty uses 133;A;k=s for secondary prompts).",
   },
-  {
-    kind: "term",
-    id: "kitty",
-    version: "0.51.1",
-    os: "linux",
-    featureId: "extensions.osc133-p",
-    reason:
-      "Untestable (no way): Kitty 0.51.1 has no OSC 133 P arm in its prompt-mark parser and logs no command-specific refusal for an unknown letter on handled OSC 133. Read tag v0.51.1 kitty/vt-parser.c (unchanged from v0.49.2) and kitty/screen.c:3911-3944 (shell_prompt_marking switches on A, C, D only).",
-  },
+  // #34529 Piece 56B: Kitty 0.51.1 OSC 133 P is measured directly through the same kitty-prompt reader as 133 A.
+  { kind: "term", id: "kitty", version: "0.51.1", os: "linux", featureId: "extensions.osc133-p", reader: "kitty-prompt" },
   ...["0.49.2", "0.51.1"].flatMap((version) =>
     ["extensions.osc133-a", "extensions.osc133-c", "extensions.osc133-d", "extensions.semantic-prompts"].map(
       (featureId) => ({
@@ -1099,15 +1287,25 @@ const declarations: readonly AppSemanticCapability[] = [
   // 33628 (@cto 1957): Kitty's OSC 7 report, read through a background launch with --cwd=last_reported.
   { kind: "term", id: "kitty", version: "0.49.2", os: "linux", featureId: "extensions.osc7-cwd", reader: "kitty-cwd" },
   { kind: "term", id: "kitty", version: "0.51.1", os: "linux", featureId: "extensions.osc7-cwd", reader: "kitty-cwd" },
-  ...WEZTERM_LINUX_SEMANTIC_BUILDS.flatMap(({ version, rev }) =>
-    ["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-c", "extensions.osc133-p"].map((featureId) => ({
-      kind: "term" as const,
-      id: "wezterm",
-      version,
-      os: "linux",
-      featureId,
-      reason: `Untestable (no way): WezTerm ${version} parses OSC 133 A/B/C/P into Rust SemanticZone state with no wezterm cli semantic-zone readback and no unknown-OSC log line. Read e2a98e1b8af1..${rev} wezterm-escape-parser/src/osc.rs:500,750-830, term/src/terminalstate/performer.rs:867-908, term/src/terminalstate/mod.rs:2831 (get_semantic_zones) and wezterm/src/cli/ (byte-identical through rev ${rev}; get-text outputs text/escapes without zones). Injecting a custom Lua user-var-changed script into target launch configuration to dump pane:get_semantic_zones() is not a default-launch reader.`,
-    })),
+  // #34529 Piece 56A: WezTerm 0-unstable-2026-12-10 reads all six OSC 133 rows through pane:get_semantic_zones().
+  ...WEZTERM_ZONES_FEATURES.map((featureId) => ({
+    kind: "term" as const,
+    id: "wezterm",
+    version: WEZTERM_ZONES_VERSION,
+    os: "linux",
+    featureId,
+    reader: "wezterm-zones" as const,
+  })),
+  ...WEZTERM_LINUX_SEMANTIC_BUILDS.filter(({ version }) => version !== WEZTERM_ZONES_VERSION).flatMap(
+    ({ version, rev }) =>
+      ["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-c", "extensions.osc133-p"].map((featureId) => ({
+        kind: "term" as const,
+        id: "wezterm",
+        version,
+        os: "linux",
+        featureId,
+        reason: `Untestable (no way): WezTerm ${version} parses OSC 133 A/B/C/P into Rust SemanticZone state with no wezterm cli semantic-zone readback and no unknown-OSC log line. Read e2a98e1b8af1..${rev} wezterm-escape-parser/src/osc.rs:500,750-830, term/src/terminalstate/performer.rs:867-908, term/src/terminalstate/mod.rs:2831 (get_semantic_zones) and wezterm/src/cli/ (byte-identical through rev ${rev}; get-text outputs text/escapes without zones). Injecting a custom Lua user-var-changed script into target launch configuration to dump pane:get_semantic_zones() is not a default-launch reader.`,
+      })),
   ),
   ...TMUX_LINUX_BUILDS.map(({ version, sha256 }) => ({
     kind: "mux",
@@ -1127,16 +1325,7 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.2 drops OSC 8 without storing, forwarding or reporting a hyperlink. Read StringEnd in ansi.c:1237-1289 in screen-5.0.2.tar.gz (SHA256 ca9a2c7e): OSC 8 is outside Screen's accepted OSC 83 and title/colour list (0, 1, 2, 11, 20, 39, 49) and hits the non-title break at :1288-1289 without calling SetXtermOSC.",
   },
-  {
-    kind: "mux",
-    id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId: "extensions.osc8",
-    reason:
-      "Untestable (no way): GNU Screen 5.0.3 drops OSC 8 without storing, forwarding or reporting a hyperlink. Read StringEnd in ansi.c:1242-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 8 is outside Screen's accepted OSC 83 and title/colour list (0, 1, 2, 11, 20, 39, 49) at :1272 and hits the non-title break at :1293-1294 without calling SetXtermOSC.",
-  },
-  ...XTERM_LINUX_BUILDS.map(({ version, sha256, codes, dispatch, unknown, colours }) => ({
+  ...XTERM_LINUX_412_ONLY.map(({ version, sha256, codes, dispatch, unknown, colours }) => ({
     kind: "term",
     id: "xterm",
     version,
@@ -1214,20 +1403,36 @@ export function readSessionBus(env: NodeJS.ProcessEnv = process.env) {
   return { observedAt: new Date().toISOString(), address, socket }
 }
 
+/**
+ * A prepared reason decides a place only with its review. Without one a test that ends with no result, cut off or
+ * without a reader, stays open with its own reason (#34529).
+ */
+const decides = (row: AppSemanticCapability): row is AppSemanticCapability & { reason: string } =>
+  row.reason !== undefined && row.reviewed !== undefined
+
 /** Only audited exact subjects select a declaration; another version has no answer. */
 export function appSemanticDeclarations(
   subject: Pick<ProbeSubject, "kind" | "id" | "version" | "os">,
   sessionBus?: ReturnType<typeof readSessionBus>,
+  rows: readonly AppSemanticCapability[] = declarations,
+  options?: { readonly hasOsc8ClickReader?: boolean; readonly hasCmuxShellMarksReader?: boolean },
 ): Readonly<Record<string, string>> {
   return Object.fromEntries(
-    declarations
+    rows
       .filter(
         (row): row is AppSemanticCapability & { reason: string } =>
-          row.reason !== undefined &&
+          decides(row) &&
           row.kind === subject.kind &&
           row.id === subject.id &&
           row.version === subject.version &&
           row.os === subject.os &&
+          !(options?.hasOsc8ClickReader === true && row.featureId === "extensions.osc8") &&
+          !(
+            options?.hasCmuxShellMarksReader === true &&
+            row.id === "cmux" &&
+            row.os === "macos" &&
+            CMUX_SHELL_MARK_FEATURES.has(row.featureId)
+          ) &&
           (!("requiresMissingSessionBus" in row) ||
             (sessionBus?.address === "absent" && sessionBus.socket.outcome === "absent")),
       )
@@ -1248,7 +1453,7 @@ export function declarationDrift(
   subject: Pick<ProbeSubject, "kind" | "id" | "version" | "os">,
 ): { measured: string; reviewed: string[] } | undefined {
   const sameApp = declarations.filter(
-    (row) => row.reason !== undefined && row.kind === subject.kind && row.id === subject.id && row.os === subject.os,
+    (row) => decides(row) && row.kind === subject.kind && row.id === subject.id && row.os === subject.os,
   )
   if (subject.version === undefined || sameApp.some((row) => row.version === subject.version)) return undefined
   const reviewed = [...new Set(sameApp.map((row) => row.version))].sort()
@@ -1351,6 +1556,15 @@ function muxSgrCommandPhases(text: string, nonce: string): OuterCommandScan<[str
       const parameters = /^select_graphic_rendition ([0-9;:]+)$/.exec(line)?.[1]
       if (!parameters || !/^(?:\d+(?::\d+)*)(?:;\d+(?::\d+)*)*$/.test(parameters)) {
         error = `Unrecognized outer SGR command report: ${line}`
+      } else if (
+        /^38:2:\d{1,3}:\d{1,3}:\d{1,3}$/.test(parameters) &&
+        parameters
+          .split(":")
+          .slice(2)
+          .every((channel) => Number(channel) <= 255)
+      ) {
+        // tmux repaints its foreground between witnesses. These three operands are colour channels, never attributes.
+        continue
       } else if (parameters.split(";").some((value) => [38, 48, 58].includes(Number(value.split(":")[0])))) {
         error = `Extended-colour outer SGR command report cannot identify attribute forwarding: ${line}`
       } else {
@@ -1359,12 +1573,15 @@ function muxSgrCommandPhases(text: string, nonce: string): OuterCommandScan<[str
         )
       }
     } else if (line.startsWith("draw ")) {
-      const value = line.slice(5)
+      // Zellij draws the rest of the line with it, so its text ends in blanks, and clearing the first cell draws the
+      // witness again with a blank in front (#34529, run c3745ce3).
+      const drawn = line.slice(5)
+      const value = drawn.trimEnd() || " "
       if (row === 1 && column === 1) {
         const full = /^([0-3])-([a-f0-9]{24})$/.exec(value)
         if (start === undefined && full?.[1] === "0" && full[2] === nonce) start = match.index
         if (start !== undefined) {
-          if (value === " " && witnesses === 1) cleared = true
+          if ((value === " " || value === ` -${nonce}`) && witnesses === 1) cleared = true
           const matches = full?.[1] === String(phase) && full[2] === nonce
           if (matches && witnesses === 0) {
             witnesses = 1
@@ -1380,7 +1597,7 @@ function muxSgrCommandPhases(text: string, nonce: string): OuterCommandScan<[str
           }
         }
       }
-      column = column === undefined ? undefined : column + Array.from(value).length
+      column = column === undefined ? undefined : column + Array.from(drawn).length
     } else if (start !== undefined) {
       unknown.push(line)
     }
@@ -1413,11 +1630,20 @@ type OuterCommandPlan = {
     targetSent: boolean
     /** A row whose grade needs more than target-sent (reverse video, #33630) reads these from the measured read. */
     findings?: Readonly<Record<string, boolean>>
+    /** What came through beside the printed text (#34529). */
+    passedOn?: "title" | "title-by-setting"
   }
 }
 
 /** A per-probe phase matcher over the outer terminal's command record. */
-type OuterCommandMatcher = { label: string; artifact: string; plan(writes: readonly string[]): OuterCommandPlan }
+type OuterCommandMatcher = {
+  label: string
+  artifact: string
+  /** Read the log from the start of the run, for a state the multiplexer set before this row. */
+  fromStart?: true
+  /** `mux`: tmux passes a title on only with set-titles, and Screen takes no mouse reports for itself. */
+  plan(writes: readonly string[], mux: string | undefined): OuterCommandPlan
+}
 
 const sgrPaintMatcher: OuterCommandMatcher = {
   label: "SGR",
@@ -1470,33 +1696,33 @@ const sgrPaintMatcher: OuterCommandMatcher = {
   },
 }
 
-/**
- * The outer record was read and carried no forwarding-control line. That is the one read failure a config that
- * forwards no title explains, so the grade can tell it apart from a refused plan order, an unreadable call log or
- * an unqualified reader, which each keep their own reason (#32593, @dev/15 peer read).
- */
-class NoForwardingControl extends Error {}
+/** The log can't show a gap: it lacks the printed text, any command passed on beside it, or a state the row needs. */
+class NoPrintedControl extends Error {}
 
 /** The run names its outer terminal, and this reader is not made for that terminal or its version. */
 class NoOuterReader extends Error {}
 
 /**
- * One target line, then a forwarding control carrying the invocation's nonce that closes its window, as whole
- * record lines. The callback writes the target FIRST and the control second (@cto 33919 condition 3): a multiplexer
- * forwards a title when it next redraws, never at the instant the pane writes it, so everything it forwarded before
- * the control is already in the record when the control line arrives. A target line found before the control belongs
- * to this invocation; one found after it is a later write's and cannot make this arm's negative sound.
- * Lines are copied verbatim from the bare Kitty 0.49.2 --dump-commands capture
- * /hh/var/@dev16/32593/kitty-dump/record.txt (sha256 a432e932819c98bfd7f5b41e0f76358f145a07a80691cbaa4bb8cb8c9355b49c),
- * retained as fixtures/kitty-osc2-osc22-commands.txt; nothing here is read from terminal source.
+ * One target, then two controls that carry this invocation's name, as whole lines of the outer log (#34529): a printed
+ * text and the window title. The callback writes the target FIRST (@cto 33919 condition 3), so once the text is drawn
+ * everything passed on before it is in the log too. A No needs the text, plus one command passed on the same way: the
+ * title. Herdr and tmux show it only because a setting of the run asks for it, and the reading says so; without that
+ * setting the row stays open. A target line anywhere in the window means it was passed on, however late it came.
  */
 function controlTargetMatcher(spec: {
   label: string
-  control: { write: RegExp; line: (nonce: string) => string }
-  /** An exact record line (OSC 22) or a pattern for the rows whose qualified line is shape-dependent (`[1.000] …`). */
+  /** An exact log line (OSC 22), or a pattern for a line whose form depends on the version. */
   target: { write: string; line?: string; match?: RegExp }
   otherForm?: RegExp
   artifact?: string
+  /**
+   * A gap counts only when the log shows who makes the wheel's arrow keys (mode 1007): the multiplexer, with mouse
+   * reports switched on in the outer terminal, or in Screen that terminal itself, with the row's own mouse mode switched
+   * on there and off again.
+   */
+  mouseReports?: true
+  /** Other lines the grade needs, by name: whether each came before the printed text. */
+  also?: Readonly<Record<string, RegExp>>
 }): OuterCommandMatcher {
   const { line: targetLine, match: targetPattern } = spec.target
   if (targetLine === undefined && targetPattern === undefined) {
@@ -1506,59 +1732,74 @@ function controlTargetMatcher(spec: {
     targetLine === undefined ? targetPattern?.test(line) === true : line === targetLine
   // The command word an exact target line names, or the row's own name when the line is shape-dependent.
   const targetName = targetLine === undefined ? spec.label : targetLine.slice(0, targetLine.lastIndexOf(" "))
+  const names = (writes: readonly string[], write: RegExp) => writes.flatMap((value) => write.exec(value)?.[1] ?? [])
   return {
     label: spec.label,
     artifact: spec.artifact ?? "mux-commands",
-    plan(writes) {
-      const controls = writes.flatMap((value) => spec.control.write.exec(value)?.[1] ?? [])
-      const nonce = controls[0]
-      if (controls.length !== 1 || nonce === undefined) {
-        throw new Error(`Outer ${spec.label} trace has ${controls.length} forwarding control writes; one is required`)
+    ...(spec.mouseReports && { fromStart: true as const }),
+    plan(writes, mux) {
+      const titleBySetting = mux === "tmux"
+      const [nonce, ...others] = names(writes, MUX_TITLE_CONTROL_WRITE)
+      const [printed, ...otherTexts] = names(writes, MUX_PRINTED_CONTROL_WRITE)
+      if (nonce === undefined || printed !== nonce || others.length + otherTexts.length > 0) {
+        throw new Error(`Outer ${spec.label} trace needs one printed text and one title of the same name`)
       }
-      const at = writes.findIndex((value) => spec.control.write.exec(value) !== null)
+      const at = writes.findIndex((value) => MUX_PRINTED_CONTROL_WRITE.test(value))
       if (!writes.slice(0, at).includes(spec.target.write)) {
-        throw new Error(`Outer ${spec.label} trace has no target write before its forwarding control`)
+        throw new Error(`Outer ${spec.label} trace has no target write before its printed text`)
       }
-      const controlLine = spec.control.line(nonce)
+      // Zellij puts its session's name in front of the title, Herdr its host and its workspace.
+      const title = new RegExp(`^set_title (?:(\\S+: )?\\S+ \\| )?${nonce}$`)
       return {
         nonce,
         window: "deadline",
         scan(text) {
           const unknown: string[] = []
-          let control: number | undefined
-          let target: number | undefined
-          let targetAfterControl: number | undefined
+          const seen: {
+            control?: number
+            title?: number
+            titleBySetting?: number
+            target?: number
+            mouse?: boolean
+            also?: Record<string, boolean>
+          } = {}
+          const mouse = new Set<string>()
+          let switched = false
+          const also = new Set<string>()
           for (const match of text.matchAll(/([^\n]*)\n/g)) {
             const line = match[1] ?? ""
-            // The control closes this invocation's phase but does not end the read: the window runs to the deadline so
-            // a target line that arrives only AFTER the control is visible, and can be refused as a negative rather
-            // than counted as "the multiplexer did not send" (@cto 33919 condition 3, 33920 condition 2).
-            if (line === controlLine && control === undefined) {
-              control = match.index
-              continue
-            }
-            if (isTargetLine(line)) {
-              if (control === undefined) {
-                if (target === undefined) target = match.index
-              } else if (targetAfterControl === undefined) {
-                targetAfterControl = match.index
+            const titled = title.exec(line)
+            const [, off, mode] = /^screen_(re)?set_mode (1000|1002|1003) 1$/.exec(line) ?? []
+            if (mode !== undefined && seen.control === undefined) {
+              if (off) mouse.delete(mode)
+              else {
+                mouse.add(mode)
+                switched = true
               }
-              continue
             }
-            unknown.push(line)
+            if (seen.control === undefined) {
+              for (const [name, pattern] of Object.entries(spec.also ?? {})) if (pattern.test(line)) also.add(name)
+            }
+            if (line.startsWith("draw ") && line.slice(5).trim() === nonce) seen.control ??= match.index
+            else if (titled) {
+              seen[titled[1] === undefined && !titleBySetting ? "title" : "titleBySetting"] ??= match.index
+            } else if (isTargetLine(line)) seen.target ??= match.index
+            else unknown.push(line)
           }
-          return {
-            commands: { control, target, targetAfterControl },
-            start: target ?? control,
-            unknown: named(unknown),
-          }
+          if (spec.mouseReports) seen.mouse = mux === "screen" ? switched && mouse.size === 0 : mouse.size > 0
+          if (spec.also) seen.also = Object.fromEntries(Object.keys(spec.also).map((name) => [name, also.has(name)]))
+          return { commands: seen, start: seen.target ?? seen.control, unknown: named(unknown) }
         },
         decide(scan) {
-          const seen = scan.commands as { control?: number; target?: number; targetAfterControl?: number }
-          if (seen.control === undefined) {
-            throw new NoForwardingControl(`Outer command record has no forwarding control line: ${controlLine}`)
+          const seen = scan.commands as {
+            control?: number
+            title?: number
+            titleBySetting?: number
+            target?: number
+            mouse?: boolean
+            also?: Record<string, boolean>
           }
-          // A target forwarded in another form (terminator, parameter, name) is not "did not send"
+          // A target passed on in another form (terminator, parameter, name) is not "did not send"
           // (@cto 18d11184). For an exact line the command word is its tokens before the value; a pattern row
           // names its own other form.
           const other =
@@ -1568,15 +1809,31 @@ function controlTargetMatcher(spec: {
           if (seen.target === undefined && other !== undefined) {
             throw new Error(`Outer command record has ${targetName} in another form than the target line: ${other}`)
           }
-          // A control that arrived before the target is not a negative (@cto 33919 condition 3, 33920 condition 2):
-          // whatever the multiplexer forwarded before it is already in the record, so a target line after the
-          // control is a later write's and shows nothing about this invocation.
-          if (seen.target === undefined && seen.targetAfterControl !== undefined) {
-            throw new Error(
-              `Outer command record carries ${targetLine ?? spec.label} only after its forwarding control; this invocation's target must precede it`,
+          const passedOn =
+            seen.title !== undefined ? "title" : seen.titleBySetting !== undefined ? "title-by-setting" : undefined
+          if (seen.target === undefined && seen.control === undefined) {
+            throw new NoPrintedControl(
+              `The outer terminal's log doesn't show the text printed after ${spec.label}, so a missing ${spec.label} says nothing`,
             )
           }
-          return { target: targetLine ?? spec.label, targetSent: seen.target !== undefined }
+          if (seen.target === undefined && passedOn === undefined) {
+            throw new NoPrintedControl(
+              `The outer terminal's log shows the text printed after ${spec.label}, but not the title sent with it, so a missing ${spec.label} says nothing`,
+            )
+          }
+          if (seen.target === undefined && seen.mouse === false) {
+            throw new NoPrintedControl(
+              mux === "screen"
+                ? "The outer terminal's log doesn't show the mouse mode switched on and off again before the wheel, so who made the arrow keys is open"
+                : "The outer terminal's log doesn't show that the multiplexer had mouse reports switched on, so the arrow keys may come from the terminal around it",
+            )
+          }
+          return {
+            target: targetLine ?? spec.label,
+            targetSent: seen.target !== undefined,
+            ...(passedOn && { passedOn }),
+            ...(seen.also && { findings: seen.also }),
+          }
         },
       }
     },
@@ -1604,9 +1861,11 @@ const reverseVideoMatcher: OuterCommandMatcher = {
     if (!writes.slice(0, at).some((value) => value.includes("\x1b[?5h"))) {
       throw new Error("Outer reverse-video trace has no ESC[?5h write before its control A")
     }
-    // kitty logs the whole title, as the other outer rows' control lines are matched (`set_title tdv-title-<hex>`).
-    const controlA = `set_title tdv-title-${a}`
-    const controlB = `set_title tdv-title-${b}`
+    // kitty logs the whole title; Zellij puts its session name in front, just like controlTargetMatcher.
+    const controlA = new RegExp(`^set_title (?:(\\S+: )?\\S+ \\| )?tdv-title-${a}$`)
+    const controlB = new RegExp(`^set_title (?:(\\S+: )?\\S+ \\| )?tdv-title-${b}$`)
+    const controlALabel = `set_title tdv-title-${a}`
+    const controlBLabel = `set_title tdv-title-${b}`
     return {
       nonce: `tdv-title-${a}`,
       window: "deadline",
@@ -1625,12 +1884,12 @@ const reverseVideoMatcher: OuterCommandMatcher = {
         let reverse = false
         for (const match of text.matchAll(/([^\n]*)\n/g)) {
           const line = match[1] ?? ""
-          if (line === controlA && seen.a === undefined) {
+          if (controlA.test(line) && seen.a === undefined) {
             seen.a = match.index
             seen.heldAtA = held
             continue
           }
-          if (line === controlB && seen.a !== undefined && seen.b === undefined) {
+          if (controlB.test(line) && seen.a !== undefined && seen.b === undefined) {
             seen.b = match.index
             continue
           }
@@ -1674,10 +1933,10 @@ const reverseVideoMatcher: OuterCommandMatcher = {
           lateSet: boolean
         }
         if (seen.a === undefined) {
-          throw new NoForwardingControl(`Outer command record has no forwarding control line: ${controlA}`)
+          throw new Error(`Outer command record has no forwarding control line: ${controlALabel}`)
         }
         if (seen.b === undefined) {
-          throw new Error(`Outer command record has control A but not the restore control B: ${controlB}`)
+          throw new Error(`Outer command record has control A but not the restore control B: ${controlBLabel}`)
         }
         return {
           target: "screen_set_mode 5",
@@ -1705,12 +1964,109 @@ const sgrGroupLine = (code: 58 | 59): RegExp =>
 const underlineColourMatcher = (row: MuxOuterRow, code: 58 | 59): OuterCommandMatcher =>
   controlTargetMatcher({
     label: row.label,
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
     target: { write: row.write, match: sgrGroupLine(code) },
     artifact: "mux-outer-row",
   })
 
+/**
+ * What bare Kitty 0.51.1 logs for each command. Any line that names the command counts as passed on, in whatever form,
+ * so a No never rests on a changed wording. 113 to 710: run 9b85b93a; 9;4 and 3008: run 0b7017ee (3008 by the parser of the same build, since the bare run never sends it).
+ */
+const kittyNames = (code: string): RegExp => new RegExp(`(?:Ignoring OSC|OSC escape code:) ${code}(?!\\d)`)
+const OUTER_LOG_LINES: Readonly<Record<string, RegExp>> = {
+  "extensions.osc9-progress": /^desktop_notify 9 /,
+  "extensions.osc113-reset-pointer-fg": kittyNames("113"),
+  "extensions.osc114-reset-pointer-bg": kittyNames("114"),
+  "extensions.osc176-app-id": kittyNames("176"),
+  "extensions.osc440-audio": kittyNames("440"),
+  "extensions.osc555-flash": kittyNames("555"),
+  "extensions.osc666-termprop": kittyNames("666"),
+  "extensions.osc710-font-normal": kittyNames("710"),
+  "extensions.osc3008-context": /^osc_context /,
+}
+
+/**
+ * Titles and icon names, by step (#34529). GNU Screen writes each title three times (the name, an empty one, the name),
+ * so what came after the pop is what stands between the last line of the second title and the first of the last one.
+ */
+const titleStepsMatcher = (label: string): OuterCommandMatcher => ({
+  label,
+  artifact: "mux-outer-title",
+  plan(writes, mux) {
+    const titleBySetting = mux === "tmux"
+    const texts = writes.flatMap((value) => MUX_PRINTED_CONTROL_WRITE.exec(value)?.[1] ?? [])
+    const text = texts[0]
+    if (text === undefined || texts.length !== 1) throw new Error(`Outer ${label} trace needs one printed text`)
+    const nonce = text.slice(text.lastIndexOf("-") + 1)
+    const stepOf = new Map<string, MuxTitleStep>(MUX_TITLE_STEPS.map((step) => [muxTitleStepName(step, nonce), step]))
+    const second = muxTitleStepName("second", nonce)
+    if (!writes.some((value) => value.includes(second))) throw new Error(`Outer ${label} trace has no second name`)
+    type Event = { kind: "title" | "icon" | "stack" | "text"; step?: MuxTitleStep; bySetting?: boolean }
+    return {
+      nonce,
+      window: "deadline",
+      scan(log) {
+        const events: Event[] = []
+        const unknown: string[] = []
+        let start: number | undefined
+        for (const match of log.matchAll(/([^\n]*)\n/g)) {
+          const line = match[1] ?? ""
+          const set = /^set_(title|icon) (?:((?:\S+: )?\S+) \| )?(.*)$/.exec(line)
+          let event: Event | undefined
+          if (set) {
+            const step = stepOf.get(set[3] ?? "")
+            // Zellij puts its session's name in front, Herdr its host and its workspace (with a colon).
+            const bySetting = titleBySetting || set[2]?.includes(": ") === true
+            event = { kind: set[1] === "title" ? "title" : "icon", ...(step && { step }), bySetting }
+          } else if (line.startsWith("screen_manipulate_title_stack ")) event = { kind: "stack" }
+          else if (line.startsWith("draw ") && line.slice(5).trim() === text) event = { kind: "text" }
+          if (event === undefined || (event.kind !== "text" && event.step === undefined)) unknown.push(line)
+          if (event === undefined) continue
+          events.push(event)
+          if (event.step !== undefined) start ??= match.index
+        }
+        return { commands: events, start, unknown: named(unknown) }
+      },
+      decide(scan) {
+        const events = scan.commands as Event[]
+        const at = (kind: Event["kind"], step: MuxTitleStep) =>
+          events.findIndex((event) => event.kind === kind && event.step === step)
+        const firstAt = at("title", "first")
+        const secondAt = at("title", "second")
+        const lastAt = at("title", "last")
+        const lastSecond = events.findLastIndex((event) => event.kind === "title" && event.step === "second")
+        const afterSecond =
+          secondAt < 0
+            ? []
+            : events
+                .slice(lastSecond + 1, lastAt < 0 ? undefined : lastAt)
+                .filter((event) => event.kind === "title" || event.kind === "stack")
+        const restored = afterSecond.some((event) => event.step === "first")
+        const title = events.find((event) => event.kind === "title" && event.step !== undefined)
+        return {
+          target: label,
+          targetSent: secondAt >= 0 || at("icon", "second") >= 0,
+          findings: {
+            first: firstAt >= 0 && (secondAt < 0 || firstAt < secondAt),
+            made: events.some((event) => event.step === "made"),
+            title: secondAt >= 0,
+            icon: at("icon", "second") >= 0,
+            restored,
+            other: afterSecond.some((event) => event.step !== "first"),
+            closed: lastAt >= 0 && events.some((event) => event.kind === "text"),
+          },
+          ...(title && { passedOn: title.bySetting ? ("title-by-setting" as const) : ("title" as const) }),
+        }
+      },
+    }
+  },
+})
+
+/** Rows whose target is a question: it is asked, not only written, and belongs to the row's writes as well. */
+const ASKED_TARGETS = new Set(["extensions.osc52-read", "editing.decrqcra", "extensions.osc11-bg-color"])
+
 const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
+  ...Object.fromEntries(Object.entries(MUX_TITLE_ROWS).map(([id, row]) => [id, titleStepsMatcher(row.label)])),
   ...Object.fromEntries(sgrProbes.map(({ id }) => [id, sgrPaintMatcher])),
   ...Object.fromEntries(
     Object.entries(MUX_OUTER_UNDERLINE_COLOUR_ROWS).map(([id, row]) => [
@@ -1718,14 +2074,200 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
       underlineColourMatcher(row, id === "sgr.underline-color-reset" ? 59 : 58),
     ]),
   ),
+  ...Object.fromEntries(
+    Object.entries(MUX_OUTER_LOG_ROWS).map(([id, row]) => {
+      const match = OUTER_LOG_LINES[id]
+      if (!match) throw new Error(`No known log line for ${id}`)
+      const standard = controlTargetMatcher({
+        label: row.label,
+        target: { write: row.write, match },
+        artifact: "mux-outer-row",
+      })
+      if (id !== "extensions.osc9-progress") return [id, standard]
+      // #34529 Piece 43 Step 6: Herdr 0.9.5 does not forward window titles as delivered, so it proves
+      // outer forwarding via a same-run OSC 52 clipboard write + printed marker after whole-window capture.
+      // Screen and Zellij keep the exact standard title+text matcher.
+      const progressMatcher: OuterCommandMatcher = {
+        label: row.label,
+        artifact: "mux-outer-row",
+        plan(writes, mux) {
+          if (mux !== "herdr") return standard.plan(writes, mux)
+          const clipMatches: Array<{ index: number; nonce: string; base64: string }> = []
+          for (let i = 0; i < writes.length; i += 1) {
+            const m = /^\x1b\]52;c;([A-Za-z0-9+/=]+)\x07$/.exec(writes[i]!)
+            if (!m) continue
+            let decoded: string
+            try {
+              decoded = Buffer.from(m[1]!, "base64").toString("utf8")
+            } catch {
+              continue
+            }
+            if (/^tdv-prog-[0-9a-f]{24}$/.test(decoded)) {
+              clipMatches.push({ index: i, nonce: decoded, base64: m[1]! })
+            }
+          }
+          if (clipMatches.length !== 1) {
+            throw new Error(`Outer ${row.label} trace for Herdr needs exactly one OSC 52 clipboard control write`)
+          }
+          const { index: clipIndex, nonce, base64 } = clipMatches[0]!
+          const printIndex = writes.findIndex((value, idx) => idx > clipIndex && value === `\r\n${nonce}\r\n`)
+          if (printIndex < 0) {
+            throw new Error(
+              `Outer ${row.label} trace for Herdr has no printed marker after its OSC 52 clipboard control`,
+            )
+          }
+          const targetBeforeControl = writes.slice(0, clipIndex).some((value) => value.includes(row.write))
+          if (!targetBeforeControl) {
+            throw new Error(
+              `Outer ${row.label} trace for Herdr has no OSC 9;4;1;50 write before its OSC 52 clipboard control`,
+            )
+          }
+          const expectedClipboardLine = `clipboard_control 52 c;${base64}`
+          return {
+            nonce,
+            window: "deadline",
+            scan(text) {
+              const unknown: string[] = []
+              const seen: { control?: number; clipboard?: number; target?: number } = {}
+              for (const lineMatch of text.matchAll(/([^\n]*)\n/g)) {
+                const line = lineMatch[1] ?? ""
+                if (line.startsWith("draw ") && line.slice(5).trim() === nonce) seen.control ??= lineMatch.index
+                else if (line === expectedClipboardLine) seen.clipboard ??= lineMatch.index
+                else if (match.test(line)) seen.target ??= lineMatch.index
+                else unknown.push(line)
+              }
+              return { commands: seen, start: seen.target ?? seen.clipboard ?? seen.control, unknown: named(unknown) }
+            },
+            decide(scan) {
+              const seen = scan.commands as { control?: number; clipboard?: number; target?: number }
+              const other = scan.unknown.lines.find((line) => /OSC.*9;4|desktop_notify 9/.test(line))
+              if (seen.target === undefined && other !== undefined) {
+                throw new Error(`Outer command record has OSC 9;4 in another form than the target line: ${other}`)
+              }
+              if (seen.target === undefined && seen.control === undefined) {
+                throw new NoPrintedControl(
+                  `The outer terminal's log doesn't show the text printed after ${row.label}, so a missing ${row.label} says nothing`,
+                )
+              }
+              if (seen.target === undefined && seen.clipboard === undefined) {
+                throw new NoPrintedControl(
+                  `The outer terminal's log shows the text printed after ${row.label}, but not the OSC 52 clipboard command sent in the same run, so a missing ${row.label} says nothing`,
+                )
+              }
+              return {
+                target: row.label,
+                targetSent: seen.target !== undefined,
+                findings: { clipboardArrived: seen.clipboard !== undefined },
+              }
+            },
+          }
+        },
+      }
+      return [id, progressMatcher]
+    }),
+  ),
+  // Kitty 0.51.1 asked directly, run 6db37959: "clipboard_control 52 c;?". A write names its text instead of "?".
+  "extensions.osc52-read": controlTargetMatcher({
+    label: MUX_CLIPBOARD_READ_ROW.label,
+    target: { write: MUX_CLIPBOARD_READ_ROW.write, match: /^clipboard_control 52 [^;]*;\?$/ },
+    artifact: "mux-outer-row",
+  }),
+  // Kitty names a mode it is sent, known or not: "screen_set_mode 1003 1".
+  "modes.alt-scroll-1007": controlTargetMatcher({
+    label: MUX_ALT_SCROLL_ROW.label,
+    target: { write: MUX_ALT_SCROLL_ROW.write, match: /^screen_(?:re)?set_mode 1007 1$/ },
+    artifact: "mux-outer-row",
+    mouseReports: true,
+  }),
+  "modes.focus-tracking": controlTargetMatcher({
+    label: MUX_FOCUS_ROW.label,
+    target: { write: MUX_FOCUS_ROW.write, match: /^screen_(?:re)?set_mode 1004 1$/ },
+    artifact: "mux-outer-row",
+    also: { mouse: /^screen_set_mode 1000 1$/ },
+  }),
+  "modes.decsclm": controlTargetMatcher({
+    label: MUX_SMOOTH_SCROLL_ROW.label,
+    target: { write: MUX_SMOOTH_SCROLL_ROW.write, match: /^screen_(?:re)?set_mode 4 1$/ },
+    artifact: "mux-outer-row",
+  }),
+  // Kitty 0.51.1 logs mode 2026 as "screen_set_mode 2026 1" / "screen_reset_mode 2026 1" (#34529 Piece 87 Part C).
+  "modes.synchronized-output": controlTargetMatcher({
+    label: MUX_SCREEN_SYNC_OUTPUT_ROW.label,
+    target: { write: MUX_SCREEN_SYNC_OUTPUT_ROW.write, match: /^screen_(?:re)?set_mode 2026 1$/ },
+    artifact: "mux-outer-row",
+  }),
+  // Kitty 0.51.1's parser, asked directly: "screen_push_colors 0" and "screen_pop_colors 0".
+  ...Object.fromEntries(
+    (["push", "pop"] as const).map((operation) => [
+      `modes.xt${operation}colors`,
+      controlTargetMatcher({
+        label: MUX_COLOR_STACK_ROWS[operation].label,
+        target: { write: MUX_COLOR_STACK_ROWS[operation].write, match: new RegExp(`^screen_${operation}_colors `) },
+        artifact: "mux-outer-row",
+        also: { color: /^set_dynamic_color 11 (?!\?$)/ },
+      }),
+    ]),
+  ),
+  // Kitty doesn't know the checksum request and names it as an error: "Unknown CSI code: 'y' with … end_modifier: '*'".
+  "editing.decrqcra": controlTargetMatcher({
+    label: MUX_CHECKSUM_ROW.label,
+    target: { write: MUX_CHECKSUM_ROW.write, match: /Unknown CSI code: 'y' with .*end_modifier: '\*'/ },
+    otherForm: /CSI code: 'y'/,
+    artifact: "mux-outer-row",
+    also: { madeUp: /Unknown CSI code: 'k' with .*end_modifier: '\*'/ },
+  }),
+  "extensions.osc11-bg-color": controlTargetMatcher({
+    label: MUX_BACKGROUND_ROW.label,
+    target: { write: MUX_BACKGROUND_ROW.write, line: "set_dynamic_color 11 ?" },
+    artifact: "mux-outer-row",
+  }),
+  "extensions.osc12-cursor-color": controlTargetMatcher({
+    label: MUX_CURSOR_COLOR_ROW.label,
+    target: { write: MUX_CURSOR_COLOR_ROW.write, match: /^set_dynamic_color 12 / },
+    artifact: "mux-outer-row",
+  }),
+  "extensions.osc720-scroll-up": controlTargetMatcher({
+    label: MUX_OSC720_ROW.label,
+    target: { write: MUX_OSC720_ROW.write, match: kittyNames("720") },
+    artifact: "mux-outer-row",
+  }),
+  "extensions.osc633-e": controlTargetMatcher({
+    label: MUX_OSC633E_ROW.label,
+    target: { write: MUX_OSC633E_ROW.write, match: kittyNames("633") },
+    artifact: "mux-outer-row",
+  }),
+  // #34529 Piece 51 Step 2: GNU Screen 5.0.3's 15 additional rows read from Kitty 0.51.1's --dump-commands log.
+  // Only Screen 5.0.3 enables these in declarations; tmux, Zellij, and Herdr keep their own readers untouched.
+  ...Object.fromEntries(
+    Object.entries(SCREEN_KITTY_LOG_ROWS)
+      .filter(([id]) => id !== "extensions.osc633-e")
+      .map(([id, row]) => {
+        const match =
+          id.startsWith("extensions.osc133") || id === "extensions.semantic-prompts"
+            ? /^shell_prompt_marking 133 /
+            : id.startsWith("extensions.osc633") || id === "extensions.osc-633-vscode"
+              ? kittyNames("633")
+              : id === "extensions.osc7-cwd"
+                ? /^process_cwd_notification 7 /
+                : id === "extensions.osc8"
+                  ? /^set_active_hyperlink /
+                  : /^(?:clipboard_control 5522 |report_mode_status 5522 )/
+        return [
+          id,
+          controlTargetMatcher({
+            label: row.label,
+            target: { write: row.write, match },
+            artifact: "mux-outer-row",
+          }),
+        ]
+      }),
+  ),
   "extensions.osc22-pointer": controlTargetMatcher({
     label: "OSC 22",
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
     target: { write: "\x1b]22;pointer\x1b\\", line: "set_dynamic_color 22 pointer" },
   }),
   "extensions.kitty-graphics": controlTargetMatcher({
     label: "the Kitty graphics query",
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
     target: {
       write: "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\",
       match: /^graphics_command \{.*"action": "q".*"format": 24,.*"id": 31,/,
@@ -1735,30 +2277,32 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
   }),
   "extensions.osc701-locale": controlTargetMatcher({
     label: "OSC 701",
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
-    target: { write: "\x1b]701;?\x07", match: /^\[[0-9.]+\] Ignoring OSC 701, used by mintty for locale$/ },
+    target: {
+      write: "\x1b]701;?\x07",
+      match: /^\[[0-9.]+\] (?:\[PARSE ERROR\] )?Ignoring OSC 701, used by mintty for locale$/,
+    },
     otherForm: /OSC 701|escape code: 701/,
     artifact: "mux-outer-row",
   }),
   "extensions.osc702-version": controlTargetMatcher({
     label: "OSC 702",
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
-    target: { write: "\x1b]702;?\x07", match: /^\[[0-9.]+\] Unknown OSC escape code: 702;\?$/ },
+    target: { write: "\x1b]702;?\x07", match: /^\[[0-9.]+\] (?:\[PARSE ERROR\] )?Unknown OSC escape code: 702;\?$/ },
     otherForm: /escape code: 702(?!;\?$)|OSC 702/,
     artifact: "mux-outer-row",
   }),
   "extensions.osc776-cell-size": controlTargetMatcher({
     label: "OSC 776",
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
-    target: { write: "\x1b]776;?\x07", match: /^\[[0-9.]+\] Unknown OSC escape code: 776;\?$/ },
+    target: { write: "\x1b]776;?\x07", match: /^\[[0-9.]+\] (?:\[PARSE ERROR\] )?Unknown OSC escape code: 776;\?$/ },
     otherForm: /escape code: 776(?!;\?$)|OSC 776/,
     artifact: "mux-outer-row",
   }),
   "modes.reverse-video": reverseVideoMatcher,
   "extensions.osc7770-font-size": controlTargetMatcher({
     label: "OSC 7770",
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
-    target: { write: "\x1b]7770;?\x07", match: /^\[[0-9.]+\] Ignoring OSC 7770, used by mintty for font size$/ },
+    target: {
+      write: "\x1b]7770;?\x07",
+      match: /^\[[0-9.]+\] (?:\[PARSE ERROR\] )?Ignoring OSC 7770, used by mintty for font size$/,
+    },
     otherForm: /OSC 7770|escape code: 7770/,
     artifact: "mux-outer-row",
   }),
@@ -1779,6 +2323,8 @@ export function hasOuterCommandMatcher(featureId: string): boolean {
  */
 function muxForwardsTitle(mux: string | undefined, config: string | null | undefined): boolean | undefined {
   if (mux === undefined) return undefined
+  // As delivered Herdr writes only its own host and workspace names there (src/config/model.rs:1225).
+  if (mux === "herdr") return false
   if (mux !== "tmux") return true
   if (config === null || config === undefined) return undefined
   const profile = MUX_PROFILE_CONFIG_FILES[config]
@@ -1797,6 +2343,310 @@ function configSetsOptionOn(content: string, option: string): boolean {
     const [name, value] = words.filter((word) => !word.startsWith("-"))
     return name === option && value === "on"
   })
+}
+
+type KittyControlRecordBase = {
+  readonly terminalId: "kitty"
+  readonly controlRunId: string
+  readonly version: string
+  readonly executableSha256: string | null
+  readonly commandPresent: true
+}
+
+type KittyBytesControlRecord = KittyControlRecordBase & {
+  readonly bytesFileLength: number
+  readonly bytesFileSha256: string
+}
+
+type KittySyncControlRecord = KittyControlRecordBase & {
+  readonly daemonLogSha256: string
+}
+
+const KITTY_CONTROL_SHA256 = /^[0-9a-f]{64}$/
+
+function readKittyControlRecord(
+  kind: "bytes",
+  recordPath: string | undefined,
+  outerVersion: string,
+): { ok: true; record: KittyBytesControlRecord } | { ok: false; reason: string }
+function readKittyControlRecord(
+  kind: "sync",
+  recordPath: string | undefined,
+  outerVersion: string,
+): { ok: true; record: KittySyncControlRecord } | { ok: false; reason: string }
+function readKittyControlRecord(
+  kind: "bytes" | "sync",
+  recordPath: string | undefined,
+  outerVersion: string,
+): { ok: true; record: KittyBytesControlRecord | KittySyncControlRecord } | { ok: false; reason: string } {
+  const bytes = kind === "bytes"
+  const label = bytes ? "raw-bytes" : "sync-output"
+  const envVar = bytes ? "TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD" : "TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD"
+  const featureId = bytes ? "editing.decrqcra" : "modes.synchronized-output"
+  const prefix = `Direct Kitty ${label} control`
+  if (!recordPath || recordPath.trim().length === 0) {
+    return {
+      ok: false,
+      reason: `No direct Kitty ${label} control record (${envVar} unset); keeping ${featureId} open.`,
+    }
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(recordPath.trim(), "utf8"))
+  } catch (error) {
+    return {
+      ok: false,
+      reason: `${prefix} record is unreadable (${error instanceof Error ? error.message : String(error)}).`,
+    }
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return { ok: false, reason: `${prefix} record is not a JSON object.` }
+  }
+  const obj = parsed as Record<string, unknown>
+  if (typeof obj.missing === "string" && obj.missing.length > 0) {
+    return { ok: false, reason: `${prefix} unavailable: ${obj.missing}.` }
+  }
+  if (obj.terminalId !== "kitty") {
+    return { ok: false, reason: `${prefix} record is not for Kitty.` }
+  }
+  if (typeof obj.controlRunId !== "string" || obj.controlRunId.length === 0) {
+    return { ok: false, reason: `${prefix} record lacks controlRunId.` }
+  }
+  if (obj.version !== outerVersion) {
+    return {
+      ok: false,
+      reason: `${prefix} version (${String(obj.version)}) differs from outer Kitty ${outerVersion}.`,
+    }
+  }
+  if (
+    bytes &&
+    (typeof obj.bytesFileLength !== "number" || !Number.isSafeInteger(obj.bytesFileLength) || obj.bytesFileLength <= 0)
+  ) {
+    return { ok: false, reason: `${prefix} record has invalid bytesFileLength.` }
+  }
+  const hashField = bytes ? "bytesFileSha256" : "daemonLogSha256"
+  const hashValue = obj[hashField]
+  if (typeof hashValue !== "string" || !KITTY_CONTROL_SHA256.test(hashValue)) {
+    return { ok: false, reason: `${prefix} record has invalid ${hashField}.` }
+  }
+  if (obj.commandPresent !== true) {
+    return {
+      ok: false,
+      reason: bytes
+        ? "Direct Kitty raw-bytes control did not confirm DECRQCRA in its raw bytes file."
+        : "Direct Kitty control run did not confirm screen_set_mode 2026 1 in Kitty's log.",
+    }
+  }
+  const base: KittyControlRecordBase = {
+    terminalId: "kitty",
+    controlRunId: obj.controlRunId,
+    version: obj.version,
+    executableSha256:
+      typeof obj.executableSha256 === "string" && obj.executableSha256.length > 0 ? obj.executableSha256 : null,
+    commandPresent: true,
+  }
+  return {
+    ok: true,
+    record: bytes
+      ? { ...base, bytesFileLength: obj.bytesFileLength as number, bytesFileSha256: hashValue }
+      : { ...base, daemonLogSha256: hashValue },
+  }
+}
+
+/**
+ * #34529 Piece 50 step 4: raw-byte reader for `editing.decrqcra` inside Screen or tmux with outer Kitty.
+ * Reads Kitty's `--dump-bytes` file (mode 0600, deleted by nobody), verifies the passed-on title command stands
+ * AFTER the probe start offset, checks for exact DECRQCRA or any CSI `*y`, verifies the direct Kitty control record,
+ * and records ONLY file length and SHA-256 — never the raw bytes themselves.
+ */
+function beginKittyRawBytesChecksumRead(input: {
+  mux: "screen" | "tmux"
+  capture: string
+  outer: { app: string; version: string }
+  titlesForwarded: boolean | undefined
+  env: NodeJS.ProcessEnv
+}) {
+  const { mux, capture, outer, titlesForwarded, env } = input
+  const bytesPath = env.TERMINFO_KITTY_DUMP_BYTES?.trim() || join(dirname(capture), "kitty-bytes.bin")
+  let initialIdentity: { dev: number; ino: number } | undefined
+  let offset = 0
+  try {
+    const st = statSync(bytesPath)
+    initialIdentity = { dev: st.dev, ino: st.ino }
+    offset = st.size
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error
+    }
+  }
+  return {
+    status: "ready" as const,
+    async read(callLog: string | undefined) {
+      const detail: Record<string, unknown> = { offset }
+      try {
+        if (callLog === undefined) throw new Error("Missing same-run callback trace: editing.decrqcra.callLog")
+        const writes: string[] = []
+        readCallLog(JSON.parse(callLog), {
+          onOperation(operation) {
+            const asked = operation.path === "context.queryWithSentinelOutcome"
+            if (operation.path !== "context.write" && !asked) return
+            const text = operation.args[0]
+            if (typeof text !== "string") {
+              throw new Error("Outer checksum trace contains a non-text context.write")
+            }
+            writes.push(text)
+          },
+        })
+        const titleMatches = writes
+          .map((value) => MUX_TITLE_CONTROL_WRITE.exec(value)?.[1])
+          .filter((value): value is string => value !== undefined)
+        const printedMatches = writes
+          .map((value) => MUX_PRINTED_CONTROL_WRITE.exec(value)?.[1])
+          .filter((value): value is string => value !== undefined)
+        const nonce = titleMatches[0]
+        if (
+          nonce === undefined ||
+          titleMatches.length !== 1 ||
+          printedMatches.length !== 1 ||
+          printedMatches[0] !== nonce
+        ) {
+          throw new Error("Outer checksum trace needs one printed text and one title of the same name")
+        }
+        const printedIndex = writes.findIndex((value) => MUX_PRINTED_CONTROL_WRITE.test(value))
+        if (!writes.slice(0, printedIndex).includes(MUX_CHECKSUM_ROW.write)) {
+          throw new Error("Outer checksum trace has no DECRQCRA write before its printed text")
+        }
+        detail.nonce = nonce
+
+        const titleRegex = new RegExp(`\\x1b\\](?:0|2);[^\\x07\\x1b\\x9c]*${nonce}[^\\x07\\x1b\\x9c]*(?:\\x07|\\x1b\\\\|\\x9c)`)
+        const deadline = Date.now() + 5000
+        let fullBuf: Buffer | undefined
+        let windowBuf: Buffer | undefined
+        let titleMatch: RegExpExecArray | null = null
+
+        const inspectBytesFile = () => {
+          let st: ReturnType<typeof statSync>
+          try {
+            st = statSync(bytesPath)
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+              throw new NoPrintedControl("Kitty raw bytes file is missing (kitty-bytes.bin not found).")
+            }
+            throw new NoPrintedControl(
+              `Kitty raw bytes file is unreadable (${error instanceof Error ? error.message : String(error)}).`,
+            )
+          }
+          if (!st.isFile()) {
+            throw new NoPrintedControl("Kitty raw bytes path is not a regular file.")
+          }
+          if ((st.mode & 0o077) !== 0) {
+            throw new NoPrintedControl("Kitty raw bytes file is accessible to group/others (must be mode 0600).")
+          }
+          if (initialIdentity !== undefined && (st.dev !== initialIdentity.dev || st.ino !== initialIdentity.ino)) {
+            throw new NoPrintedControl("Kitty raw bytes file rotated during the probe.")
+          }
+          initialIdentity ??= { dev: st.dev, ino: st.ino }
+          if (st.size < offset) {
+            throw new NoPrintedControl("Kitty raw bytes file was cut off (shrank below probe start offset).")
+          }
+          return st
+        }
+
+        do {
+          const st = inspectBytesFile()
+          if (st.size > 0 && st.size > offset) {
+            const currentFull = readFileSync(bytesPath)
+            if (currentFull.length < offset) {
+              throw new NoPrintedControl("Kitty raw bytes file was cut off during read.")
+            }
+            fullBuf = currentFull
+            windowBuf = currentFull.subarray(offset)
+            titleMatch = titleRegex.exec(windowBuf.toString("latin1"))
+            if (titleMatch !== null) break
+          }
+          await Bun.sleep(25)
+        } while (Date.now() < deadline)
+
+        // Re-check file custody and take one final read after title arrival.
+        const finalStat = inspectBytesFile()
+        if (finalStat.size === 0) {
+          throw new NoPrintedControl("Kitty raw bytes file is empty.")
+        }
+        fullBuf = readFileSync(bytesPath)
+        if (fullBuf.length === 0 || fullBuf.length <= offset) {
+          throw new NoPrintedControl("Kitty raw bytes file is empty or received no bytes during this probe.")
+        }
+        windowBuf = fullBuf.subarray(offset)
+        const latin1 = windowBuf.toString("latin1")
+        titleMatch = titleRegex.exec(latin1)
+
+        const fullFileSha256 = createHash("sha256").update(fullBuf).digest("hex")
+        const windowSha256 = createHash("sha256").update(windowBuf).digest("hex")
+        const bytesFile = {
+          path: "kitty-bytes.bin",
+          length: fullBuf.length,
+          sha256: fullFileSha256,
+          windowOffset: offset,
+          windowEndOffset: fullBuf.length,
+          windowLength: windowBuf.length,
+          windowSha256,
+        }
+        detail.bytesFile = bytesFile
+
+        const exactTargetIndex = latin1.indexOf(MUX_CHECKSUM_ROW.write)
+        const anyStarYMatch = /(?:\x1b\[|\x9b)[0-9;:?<>!=]*\*y/.exec(latin1)
+        const targetSent = exactTargetIndex !== -1 || anyStarYMatch !== null
+        const madeUpSent =
+          latin1.includes(MUX_CHECKSUM_MADE_UP) || /(?:\x1b\[|\x9b)[0-9;:?<>!=]*\*k/.test(latin1)
+        const directControl = readKittyControlRecord("bytes", env.TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD, outer.version)
+
+        detail.titleAfterOffset = titleMatch ? titleMatch.index : null
+        detail.exactTargetFound = exactTargetIndex !== -1
+        detail.otherStarYFound = anyStarYMatch !== null
+        detail.madeUpSent = madeUpSent
+        if (directControl.ok) detail.directControl = directControl.record
+        else detail.directControlError = directControl.reason
+
+        if (!targetSent && titleMatch === null) {
+          throw new NoPrintedControl(
+            "Kitty raw bytes file does not show a completed passed-on title command after DECRQCRA (file cut off or title not passed on).",
+          )
+        }
+        if (!targetSent && !directControl.ok) {
+          throw new NoPrintedControl(directControl.reason)
+        }
+
+        const passedOn = mux === "tmux" ? ("title-by-setting" as const) : ("title" as const)
+        return {
+          status: "measured" as const,
+          target: MUX_CHECKSUM_ROW.label,
+          targetSent,
+          passedOn,
+          findings: {
+            rawBytes: true,
+            directKittyControlVerified: directControl.ok,
+            titleAfterCommand: titleMatch !== null,
+            madeUp: madeUpSent,
+          },
+          outer,
+          trace: {
+            sha256: fullFileSha256,
+            lines: 0,
+            window: { offset, endOffset: fullBuf.length },
+          },
+          detail,
+        }
+      } catch (error) {
+        return {
+          status: "unavailable" as const,
+          reason: error instanceof Error ? error.message : String(error),
+          titlesForwarded,
+          ...(error instanceof NoPrintedControl && { noPrintedControl: true }),
+          detail,
+        }
+      }
+    },
+  }
 }
 
 export function beginMuxSgrCommandRead(input: {
@@ -1848,8 +2698,21 @@ export function beginMuxSgrCommandRead(input: {
     const matcher = outerCommandMatchers[input.featureId]
     if (!matcher) throw new Error(`No outer command matcher for ${input.featureId}`)
     const outer = { app: subject.outerTerminal, version: env.TERMINFO_TARGET_VERSION }
+    if (input.featureId === "editing.decrqcra") {
+      if (subject.id !== "screen" && subject.id !== "tmux") {
+        throw new Error(`Kitty raw-bytes reader for editing.decrqcra is restricted to screen and tmux (got ${String(subject.id)})`)
+      }
+      return beginKittyRawBytesChecksumRead({
+        mux: subject.id,
+        capture,
+        outer,
+        titlesForwarded,
+        env,
+      })
+    }
     const log = openAppCommandLog(capture)
-    const offset = log.mark()
+    const now = log.mark()
+    const offset = matcher.fromStart ? 0 : now
     return {
       status: "ready" as const,
       async read(callLog: string | undefined) {
@@ -1863,13 +2726,16 @@ export function beginMuxSgrCommandRead(input: {
           commands?: unknown
           unknown?: UnknownRecordLines
           closedBy?: "match" | "deadline"
+          directControl?: KittySyncControlRecord
+          directControlError?: string
         } = { offset }
         try {
           if (callLog === undefined) throw new Error(`Missing same-run callback trace: ${input.featureId}.callLog`)
           const writes: string[] = []
           readCallLog(JSON.parse(callLog), {
             onOperation(operation) {
-              if (operation.path !== "context.write") return
+              const asked = operation.path === "context.queryWithSentinelOutcome"
+              if (operation.path !== "context.write" && !(asked && ASKED_TARGETS.has(input.featureId))) return
               const text = operation.args[0]
               if (typeof text !== "string") {
                 throw new Error(`Outer ${matcher.label} trace contains a non-text context.write`)
@@ -1877,7 +2743,7 @@ export function beginMuxSgrCommandRead(input: {
               writes.push(text)
             },
           })
-          const plan = matcher.plan(writes)
+          const plan = matcher.plan(writes, subject.id)
           detail.nonce = plan.nonce
           const reading = await log.read(
             offset,
@@ -1898,7 +2764,21 @@ export function beginMuxSgrCommandRead(input: {
             throw new Error(`Outer ${matcher.label} command read did not observe phase completion`)
           }
           detail.closedBy = reading.complete ? "match" : "deadline"
-          const { target, targetSent, findings } = plan.decide(parsed)
+          const { target, targetSent, findings, passedOn } = plan.decide(parsed)
+          let mergedFindings: Record<string, boolean> | undefined = findings
+          if (input.featureId === "modes.synchronized-output" && subject.id === "screen") {
+            const directControl = readKittyControlRecord(
+              "sync",
+              env.TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD,
+              outer.version,
+            )
+            if (directControl.ok) detail.directControl = directControl.record
+            else detail.directControlError = directControl.reason
+            mergedFindings = {
+              ...(findings ?? {}),
+              directKittyControlVerified: directControl.ok,
+            }
+          }
           // Custody of the retained window (33630): the digest and size of the bytes this read kept. The row's
           // evidence stays the control and target lines; this only lets a reason name the trace it read.
           const retained = Buffer.from(reading.text)
@@ -1917,7 +2797,8 @@ export function beginMuxSgrCommandRead(input: {
             status: "measured" as const,
             target,
             targetSent,
-            ...(findings === undefined ? {} : { findings }),
+            ...(mergedFindings === undefined ? {} : { findings: mergedFindings }),
+            ...(passedOn === undefined ? {} : { passedOn }),
             outer,
             trace,
             detail,
@@ -1927,7 +2808,7 @@ export function beginMuxSgrCommandRead(input: {
             status: "unavailable" as const,
             reason: error instanceof Error ? error.message : String(error),
             titlesForwarded,
-            noForwardingControl: error instanceof NoForwardingControl,
+            ...(error instanceof NoPrintedControl && { noPrintedControl: true }),
             detail,
           }
         }
@@ -1938,7 +2819,6 @@ export function beginMuxSgrCommandRead(input: {
       status: "unavailable" as const,
       reason: error instanceof Error ? error.message : String(error),
       titlesForwarded: muxForwardsTitle(input.subject.id, input.subject.config),
-      noForwardingControl: error instanceof NoForwardingControl,
       noReader: error instanceof NoOuterReader,
     }
   }
@@ -2452,7 +3332,10 @@ export async function readITermPromptMarks(input: {
       // (VT100ScreenState lastMarkMustBePrompt walks the interval tree in reverse position order; hosted runs
       // 44354139927 and 44357053950 read marks above the baseline as "same"). Registration is therefore read as
       // the ids ListPrompts gains across a phase, each new mark read by its id for its row.
-      type Registration = { mark: string; line?: number | string }
+      // iTerm2 3.7.10 scrolls the old lines away when a mark is set above the last one, so a line number worked out
+      // beforehand is wrong (runs 52887884103 and 53008731074: 4 and 6 for lines 0 and 1). The mark is compared with
+      // the cursor's line instead, which iTerm2 reports in the same count.
+      type Registration = { mark: string; line?: number | string; cursor?: number }
       let known: string[] = []
       const listed = async (): Promise<string[] | string> => {
         try {
@@ -2473,11 +3356,17 @@ export async function readITermPromptMarks(input: {
         const read = await session.readPrompt(added[0])
         const range = read.status === "mark" ? read.mark.promptRange : undefined
         const line = range === undefined ? "absent" : Number(BigInt(range.start.y) - originLine)
-        return { projection: { mark: "new", line }, ids: added }
+        let cursor: number
+        try {
+          cursor = Number((await session.readCursorLine()) - originLine)
+        } catch (error) {
+          return `cursor line failed: ${message(error)}`
+        }
+        return { projection: { mark: "new", line, cursor }, ids: added }
       }
       const blind = (why: string): AppSemanticReading => ({
         status: "unavailable",
-        reason: `iTerm2 prompt registration cannot be read without ListPrompts (${why}); OSC 133 P cannot be graded here`,
+        reason: `iTerm2 prompt registration cannot be read without its mark list and cursor line (${why}); OSC 133 P cannot be graded here`,
         detail,
       })
       /** The fields a later write cannot move. GetPrompt fills output end from the cursor, and command and
@@ -2535,13 +3424,17 @@ export async function readITermPromptMarks(input: {
         if (typeof control === "string") return blind(control)
         controls.push(control.projection)
       }
-      detail.column = "not observable: iTerm2 prompt marks are line marks (prompt_range x is always 0)"
+      detail.column = "iTerm2 marks whole lines; the column wasn't tested."
       detail.controls = controls
-      // An A control that registers no mark leaves the reader blind here: unavailable, never unsupported.
-      if (!controls.every((control) => control.mark === "new")) {
+      // An A control that registers no mark on the cursor's line leaves the reader blind here: unavailable, never
+      // unsupported. Two different lines, so that a mark set in one fixed place is none.
+      const onCursorLines = (marks: readonly Registration[]) =>
+        marks.every(({ mark, line, cursor }) => mark === "new" && cursor !== undefined && line === cursor) &&
+        new Set(marks.map(({ cursor }) => cursor)).size === marks.length
+      if (!onCursorLines(controls)) {
         return {
           status: "unavailable",
-          reason: `iTerm2 did not register a new prompt mark for both OSC 133 A controls (${JSON.stringify(controls)}); P cannot be graded here`,
+          reason: `iTerm2 did not register a new prompt mark on the cursor's line for both OSC 133 A controls (${JSON.stringify(controls)}); P cannot be graded here`,
           detail,
         }
       }
@@ -2570,17 +3463,13 @@ export async function readITermPromptMarks(input: {
         preserved = kept && JSON.stringify(added) === JSON.stringify(targetIds) ? "unchanged" : "changed"
         detail.history = { before: before.size, after: after.size, added: added.length, preserved }
       }
-      // Supported needs a new mark at each exact target cell. A line mark matching its A control's line cannot
-      // show the column, so any P movement stays a TODO (@cto osc133p-r2 clarification); only a P that added
-      // nothing is graded.
-      if (targets.some((target) => target.mark !== "same")) {
-        return {
-          status: "unavailable",
-          reason: `iTerm2 OSC 133 P targets read ${JSON.stringify(targets)} (history ${preserved}); a line mark cannot show the target column Supported needs`,
-          detail,
-        }
-      }
+      // #34529 Piece 46 Step 1 (@cpo/term Dec 31 07:59 ruling): iTerm2 marks whole lines, so a new prompt mark
+      // standing on the command's line at two different lines with 133;Z setting none and history unchanged decides
+      // Supported with "iTerm2 marks whole lines; the column wasn't tested." Unsupported stays strictly unchanged.
       const unmoved = { marks: cells.map(() => start), history: "unchanged" }
+      const onOwnLine = (marks: readonly Registration[]) =>
+        onCursorLines(marks) ? cells.map(() => ({ mark: "new", line: "the cursor's own" })) : marks
+      const expectedMarks = cells.map(() => ({ mark: "new", line: "the cursor's own" }))
       return {
         status: "measured",
         reader: "state",
@@ -2588,17 +3477,18 @@ export async function readITermPromptMarks(input: {
         unknown: { before: JSON.stringify(start), after: JSON.stringify(unknown.projection) },
         handled: {
           before: JSON.stringify(cells.map(() => start)),
-          after: JSON.stringify(controls.map(({ mark }) => ({ mark }))),
-          expected: JSON.stringify(cells.map(() => ({ mark: "new" }))),
+          after: JSON.stringify(onOwnLine(controls)),
+          expected: JSON.stringify(expectedMarks),
         },
         target: {
           before: JSON.stringify(unmoved),
-          after: JSON.stringify({ marks: targets, history: preserved }),
+          after: JSON.stringify({ marks: onOwnLine(targets), history: preserved }),
           expected: JSON.stringify({
-            marks: controls.map(({ line }) => ({ mark: "new", line })),
+            marks: expectedMarks,
             history: "unchanged",
           }),
         },
+        note: "iTerm2 marks whole lines; the column wasn't tested.",
         detail,
       }
     }
@@ -3313,12 +4203,12 @@ async function readNativeEditorState(input: {
       let unknown: { before: string; after: string }
       let handled: { before: string; after: string; expected: string }
       let target: { before: string; after: string; expected: string }
-      // A qualified positive on an A, B or P row: the API shows no position or history (@cto 34861 ruling 2).
-      let positive = false
+      let note: string | undefined
       if (row.mark === "a" || row.mark === "p") {
+        // #34529 Piece 46 Step 1 (@cpo/term Dec 31 07:59 ruling): state counts.
         // VS Code reads Medium only with a prompt start, a command start past column 0 and a one-line command
-        // (commandDetectionCapability.ts:93-123), so A moves the start event's confidence from Low to Medium.
-        // Two fresh positives bracket the target and the omission runs last; it is the separate Low negative.
+        // (commandDetectionCapability.ts:93-123), so A/P moves the start event's confidence from Low to Medium.
+        // Both omission and a made-up selector (9999) must stay Low in the same run, and the twin selector must work.
         const promptTrial = async (phase: string, mark: string | undefined) => {
           const marks = { b: `${row.control};B`, c: `${row.control};C`, d: `${row.control};D;0` }
           const result = await prompted(phase, mark === undefined ? marks : { a: mark, ...marks })
@@ -3329,16 +4219,16 @@ async function readNativeEditorState(input: {
         const result = await promptTrial("target", row.mark === "a" ? `${row.selector};A` : "133;P")
         const after = await promptTrial("handled-after", late)
         const omitted = await promptTrial("omitted", undefined)
-        // `unknown` carries the omission control here: without A the start must read Low.
-        unknown = { before: "low", after: omitted }
+        const madeUp = await promptTrial("unknown-selector", row.mark === "a" ? "9999;A" : "9999;P")
+        unknown = { before: "low|low", after: `${omitted}|${madeUp}` }
         handled = { before: "low|low", after: `${before}|${after}`, expected: "medium|medium" }
-        // No reading equals this expected state, so the grader can only return Unsupported (Low) or PROBE TODO.
-        target = { before: "low", after: result, expected: "medium-at-known-positions" }
-        positive = result === "medium"
+        target = { before: "low", after: result, expected: "medium" }
+        note = "The column wasn't tested."
       } else if (row.mark === "b") {
-        // With no command start VS Code fires no execution event at all (UnixPtyHeuristics.handleCommandExecuted,
-        // commandDetectionCapability.ts:574-589), so B decides whether one execution starts. Each window is read
-        // to its full deadline, so an empty trial is a complete observation, never an invented end.
+        // #34529 Piece 46 Step 1 (@cpo/term Dec 31 07:59 ruling): state counts.
+        // With no command start (or a made-up selector 9999;B) VS Code fires no execution event at all
+        // (UnixPtyHeuristics.handleCommandExecuted, commandDetectionCapability.ts:574-589), so B decides whether
+        // one execution starts while the twin selector works.
         const commandTrial = async (phase: string, mark: string | undefined) => {
           const marks = { a: `${row.control};A`, c: `${row.control};C`, d: `${row.control};D;0` }
           const result = await prompted(phase, mark === undefined ? marks : { ...marks, b: mark }, { complete: true })
@@ -3348,10 +4238,11 @@ async function readNativeEditorState(input: {
         const result = await commandTrial("target", `${row.selector};B`)
         const after = await commandTrial("handled-after", `${row.control};B`)
         const omitted = await commandTrial("omitted", undefined)
-        unknown = { before: "none", after: omitted }
+        const madeUp = await commandTrial("unknown-selector", "9999;B")
+        unknown = { before: "none|none", after: `${omitted}|${madeUp}` }
         handled = { before: "none|none", after: `${before}|${after}`, expected: "start|start" }
-        target = { before: "none", after: result, expected: "start-at-known-positions" }
-        positive = result === "start"
+        target = { before: "none", after: result, expected: "start" }
+        note = "The column wasn't tested."
       } else if (row.mark === "semantic") {
         // Prompt start (Medium against the no-A Low control), output start (a start in the C-stage window and
         // none before) and command end at both exit codes. Without C, and with an unknown letter in its place,
@@ -3448,17 +4339,15 @@ async function readNativeEditorState(input: {
       }
       detail.captures.push({ phase: "target", observation: await input.editor.capture(input.featureId, "target") })
       executionCaptured = true
-      const qualified =
-        unknown.before === unknown.after && handled.before !== handled.expected && handled.after === handled.expected
-      if (positive && qualified) {
-        detail.executionStates = { unknown, handled, target }
-        availability.reason =
-          row.mark === "b"
-            ? "Native editor started one execution after the target B with qualified controls; the execution API shows neither the mark's exact position nor earlier history, so the positive branch stays PROBE TODO"
-            : "Native editor read Medium command-line confidence after the target with qualified controls; the execution API shows neither exact prompt positions nor earlier history, so the positive branch stays PROBE TODO"
-        executionReading = { status: "unavailable", reason: availability.reason, detail }
-      } else {
-        executionReading = { status: "measured", reader: "state", runId: input.runId, unknown, handled, target, detail }
+      executionReading = {
+        status: "measured",
+        reader: "state",
+        runId: input.runId,
+        unknown,
+        handled,
+        target,
+        ...(note !== undefined && { note }),
+        detail,
       }
     } catch (error) {
       executionReading = {
@@ -3676,8 +4565,8 @@ export async function readAppSemanticState(
     write: (text: string) => void
     runId: string
     mux?: "tmux" | "screen" | "herdr" | "zellij"
-    readTitle?: LinuxClipboardAdapter["readTitle"]
-    withIconNameFixture?: LinuxClipboardAdapter["withIconNameFixture"]
+    readTitle?: ClipboardAdapter["readTitle"]
+    withIconNameFixture?: ClipboardAdapter["withIconNameFixture"]
     /** Private port supplied only by the verified owner; the checkpoint fences the same pane writes. */
     readCwd?: (checkpoint?: {
       row: number
@@ -3797,6 +4686,7 @@ export async function readAppSemanticState(
         appId !== "kitty" &&
         appId !== "ghostty" &&
         appId !== "wezterm" &&
+        appId !== "alacritty" &&
         appId !== "cmux" &&
         // 34870: Terminal.app has only its owned cwd getter; without one it has no reader here.
         !(appId === "terminal-app" && input.readCwd !== undefined))
@@ -3837,7 +4727,8 @@ export async function readAppSemanticState(
         const line = escaped.split("\n")[number - 1]
         const index = line?.lastIndexOf(marker) ?? -1
         if (line === undefined || index < 0) throw new Error(`Unreadable OSC8 row${number}`)
-        const value = line.slice(0, index) + line.slice(index + marker.length)
+        // Zellij fills the line with blanks up to the window's edge; they stand after the marker and say nothing.
+        const value = line.slice(0, index) + line.slice(index + marker.length).trimEnd()
         detail.phases.push({ number, feed, marker, line, escaped, value })
         return value
       }
@@ -4320,7 +5211,8 @@ export async function readAppSemanticState(
       detail.identity = { identity, runId: input.runId }
       subject = { kind: "mux", id: "tmux", version, os: "linux" }
     } else {
-      if (appId !== "kitty" && appId !== "ghostty" && appId !== "wezterm") {
+      const versionLine = appId === undefined ? undefined : linuxVersionLine[appId]
+      if (appId === undefined || versionLine === undefined) {
         return { status: "unavailable", reason: "No semantic reader for this App", detail }
       }
       const pid = kittyAncestor(input.executable)
@@ -4331,9 +5223,7 @@ export async function readAppSemanticState(
       const versionExecutable =
         appId === "wezterm" ? join(dirname(input.executable.path), "wezterm") : input.executable.path
       const versionText = run([versionExecutable, "--version"])
-      const version = (
-        appId === "kitty" ? /^kitty (\S+) created by /m : appId === "wezterm" ? /^wezterm (\S+)/m : /^Ghostty (\S+)/m
-      ).exec(versionText)?.[1]
+      const version = versionLine.exec(versionText)?.[1]
       if (!version || version !== env.TERMINFO_TARGET_VERSION) {
         throw new Error(`App semantic reader ${appId} version differs from its launch`)
       }
@@ -4376,6 +5266,34 @@ export async function readAppSemanticState(
       const kitten = join(dirname(input.executable.path), "kitten")
       const remote = (...args: string[]) => run([kitten, "@", "--to", socket, ...args, "--match", `id:${windowId}`])
       return { socket, windowId, kitten, remote }
+    }
+    if (row.reader === "wezterm-zones") {
+      const dir = env.TERMINFO_WEZTERM_ZONES_DIR?.trim()
+      if (!dir) {
+        return {
+          status: "unavailable",
+          reason: "WezTerm semantic-zone reader directory is not configured (TERMINFO_WEZTERM_ZONES_DIR)",
+          detail,
+        }
+      }
+      const paneRaw = env.WEZTERM_PANE?.trim()
+      if (!paneRaw || !/^\d+$/.test(paneRaw)) {
+        throw new Error("WezTerm semantic-zone reader requires numeric WEZTERM_PANE")
+      }
+      const paneId = Number(paneRaw)
+      const configProof = verifyWezTermZonesConfig({
+        configPath: env.TERMINFO_WEZTERM_ZONES_CONFIG,
+        expectedSha256: env.TERMINFO_WEZTERM_ZONES_CONFIG_SHA256 ?? env.TERMINFO_OUTER_CONFIG_SHA256,
+        nonDefaultSetting: env.TERMINFO_NON_DEFAULT_SETTING,
+      })
+      const client = createFileWezTermZonesClient({ dir, paneId })
+      return await readWezTermZones({
+        featureId: input.featureId as WezTermZonesFeature,
+        runId: input.runId,
+        write: input.write,
+        configProof,
+        client,
+      })
     }
     if (row.reader === "kitty-prompt" || row.reader === "kitty-cwd") {
       const kittyLabel = row.reader === "kitty-cwd" ? "Kitty cwd" : "Kitty prompt"
@@ -4524,6 +5442,71 @@ export async function readAppSemanticState(
       const commandOutput = `terminfo-output-${nonce}`
       try {
         input.write("\x1b[2J\x1b[3J\x1b[H")
+        if (input.featureId === "extensions.osc133-p") {
+          // #34529 Piece 56B: test OSC 133;P at two distinct rows with the same at_prompt reader as 133;A.
+          // A seen and P and Z not seen -> No; P seen -> Yes.
+          const rows = [2, 5] as const
+          const unknownBefore: boolean[] = []
+          const unknownAfter: boolean[] = []
+          const controlBefore: boolean[] = []
+          const controlAfter: boolean[] = []
+          const targetBefore: boolean[] = []
+          const targetAfter: boolean[] = []
+          for (const rowIndex of rows) {
+            const move = `\x1b[${rowIndex};1H`
+            const base = await phase(
+              `row-${rowIndex}-baseline`,
+              osc("133;C") + `terminfo-row-${rowIndex}-${nonce}\r\n` + osc("133;D;0") + move,
+            )
+            const unk = await phase(`row-${rowIndex}-unknown`, move + osc("133;Z"))
+            const ctrlA = await phase(`row-${rowIndex}-control-a`, move + osc("133;A"))
+            const reset = await phase(
+              `row-${rowIndex}-reset`,
+              osc("133;C") + `terminfo-reset-${rowIndex}-${nonce}\r\n` + osc("133;D;0") + move,
+            )
+            if (reset.prompt !== false) {
+              return {
+                status: "unavailable",
+                reason: `Kitty prompt reader failed to clear at_prompt before OSC 133;P on row ${rowIndex}`,
+                detail,
+              }
+            }
+            const afterP = await phase(`row-${rowIndex}-target-p`, move + osc("133;P"))
+            unknownBefore.push(base.prompt)
+            unknownAfter.push(unk.prompt)
+            controlBefore.push(base.prompt)
+            controlAfter.push(ctrlA.prompt)
+            targetBefore.push(reset.prompt)
+            targetAfter.push(afterP.prompt)
+          }
+          const sawP = targetAfter.every((value) => value)
+          const missedP = targetAfter.every((value) => !value)
+          return {
+            status: "measured",
+            reader: "state",
+            runId: input.runId,
+            unknown: {
+              before: JSON.stringify(unknownBefore),
+              after: JSON.stringify(unknownAfter),
+            },
+            handled: {
+              before: JSON.stringify(controlBefore),
+              after: JSON.stringify(controlAfter),
+              expected: JSON.stringify([true, true]),
+            },
+            target: {
+              before: JSON.stringify(targetBefore),
+              after: JSON.stringify(targetAfter),
+              expected: JSON.stringify([true, true]),
+            },
+            note: missedP
+              ? "Kitty prompt reader saw OSC 133;A at two rows while OSC 133;P and made-up OSC 133;Z left at_prompt false at both rows (kitty/screen.c:3911-3944 has arms for A, C and D only)."
+              : sawP
+                ? "Kitty prompt reader saw OSC 133;P set at_prompt true at two rows while made-up OSC 133;Z left it false."
+                : "Kitty prompt reader saw mixed OSC 133;P results across the two rows.",
+            detail,
+          }
+        }
         const initial = await phase(
           "baseline",
           osc("133;C") +
@@ -4583,8 +5566,8 @@ export async function readAppSemanticState(
     const letter = input.featureId.slice(-1).toUpperCase()
     if (row.reader === "report") {
       const controls = row.reportControls
-      const nonceControl = controls?.sentinel.body.includes("{nonce}") === true
-      if (nonceControl) {
+      const unhandled = unhandledOscLog[subject.id]
+      if (subject.id === "wezterm") {
         const before = readFileSync(join(dirname(capture), "owner-executable.sha256"), "utf8")
         const expected = `${input.executable.sha256}  ${input.executable.path}\n`
         if (before !== expected) throw new Error("App report owner differs from its prelaunch executable digest")
@@ -4595,7 +5578,7 @@ export async function readAppSemanticState(
       }
       let title: (() => string) | undefined
       let original: string | undefined
-      if (!controls || nonceControl) {
+      if (!controls) {
         const windows = run(["xdotool", "search", "--onlyvisible", "--pid", String(appPid)])
           .trim()
           .split(/\s+/)
@@ -4609,13 +5592,13 @@ export async function readAppSemanticState(
       }
       const log = openAppCommandLog(capture)
       let phase = 0
-      const readPhase = async (name: string, feed: string, targetLine = controls?.targetLine) => {
+      const handledBody = controls?.handled.body ?? `2;Q-${nonce}`
+      const readPhase = async (name: string, feed: string, targetBody = row.command?.body) => {
         const offset = log.mark()
-        const marker = `${nonce}-${phase++}`
-        const sentinel = controls?.sentinel.body.replaceAll("{nonce}", marker) ?? `7655;${marker}`
+        const sentinel = controls?.sentinel.body ?? `7655;${nonce}-${phase++}`
         input.write(feed + osc(sentinel))
         const completionLine =
-          controls?.sentinel.line.replaceAll("{nonce}", marker) ?? `Unknown OSC escape code: ${sentinel}`
+          controls?.sentinel.line ?? unhandled?.line(sentinel) ?? `Unknown OSC escape code: ${sentinel}`
         const completion = `${completionLine}\n`
         const reading = await log.read(offset, `app-semantic-${nonce}-${name}.log`, (text) => {
           const end = text.indexOf(completion)
@@ -4637,19 +5620,19 @@ export async function readAppSemanticState(
         return reading.text
           .split("\n")
           .filter((value) =>
-            nonceControl
-              ? value.includes(" > Unhandled OSC  ") && !value.endsWith(completionLine)
+            unhandled
+              ? value.includes(unhandled.start) && !value.endsWith(completionLine)
               : controls
                 ? value.includes("resetting dynamic color ") && !value.endsWith(controls.sentinel.line)
                 : value.includes("[PARSE ERROR]") && !value.endsWith(`Unknown OSC escape code: ${sentinel}`),
           )
           .map((value) => {
-            if (nonceControl) {
-              const report = / > (Unhandled OSC  (\d+)(?: .*)?)$/.exec(value)
-              const code = report?.[2]
-              if (code === controls?.handled.code) throw new Error(`App handled OSC ${code} reported a refusal`)
-              if (code && report?.[1] === targetLine && code === row.command?.code) return code
-              if (report?.[1] === `Unhandled OSC  7654 ${nonce}`) return "7654"
+            if (unhandled) {
+              const report = value.slice(value.indexOf(unhandled.start))
+              if (report === unhandled.line(handledBody)) throw new Error("App handled OSC 2 reported a refusal")
+              if (row.command && targetBody !== undefined && report === unhandled.line(targetBody))
+                return row.command.code
+              if (report === unhandled.line(`7654;${nonce}`)) return "7654"
               throw new Error(`Unrecognized App command-report format: ${value}`)
             }
             if (controls && value.endsWith(controls.handled.line)) {
@@ -4665,11 +5648,8 @@ export async function readAppSemanticState(
           })
       }
       try {
-        const unknown = controls && !nonceControl ? [] : await readPhase("unknown", osc(`7654;${nonce}`))
-        const handled = await readPhase(
-          "handled",
-          osc(controls?.handled.body.replaceAll("{nonce}", nonce) ?? `2;Q-${nonce}`),
-        )
+        const unknown = controls ? [] : await readPhase("unknown", osc(`7654;${nonce}`))
+        const handled = await readPhase("handled", osc(handledBody))
         if (controls && handled.length) throw new Error(`App handled OSC ${controls.handled.code} reported a refusal`)
         if (title) await until(title, (value) => value === `Q-${nonce}`, "handled title")
         const contextStart = row.command?.code === "3008"
@@ -4687,11 +5667,7 @@ export async function readAppSemanticState(
             return await readPhase("target", body)
           } finally {
             if (contextStart) {
-              await readPhase(
-                "cleanup",
-                `\x1b]3008;end=${OSC3008_CONTEXT_ID}\x1b\\`,
-                `Unhandled OSC  3008 end=${OSC3008_CONTEXT_ID}`,
-              )
+              await readPhase("cleanup", `\x1b]3008;end=${OSC3008_CONTEXT_ID}\x1b\\`, `3008;end=${OSC3008_CONTEXT_ID}`)
             }
           }
         })()
@@ -4700,8 +5676,8 @@ export async function readAppSemanticState(
           reader: "report",
           runId: input.runId,
           unknown: {
-            code: controls && !nonceControl ? controls.sentinel.code : "7654",
-            reports: controls && !nonceControl ? [controls.sentinel.code] : unknown,
+            code: controls ? controls.sentinel.code : "7654",
+            reports: controls ? [controls.sentinel.code] : unknown,
           },
           handled: { applied: true, reports: handled },
           target: { code: row.command?.code ?? "633", reports: target },
@@ -4709,7 +5685,7 @@ export async function readAppSemanticState(
         }
       } finally {
         if (original !== undefined) input.write(osc(`2;${original}`))
-        if (nonceControl && title && original !== undefined) {
+        if (unhandled && title && original !== undefined) {
           await until(title, (value) => value === original, "restored title")
         }
       }

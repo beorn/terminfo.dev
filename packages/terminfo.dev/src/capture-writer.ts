@@ -87,6 +87,24 @@ function consolePassedCommandsOn(run: ConsoleHostRun, cell: Parameters<typeof co
   return !writes.includes("\n") || COLUMN_ONE_LINE_FEEDS.has(cell.featureId)
 }
 
+/**
+ * A result read from the terminal child's own environment. It sends the terminal nothing, so the console host has
+ * nothing to change. It counts only when the same reading found this run's launch marker there, which shows that the
+ * environment the terminal was started with reaches the child.
+ */
+function readFromMarkedEnvironment(run: ConsoleHostRun, cell: Parameters<typeof consoleHostHold>[1]): boolean {
+  if (run.subject.kind !== "term" || cell.assertionType !== "process_environment") return false
+  const stored = cell.rawReplyRef === undefined ? undefined : run.rawReplies[cell.rawReplyRef]
+  if (!stored?.startsWith("{")) return false
+  const reading = JSON.parse(stored) as { status?: unknown; runId?: unknown; launchMarker?: unknown }
+  return (
+    reading.status === "measured" &&
+    typeof reading.runId === "string" &&
+    /^[0-9a-f]{32}$/u.test(reading.runId) &&
+    reading.launchMarker === reading.runId
+  )
+}
+
 export function consoleHostHold(
   run: ConsoleHostRun,
   cell: Pick<ProbeResult, "featureId" | "status" | "assertionType" | "rawReplyRef"> & { tests?: ProbeResult["tests"] },
@@ -98,10 +116,8 @@ export function consoleHostHold(
   if (kind === "term" && id.toLowerCase() === "conhost") return undefined
   const { status } = cell
   if (status !== "supported" && status !== "unsupported" && status !== "untestable") return undefined
-  // #45556 (@cto 0bb5f93e): an app has no Termless backend reset method on any OS.
-  if (status === "untestable" && cell.featureId === "reset.method") return undefined
   if (cell.assertionType !== "query_reply") {
-    if (consolePassedCommandsOn(run, cell)) return undefined
+    if (consolePassedCommandsOn(run, cell) || readFromMarkedEnvironment(run, cell)) return undefined
     return `This run doesn't show that the Windows console host ${consoleHostBinary(run)} passed the commands on unchanged, so the result can't be pinned to the terminal.`
   }
   const noReply = "no stored reply identifies the terminal after the console host's DA1"

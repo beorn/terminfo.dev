@@ -39,6 +39,22 @@ describe("rows a library leaves to its app", () => {
 
   test("an adapter that answers in its library's place never decides the row", () => {
     expect(isDeclaredUntestable(graded("kitty", "device.xtwinops-22", yes))).toBe(true)
+    expect(isDeclaredUntestable(graded("kitty", "extensions.osc52-clipboard", yes))).toBe(true)
+    expect(isDeclaredUntestable(graded("kitty", "extensions.osc52-read", yes))).toBe(true)
+    expect(isDeclaredUntestable(graded("kitty", "extensions.osc52-clipboard", no))).toBe(true)
+    expect(isDeclaredUntestable(graded("kitty", "extensions.osc52-read", no))).toBe(true)
+  })
+
+  test("vt100 and vt220 colour-stack rows read Untestable (no setup) when open, while decided results stand", () => {
+    for (const backend of ["vt100", "vt220"] as const) {
+      for (const id of ["modes.xtpushcolors", "modes.xtpopcolors"] as const) {
+        const result = graded(backend, id, open)
+        expect(isDeclaredUntestable(result), `${backend} ${id}`).toBe(true)
+        expect(result.note).toContain("OSC 4 colour setup does not work")
+        expect(graded(backend, id, yes)).toBe(yes)
+        expect(graded(backend, id, no)).toBe(no)
+      }
+    }
   })
 
   test("only a question that got no reply at all is the app's; every other result stands", () => {

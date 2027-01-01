@@ -1,9 +1,10 @@
 /**
- * @failure A slow machine reads "no": a click report that comes after a quiet second is graded Unsupported, and Up
+ * @failure "Always off" alone reads "no", though iTerm2 3.7.10 answers that for a mode it can do (#45888).
+ *   A slow machine reads "no": a click report that comes after a quiet second is graded Unsupported, and Up
  *   stuck in application form reads as a result (#44175 row 4). A key or click that overtakes the switch written
  *   before it is prevented in one place, the collector (unified.test.ts, "the position question before a press").
  * @level l1
- * @consumer the app arms of input.x10-mouse, input.kitty-click-events and modes.application-cursor
+ * @consumer the app arms of input.x10-mouse, input.kitty-click-events and the nine mode tests that try an effect
  * @testonly none
  */
 import { expect, test } from "vitest"
@@ -12,6 +13,14 @@ import { modesProbes } from "./modes.ts"
 import type { ProbeCallbackResult, TermProbeSource } from "./types.ts"
 
 type Terminal = {
+  /** Answers "always off" (4) whenever it is asked about a mode. */
+  saysAlwaysOff?: true
+  /** This mode does nothing here, though the terminal takes its switch. */
+  lacks?: string
+  /** The run's own name for the terminal. */
+  name?: string
+  /** No way to click here, as on a Mac without the key route. */
+  noInput?: true
   /** Reports a click in X10 form while mode 9 is on. */
   x10?: true
   /** Reports a click inside a prompt marked click_events=1. */
@@ -29,10 +38,11 @@ type Terminal = {
 function terminal(kind: Terminal) {
   const modes = new Set<string>()
   let [prompt, arrived, reads] = [false, "", 0]
-  let arrivalAt = 0
+  let [arrivalAt, printed] = [0, 0]
+  const on = (mode: string) => modes.has(mode) && kind.lacks !== mode
   let [held, heldCount] = [undefined as ReturnType<typeof setTimeout> | undefined, 0]
   const click = () => {
-    if (modes.has("1000")) return modes.has("1006") ? "\x1b[<0;40;12M\x1b[<0;40;12m" : "\x1b[M H,\x1b[M#H,"
+    if (on("1000") || on("1003")) return on("1006") ? "\x1b[<0;40;12M\x1b[<0;40;12m" : "\x1b[M H,\x1b[M#H,"
     if (modes.has("9") && kind.x10) return "\x1b[M H,"
     if (!(prompt && kind.promptClicks)) return ""
     if (kind.heldPromptClickMs === undefined) return "\x1b[<0;40;12M\x1b[<0;40;12m"
@@ -48,8 +58,7 @@ function terminal(kind: Terminal) {
     }, kind.heldPromptClickMs)
     return ""
   }
-  const up = () =>
-    kind.applicationCursor === "always" || (kind.applicationCursor && modes.has("1")) ? "\x1bOA" : "\x1b[A"
+  const up = () => (kind.applicationCursor === "always" || (kind.applicationCursor && on("1")) ? "\x1bOA" : "\x1b[A")
   return {
     write: (bytes: string) => {
       for (const [, mode, on, mark] of bytes.matchAll(/\x1b\[\?(\d+)([hl])|\x1b\]133;(A;click_events=1|B)\x07/g)) {
@@ -57,23 +66,42 @@ function terminal(kind: Terminal) {
         else if (on === "h") modes.add(mode!)
         else modes.delete(mode!)
       }
+      if (bytes.includes("\x1b[H")) printed = 0
+      printed += bytes.replace(/\x1b\[[?\d;]*[A-Za-z]/g, "").length
     },
-    queryWithSentinel: async () => null,
-    input: {
-      injectClick: async () => {
-        arrived += click()
-      },
-      injectKey: async (key: string) => {
-        const bytes = key === "Up" ? up() : key
-        if (kind.keyDelayMs === undefined) arrived += bytes
-        else {
-          arrivalAt = Math.max(arrivalAt, Date.now()) + kind.keyDelayMs
-          setTimeout(() => {
-            arrived += bytes
-          }, arrivalAt - Date.now())
-        }
-      },
+    cols: 80,
+    rows: 24,
+    captureGeometry: { geometry: { cellWidth: 10, cellHeight: 20, textWidth: 800, textHeight: 480 } },
+    queryCursorPosition: async () =>
+      printed > 80 && on("7") ? { row: 2, col: printed - 79 } : { row: 1, col: Math.min(printed + 1, 80) },
+    queryWithSentinel: async (query: string, pattern: RegExp) => {
+      if (query === "\x1b[18t") return pattern.exec(`\x1b[8;24;${on("3") ? 132 : 80}t`)
+      return kind.saysAlwaysOff ? pattern.exec(query.replace("$p", ";4$y")) : null
     },
+    ...(kind.name !== undefined && { backendName: kind.name }),
+    ...(!kind.noInput && {
+      input: {
+        injectClick: async () => {
+          arrived += click()
+        },
+        injectMove: async () => {
+          if (on("1003")) arrived += "\x1b[<35;40;12M"
+        },
+        injectDrag: async () => {
+          if (on("1002")) arrived += "\x1b[<32;40;12M"
+        },
+        injectKey: async (key: string) => {
+          const bytes = key === "Up" ? up() : key
+          if (kind.keyDelayMs === undefined) arrived += bytes
+          else {
+            arrivalAt = Math.max(arrivalAt, Date.now()) + kind.keyDelayMs
+            setTimeout(() => {
+              arrived += bytes
+            }, arrivalAt - Date.now())
+          }
+        },
+      },
+    }),
     readInput: async (pattern: RegExp, ms = 1000, act?: () => Promise<void>) => {
       const closing = reads++
       arrived = ""
@@ -111,6 +139,57 @@ test.each([
   ["modes.application-cursor", {}, "unsupported"],
 ] as const)("%s on a prompt terminal %j reads %s", async (id, kind, expected) => {
   expect(outcome(await run(id, kind))).toBe(expected)
+})
+
+// The answer decides nothing where a click can (@cto b265a4eb).
+test("a terminal that says always off and reports the click is supported", async () => {
+  expect(outcome(await run("input.x10-mouse", { x10: true, saysAlwaysOff: true }))).toBe("supported")
+})
+
+test.each([
+  ["modes.application-cursor", "1", "unsupported"],
+  // A size reply can name the window, so a width that stays the same decides nothing without a picture.
+  ["modes.deccolm", "3", undefined],
+  ["modes.auto-wrap", "7", "unsupported"],
+  ["modes.mouse-tracking", "1000", "unsupported"],
+  ["modes.mouse-all", "1003", "unsupported"],
+  ["modes.mouse-sgr", "1006", "unsupported"],
+] as const)("%s says always off: with the effect of ?%s it is supported, without it %s", async (id, lacks, without) => {
+  const off = { applicationCursor: true, saysAlwaysOff: true } as const
+  expect(outcome(await run(id, off))).toBe("supported")
+  expect(outcome(await run(id, { ...off, lacks }))).toBe(without)
+})
+
+test.each([
+  ["modes.application-cursor", "1"],
+  ["modes.deccolm", "3"],
+  ["modes.mouse-tracking", "1000"],
+  ["modes.mouse-all", "1003"],
+  ["modes.mouse-sgr", "1006"],
+  ["modes.alt-screen.enter", "1049"],
+  ["modes.altscreen-1047", "1047"],
+  ["modes.bracketed-paste", "2004"],
+] as const)("%s says always off and nothing here can try ?%s: no result", async (id, lacks) => {
+  const result = await run(id, { saysAlwaysOff: true, noInput: true, lacks })
+  expect(outcome(result)).toBeUndefined()
+  expect(result.notTested?.noObservable).toContain(
+    `The terminal says mode ${lacks} is always off, and nothing tried it`,
+  )
+})
+
+test("without a click, always off is no result, except where the terminal's own source keeps the mode off", async () => {
+  const off = { saysAlwaysOff: true, noInput: true } as const
+  const pixel = await run("input.pixel-mouse", { ...off, name: "iterm2" })
+  expect(outcome(pixel)).toBeUndefined()
+  expect(pixel.notTested?.noObservable).toContain("The terminal says mode 1016 is always off, and nothing tried it")
+  for (const [name, id] of [
+    ["iterm2", "input.x10-mouse"],
+    ["com.microsoft.VSCode", "input.urxvt-mouse"],
+    ["cursor", "input.urxvt-mouse"],
+    ["com.microsoft.VSCode", "modes.utf8-mouse-1005"],
+    ["cursor", "modes.utf8-mouse-1005"],
+  ] as const)
+    expect(outcome(await run(id, { ...off, name })), `${name} ${id}`).toBe("unsupported")
 })
 
 test.each([

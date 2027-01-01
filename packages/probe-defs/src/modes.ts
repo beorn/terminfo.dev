@@ -1,4 +1,5 @@
 import type {
+  DecidedOn,
   CaptureCells,
   CaptureRectangle,
   ObservationFrame,
@@ -9,6 +10,7 @@ import type {
 } from "./types.ts"
 import { frameDigests } from "./types.ts"
 import { extensionsProbes, hasAuditedOscInterfaceAbsence } from "./extensions.ts"
+import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import { sourceNow } from "./source-clock.ts"
 import {
   activeScreenRow,
@@ -29,7 +31,6 @@ import {
   isBlank,
   queryDecrpm,
   decrpmReading,
-  decrpmResult,
   decrpmEffectNote,
   noEffectRoute,
   decrpmPs,
@@ -45,10 +46,12 @@ import {
 import {
   applicationKeypad,
   altScroll1007,
+  libraryAltScroll1007,
   allMotion1003,
   sgrMouse1006,
   mouseTracking1000,
   focusTracking1004,
+  muxColorStack,
   utf8Mouse1005,
   keysReadMs,
 } from "./input.ts"
@@ -62,10 +65,23 @@ import {
 } from "./region-readback.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 import {
+  MUX_ALT_SCROLL_ROW,
   MUX_OUTER_REVERSE_VIDEO_ROW,
+  MUX_COLOR_STACK_ROWS,
+  MUX_FOCUS_ROW,
+  MUX_SMOOTH_SCROLL_ROW,
+  MUX_SCREEN_SYNC_OUTPUT_ROW,
+  SCREEN_SYNC_OUTPUT_SOURCE,
+  muxAltScrollGrade,
+  muxColorStackGrade,
+  muxFocusGrade,
   muxReverseVideoGrade,
+  muxScreenSyncOutputGrade,
+  muxSmoothScrollGrade,
   muxTitleControlNonce,
   muxTitleControlWrite,
+  waitingForOuterLog,
+  writeMuxOuterControls,
 } from "./mux-outer-rows.ts"
 
 /** One addressing fixture supplies both parser-state and capture-region observers. */
@@ -192,6 +208,7 @@ async function primaryRestoreCapture(
     minCols: 8,
     timeoutMs: DEFAULT_TIMEOUT_MS,
   }
+  const insetAlt1047 = mode === 1047 && Boolean(ctx.capture) && ctx.captureKind !== "text-cells"
   const primaryStepScreenModes =
     altMode !== undefined && ctx.capture && ctx.captureKind !== "text-cells"
       ? mode === 1049
@@ -205,6 +222,7 @@ async function primaryRestoreCapture(
     expected: baseline,
     ignored: alternateFrame,
     ...(primaryStepScreenModes !== undefined && { stepScreenModes: primaryStepScreenModes }),
+    ...(insetAlt1047 && { stepInsetEdgeColumns: { seed: true, ignored: true } }),
     ...(ctx.captureKind !== "text-cells" && {
       discriminator: {
         signal: "primary-marker-restored",
@@ -284,55 +302,92 @@ async function primaryRestoreCapture(
     expected: paintedAlternate,
     ignored: blankAlternate,
     ...(retentionStepScreenModes !== undefined && { stepScreenModes: retentionStepScreenModes }),
+    ...(insetAlt1047 && { stepInsetEdgeColumns: { target: true, expected: true, ignored: true } }),
     cleanup: legacyLeave,
   })
   if (!retention) throw new Error(`${id}: owned alternate retention capture disappeared`)
   const parts = [result, retention]
   if (mode === 47) {
     // Retention is a note on the row, never one of its tests: a test still to do leaves the row without a result.
+    const baseObservation = result.observation
+    const note = altScreenRetentionNote(retention)
     return {
       ...result,
       response: JSON.stringify(parts.map((part) => ({ response: part.response, tests: part.tests }))),
-      observation: {
-        ...result.observation,
-        note: altScreenRetentionNote(retention),
-        frames: parts.flatMap((part) => part.observation?.frames ?? []),
-      },
+      observation:
+        baseObservation.assertionType === "screenshot" || baseObservation.assertionType === "buffer_state"
+          ? {
+              ...baseObservation,
+              note,
+              frames: parts.flatMap((part) => part.observation?.frames ?? []),
+            }
+          : {
+              ...baseObservation,
+              note,
+            },
     }
   }
+  const retentionEmpties = mode === 1047 && retention.observation?.outcome === "unsupported"
   let last = retention
-  if (mode === 1047 && retention.observation?.outcome === "unsupported") {
-    return declaredUntestableResult(
-      "Untestable (no setup): this capture route does not retain alternate content through DECSET47, so DECRST1047 clearing was not measured.",
-      {
-        primary: result.response,
-        retention: retention.response,
-        frames: parts.flatMap((part) => part.observation?.frames ?? []),
-      },
-    )
-  }
-  if (mode === 1047 && retention.observation?.outcome === "supported") {
+  if (mode === 1047 && (retention.observation?.outcome === "supported" || retentionEmpties)) {
     const cleared = await captureRegionCallbackResult(ctx, `${id} clear-on-exit`, {
       ...fixture,
       seed: `${baseline}${alternateFrame}`,
       edit: `${leave}${legacyEnter}`,
       expected: blankAlternate,
       ignored: paintedAlternate,
+      ...(insetAlt1047 && { stepInsetEdgeColumns: { seed: true, target: true, expected: true, ignored: true } }),
       cleanup: legacyLeave,
     })
     if (!cleared) throw new Error(`${id}: owned alternate clearing capture disappeared`)
     parts.push(cleared)
     last = cleared
   }
+  const lastObservation = last.observation
+  const keepsFramesOnObservation =
+    lastObservation !== undefined &&
+    (lastObservation.assertionType === "screenshot" || lastObservation.assertionType === "buffer_state")
+  const response = JSON.stringify(
+    parts.map((part) => ({
+      response: part.response,
+      tests: part.tests,
+      ...(!keepsFramesOnObservation && part.observation?.frames
+        ? { frameRefs: part.observation.frames.map((frame) => frame.ref) }
+        : {}),
+    })),
+  )
+  if (!lastObservation) return { ...last, response }
+  const allFrames = parts.flatMap((part) => part.observation?.frames ?? [])
+  const withAllFrames = (obs: typeof lastObservation) =>
+    obs.assertionType === "screenshot" || obs.assertionType === "buffer_state" ? { ...obs, frames: allFrames } : obs
+  if (retentionEmpties && lastObservation.outcome === "unsupported") {
+    // Mode 47 emptied the second screen too, so leftover text on re-entry stays Open, never Unsupported.
+    const note =
+      "Open: mode 47 empties the second screen too, and coming back after mode 1047 still left content on the second screen."
+    return {
+      ...last,
+      pass: false,
+      tests: [{ id: "alternate-cleared-on-exit", status: "probe-todo", reason: note }],
+      assertions: [],
+      response,
+      observation: {
+        ...withAllFrames(lastObservation),
+        outcome: "inconclusive",
+        reason: "insufficient-evidence",
+        note,
+      },
+    }
+  }
+  const scoredParts = retentionEmpties ? [result, last] : parts
   let assertionOffset = 0
-  const tests = parts.flatMap((part, index) => {
+  const tests = scoredParts.flatMap((part) => {
     const outcome = part.observation?.outcome
     const own = part.tests ?? [
       {
         id:
-          index === 0
+          part === result
             ? "primary-marker-restored"
-            : index === 1
+            : part === retention
               ? "alternate-retained-on-reentry"
               : "alternate-cleared-on-exit",
         status: outcome === "supported" || outcome === "unsupported" ? outcome : ("probe-todo" as const),
@@ -348,14 +403,19 @@ async function primaryRestoreCapture(
     assertionOffset += part.assertions?.length ?? 0
     return adjusted
   })
-  const response = JSON.stringify(parts.map((part) => ({ response: part.response, tests: part.tests })))
-  if (!last.observation) return { ...last, response }
+  const retentionNote =
+    retentionEmpties && lastObservation.outcome === "supported"
+      ? "Mode 47 empties the second screen too, so we can't tell which command did it here."
+      : undefined
   return {
     ...last,
     tests,
-    assertions: parts.flatMap((part) => part.assertions ?? []),
+    assertions: scoredParts.flatMap((part) => part.assertions ?? []),
     response,
-    observation: { ...last.observation, frames: parts.flatMap((part) => part.observation?.frames ?? []) },
+    observation:
+      retentionNote !== undefined
+        ? { ...withAllFrames(lastObservation), note: retentionNote }
+        : withAllFrames(lastObservation),
   }
 }
 
@@ -533,12 +593,18 @@ function targetMatchedIgnored(id: string, fixture: string, result: ProbeCallback
   return digests.after === digests.ignored
 }
 
-/** One row's grade from its fixture readings, with every fixture's frames kept as its evidence. */
+/**
+ * One row's grade from its fixture readings, with every fixture's frames kept as its evidence. The check was decided on
+ * the picture of the row's `own` fixture; the other fixtures are its controls. `command` is that fixture's tested
+ * sequence where the capture writes it on its own (`trackedStack`), otherwise the picture's whole text.
+ */
 function captureStackResult(
   operation: "push" | "pop",
   expected: string,
   readings: { pop: StackReading; push: StackReading },
   reads: readonly CaptureRead[],
+  own: CaptureRead,
+  command?: string,
   decided: { pass: boolean | null; note?: string } = decideStackOperation(operation, readings.pop, readings.push),
 ): ProbeCallbackResult {
   const frames = reads.flatMap((read) => read.result.observation?.frames ?? [])
@@ -564,12 +630,21 @@ function captureStackResult(
   }
   const signal = `${operation}-observed`
   const status = decided.pass ? ("supported" as const) : ("unsupported" as const)
+  const compared = own.result.assertions?.[0]?.[DECIDED_ON]
   return {
     pass: decided.pass,
     criterionBranch: signal,
     tests: [{ id: signal, status, assertionRefs: [0] }],
     response: observed,
-    assertions: [{ assertionType: "screenshot", kind: decided.pass ? "positive" : "negative", expected, observed }],
+    assertions: [
+      {
+        assertionType: "screenshot",
+        kind: decided.pass ? "positive" : "negative",
+        expected,
+        observed,
+        ...(compared && { [DECIDED_ON]: { ...compared, ...(command && { sent: command }) } }),
+      },
+    ],
     observation: { outcome: status, ...evidence, ...(decided.note && { note: decided.note }) },
   }
 }
@@ -585,6 +660,7 @@ async function captureStackRow(
   operation: "push" | "pop",
   id: string,
   expected: string,
+  command: string,
   popSpec: CaptureSpec,
   pushSpec: (contrast: "earlier" | "persisted") => CaptureSpec,
 ): Promise<ProbeCallbackResult> {
@@ -593,15 +669,17 @@ async function captureStackRow(
   const pop: StackReading =
     popRead.match === "expected" ? "restored" : popRead.match === "ignored" ? "persisted" : "other"
   const reads = [popRead]
+  let own = popRead
   let push: StackReading = "other"
   for (const contrast of ["earlier", "persisted"] as const) {
     const pushRead = await captureStackFixture(ctx, id, `PUSH fixture (${contrast} contrast)`, pushSpec(contrast))
     if (!("match" in pushRead)) return pushRead
     reads.push(pushRead)
+    if (operation === "push") own = pushRead
     push = pushRead.match === "expected" ? "restored" : pushRead.match === "ignored" ? contrast : "other"
     if (push !== "other") break
   }
-  return captureStackResult(operation, expected, { pop, push }, reads)
+  return captureStackResult(operation, expected, { pop, push }, reads, own, command)
 }
 
 /** Route stack writes through a tracker so a capture failure pops only a push that is still open. */
@@ -658,6 +736,7 @@ async function xtSgrStackCapture(ctx: TermProbeSource, operation: "push" | "pop"
       operation,
       id,
       `${id}: ${STACK_EXPECTED.sgr[operation]}`,
+      operation === "push" ? "\x1b[#{" : "\x1b[#}",
       spec("\x1b[1m\x1b[#{\x1b[0m\x1b[3mX\x1b[#}", "\x1b[1m", "\x1b[3m"),
       (contrast) => spec("\x1b[1m\x1b[3m\x1b[#{\x1b[0mX\x1b[#}", "\x1b[1;3m", contrast === "earlier" ? "\x1b[1m" : ""),
     )
@@ -710,6 +789,8 @@ async function xtModeSaveCapture(ctx: TermProbeSource, operation: "push" | "pop"
   const overwrite = await fixture("overwrite test", [ON, SAVE, OFF, SAVE, ON, RESTORE], false)
   if (!("match" in overwrite)) return overwrite
   const reads = [control, onControl, overwrite]
+  // Restoring shows first in the off fixture; once that one restored, in the on fixture.
+  const own = operation === "push" ? overwrite : control.match === "expected" ? onControl : control
   const pop: StackReading =
     control.match === "ignored"
       ? "persisted"
@@ -725,7 +806,7 @@ async function xtModeSaveCapture(ctx: TermProbeSource, operation: "push" | "pop"
           : "persisted"
         : "other"
   if (control.match === "expected" && onControl.match === "ignored") {
-    return captureStackResult(operation, expected, { pop, push }, reads, {
+    return captureStackResult(operation, expected, { pop, push }, reads, own, undefined, {
       pass: operation === "pop" ? false : null,
       note:
         operation === "pop"
@@ -734,7 +815,7 @@ async function xtModeSaveCapture(ctx: TermProbeSource, operation: "push" | "pop"
     })
   }
   const verdict = decideStackOperation(operation, pop, push)
-  return captureStackResult(operation, expected, { pop, push }, reads, {
+  return captureStackResult(operation, expected, { pop, push }, reads, own, undefined, {
     pass: verdict.pass,
     note:
       pop === "persisted" && push === "persisted"
@@ -766,7 +847,11 @@ async function xtColorStackCapture(ctx: TermProbeSource, operation: "push" | "po
     const BLUE = osc4("00/00/ff")
     const GREEN = osc4("00/ff/00")
     const MAGENTA = osc4("ff/00/ff")
-    const paintY = (color: string) => `${reset}${color}\x1b[1;2H\x1b[38;5;1mY\x1b[0m`
+    // #34529 Piece 46 Step 3.6/3.7: paint a solid background cell (48;5;1 space) instead of foreground text
+    // (38;5;1 Y). xterm.js minimumContrastRatio (4.5 on Cursor's light theme) applies only to foreground text
+    // and caches by palette index without invalidating on OSC 4, turning blue/green/magenta foreground Y into
+    // identical #008600. Background cells bypass foreground contrast correction and paint exact palette[1] RGB.
+    const paintCell = (color: string) => `${reset}${color}\x1b[1;2H\x1b[48;5;1m \x1b[0m`
     const spec = (before: string, restored: string, ignored: string): CaptureSpec => ({
       region: { top: 1, left: 2, bottom: 1, right: 2 },
       sentinel: { row: 3, col: 1 },
@@ -774,9 +859,9 @@ async function xtColorStackCapture(ctx: TermProbeSource, operation: "push" | "po
       minRows: 4,
       minCols: 8,
       seed: reset,
-      edit: `${reset}${before}\x1b[#P${GREEN}\x1b[1;5H\x1b[38;5;1mX\x1b[#Q\x1b[1;2H\x1b[38;5;1mY\x1b[0m`,
-      expected: paintY(restored),
-      ignored: paintY(ignored),
+      edit: `${reset}${before}\x1b[#P${GREEN}\x1b[1;5H\x1b[48;5;1m \x1b[#Q\x1b[1;2H\x1b[48;5;1m \x1b[0m`,
+      expected: paintCell(restored),
+      ignored: paintCell(ignored),
       discriminator: { signal: "palette-y-restored", expected: "change" },
       cleanup: "\x1b]104\x07",
       timeoutMs: DEFAULT_TIMEOUT_MS,
@@ -786,6 +871,7 @@ async function xtColorStackCapture(ctx: TermProbeSource, operation: "push" | "po
       operation,
       id,
       `${id}: ${STACK_EXPECTED.color[operation]}`,
+      operation === "push" ? "\x1b[#P" : "\x1b[#Q",
       spec(BLUE, BLUE, GREEN),
       (contrast) => spec(`${BLUE}${MAGENTA}`, MAGENTA, contrast === "earlier" ? BLUE : GREEN),
     )
@@ -925,18 +1011,22 @@ function xtSgrStackHeadless(ctx: LibProbeSource, operation: "push" | "pop"): Pro
     const pushCells = fixture("\x1b[1m", "\x1b[3m", "")
     if (typeof pushCells === "string") return stackOutputResult(pushCells)
     const state = { control, popFixture: popCells, pushFixture: pushCells }
+    const own = operation === "push" ? { sent: "\x1b[#{", read: pushCells.y } : { sent: "\x1b[#}", read: popCells.y }
     if (!charsIntact(popCells) || !charsIntact(pushCells)) {
       return parserStateResult(null, expected, state, "Stack sequence disturbed the B, X, Y cells")
     }
     if (!attributesCalibrated) {
       if (plain(popCells.y) && plain(pushCells.y)) {
-        return stackStateResult(
-          {
-            pass: false,
-            note: "Push/pop jointly left both post-pop fixtures plain after a passing bold control; italic clause unobservable on this reader",
-          },
-          expected,
-          state,
+        return decidedOn(
+          own,
+          stackStateResult(
+            {
+              pass: false,
+              note: "Push/pop jointly left both post-pop fixtures plain after a passing bold control; italic clause unobservable on this reader",
+            },
+            expected,
+            state,
+          ),
         )
       }
       return notTestedResult("italic cell attributes in the headless readback (control frame not calibrated)", state)
@@ -950,7 +1040,7 @@ function xtSgrStackHeadless(ctx: LibProbeSource, operation: "push" | "pop"): Pro
           ? "persisted"
           : "other"
     const verdict = decideStackOperation(operation, pop, push)
-    return stackStateResult(verdict, expected, { ...state, pop, push })
+    return decidedOn(own, stackStateResult(verdict, expected, { ...state, pop, push }))
   } finally {
     if (pushed) ctx.feed("\x1b[#}")
     ctx.feed("\x1b[0m\x1b[2J\x1b[H")
@@ -1047,17 +1137,17 @@ function xtModeSaveHeadless(ctx: LibProbeSource, operation: "push" | "pop"): Pro
       pop,
       push,
     }
+    const own =
+      operation === "push"
+        ? { sent: SAVE, read: overwrite.next }
+        : { sent: RESTORE, read: (stayed(control) ? onControl : control).next }
     // A restore that returns off after on was saved fails the pop claim itself, but hides any save
     // behind it, so only the restore row is negative (@cto 972a8462).
     if (stayed(control) && stayed(onControl)) {
-      if (operation === "pop") {
-        return parserStateResult(false, expected, state, "restore returned DECAWM off after on was saved")
-      }
+      const alwaysOff = (note: string) => decidedOn(own, parserStateResult(false, expected, state, note))
+      if (operation === "pop") return alwaysOff("restore returned DECAWM off after on was saved")
       if (hasAuditedOscInterfaceAbsence(ctx, "vterm-d2")) {
-        return parserStateResult(
-          false,
-          expected,
-          state,
+        return alwaysOff(
           "saving DECAWM on and saving DECAWM off restored the same value (DECAWM off); vterm screen.ts:2949 treats CSI ? Pm s and r as reset",
         )
       }
@@ -1075,7 +1165,7 @@ function xtModeSaveHeadless(ctx: LibProbeSource, operation: "push" | "pop"): Pro
       pop === "persisted" && push === "persisted"
         ? "save then restore restored no earlier state"
         : verdict.note?.replace("push saved no current snapshot", "save kept the earlier saved state")
-    return stackStateResult({ pass: verdict.pass, note }, expected, state)
+    return decidedOn(own, stackStateResult({ pass: verdict.pass, note }, expected, state))
   } finally {
     ctx.feed(`${ON}\x1b[0m\x1b[2J\x1b[H`)
   }
@@ -1166,7 +1256,8 @@ function xtColorStackHeadless(ctx: LibProbeSource, operation: "push" | "pop"): P
           ? "persisted"
           : "other"
     const verdict = decideStackOperation(operation, pop, push)
-    return stackStateResult(verdict, expected, { ...state, pop, push })
+    const own = operation === "push" ? { sent: "\x1b[#P", read: pushCells.y } : { sent: "\x1b[#Q", read: popCells.y }
+    return decidedOn(own, stackStateResult(verdict, expected, { ...state, pop, push }))
   } finally {
     if (pushed) ctx.feed("\x1b[#Q")
     ctx.feed("\x1b]104\x07\x1b[0m\x1b[2J\x1b[H")
@@ -1178,11 +1269,11 @@ const ALT_1049_SEED_B = "PRIMARY-B"
 const ALT_1049_MARK = "ALT-MARK"
 
 /** Read the exact characters of a horizontal span; never an inequality shortcut. */
-function readAlt1049Span(ctx: LibProbeSource, row: number, length: number): string {
+function readAlt1049Span(ctx: LibProbeSource, row: number, length: number, cells: object[] = []): string {
   const activeRow = activeScreenRow(ctx, row)
-  let text = ""
-  for (let index = 0; index < length; index += 1) text += ctx.getCell(activeRow, index).char
-  return text
+  const span = Array.from({ length }, (_, index) => ctx.getCell(activeRow, index))
+  cells.push(...span)
+  return span.map(({ char }) => char).join("")
 }
 
 function alt1049SpanBlank(ctx: LibProbeSource, row: number, length: number): boolean {
@@ -1343,12 +1434,13 @@ function altScreenRoundtrip(
     let blankA: boolean
     let blankB: boolean
     let seedShown: boolean
+    const cells: object[] = []
     try {
       blankA = alt1049SpanBlank(ctx, 0, ALT_1049_SEED_A.length)
       blankB = alt1049SpanBlank(ctx, 2, ALT_1049_SEED_B.length)
       seedShown =
-        readAlt1049Span(ctx, 0, ALT_1049_SEED_A.length) === ALT_1049_SEED_A ||
-        readAlt1049Span(ctx, 2, ALT_1049_SEED_B.length) === ALT_1049_SEED_B
+        readAlt1049Span(ctx, 0, ALT_1049_SEED_A.length, cells) === ALT_1049_SEED_A ||
+        readAlt1049Span(ctx, 2, ALT_1049_SEED_B.length, cells) === ALT_1049_SEED_B
     } catch (error) {
       return alt1049ReadbackInconclusive(expected, "Alternate-buffer readback failed", error)
     }
@@ -1366,13 +1458,17 @@ function altScreenRoundtrip(
           state,
         )
       }
-      return parserStateResult(
-        false,
-        expected,
-        state,
-        screen.clearsOnEnter
-          ? `CSI ? ${screen.mode} h did not clear the seeded primary spans`
-          : `CSI ? ${screen.mode} h left a seeded primary span visible`,
+      const last = cells.at(-1)
+      return decidedOn(
+        last && { sent: enter, read: last },
+        parserStateResult(
+          false,
+          expected,
+          state,
+          screen.clearsOnEnter
+            ? `CSI ? ${screen.mode} h did not clear the seeded primary spans`
+            : `CSI ? ${screen.mode} h left a seeded primary span visible`,
+        ),
       )
     }
     ctx.feed("\x1b[1;1H" + ALT_1049_MARK)
@@ -1386,7 +1482,9 @@ function altScreenRoundtrip(
       return parserStateResult(null, expected, { mark }, "Alternate marker was not measured")
     }
     const reflow = measureReflow?.(ctx, Object.freeze({ before: Object.freeze({ ...before }), seedA, seedB, mark }))
+    const held = screen.clearsOnExit ? ctx.getScrollback().alternateRows : undefined
     ctx.feed(leave)
+    const remaining = held === undefined ? undefined : ctx.getScrollback().alternateRows
     let restoredA: string
     let restoredB: string
     let leaked: boolean
@@ -1399,7 +1497,23 @@ function altScreenRoundtrip(
     } catch (error) {
       return alt1049ReadbackInconclusive(expected, "Restored-primary readback failed", error)
     }
-    // DECRST 1047 clears the alternate buffer on exit (xterm ctlseqs), so that mode enters once more
+    if (held !== undefined) {
+      const evidence = { seedA, seedB, mark, held, remaining, restoredA, restoredB, leaked }
+      if (
+        Number.isSafeInteger(held) &&
+        held > 0 &&
+        remaining === 0 &&
+        !leaked &&
+        restoredA === seedA &&
+        restoredB === seedB
+      )
+        return parserStateResult(true, expected, evidence, "After leaving 1047 the alternate screen is empty.")
+      return notTestedResult(
+        "The row counts and primary markers did not prove that leaving 1047 emptied the alternate screen",
+        evidence,
+      )
+    }
+    // Without a direct row count, DECRST 1047 clears the alternate buffer on exit, so this check enters once more
     // after the measured restore and reads the marker span: a BLANK span is the clear, ALT-MARK still
     // shown is the feature's own negative, and any other content (a partial clear) is inconclusive by
     // name. No other mode promises an exit clear (#30702).
@@ -1490,7 +1604,9 @@ function altScreenRoundtrip(
           `Alternate buffer read through DECSET47 after exit shows other content, neither blank nor ALT-MARK: ${JSON.stringify(alternateAfterExit)}`,
         )
       }
-      return parserStateResult(true, expected, state, undefined)
+      // A second entry only counts when 47 and 1047 use the same alternate buffer.
+      if (screen.clearsOnExit) return altScreenSharedWith47(ctx) ?? parserStateResult(true, expected, state)
+      return parserStateResult(true, expected, state)
     }
     if (phase === "roundtrip") {
       // One swap feature owns both directions, so a primary that did not come back, or a marker
@@ -1596,11 +1712,13 @@ function leftRightMarginHeadless(ctx: LibProbeSource): ProbeCallbackResult {
       "Measured grid needs two rows and eight columns",
     )
   }
+  const cells: { char: string }[] = []
   const read = () => {
     const origin = activeScreenRow(ctx, 0)
     const char = (row: number, col: number) => {
-      const value = ctx.getCell(origin + row, col).char
-      return isBlank(value) ? " " : value
+      const cell = ctx.getCell(origin + row, col)
+      cells.push(cell)
+      return isBlank(cell.char) ? " " : cell.char
     }
     return { wrapped: char(1, 2), unbounded: char(0, 6) }
   }
@@ -1616,16 +1734,21 @@ function leftRightMarginHeadless(ctx: LibProbeSource): ProbeCallbackResult {
     if (!wrapped(placement) || !unbounded(control)) {
       return notTestedResult(NO_SAME_PATH_CONTROL, { placement, control })
     }
-    ctx.feed(`${reset}\x1b[?69h\x1b[3;6s\x1b[1;3HABCDE`)
+    const tested = `${reset}\x1b[?69h\x1b[3;6s\x1b[1;3HABCDE`
+    ctx.feed(tested)
     const target = read()
     const state = { placement, control, margins: "3-6", target }
-    if (wrapped(target)) return parserStateResult(true, LR_MARGIN_EXPECTED, state)
+    const decided = { sent: tested, read: cells.at(-1)! }
+    if (wrapped(target)) return decidedOn(decided, parserStateResult(true, LR_MARGIN_EXPECTED, state))
     if (unbounded(target)) {
-      return parserStateResult(
-        false,
-        LR_MARGIN_EXPECTED,
-        state,
-        "Write under DECSLRM 3;6 stayed unbounded at 1;7 with 2;3 blank, exactly as the control without margins did",
+      return decidedOn(
+        decided,
+        parserStateResult(
+          false,
+          LR_MARGIN_EXPECTED,
+          state,
+          "Write under DECSLRM 3;6 stayed unbounded at 1;7 with 2;3 blank, exactly as the control without margins did",
+        ),
       )
     }
     return parserStateResult(
@@ -1642,6 +1765,8 @@ function leftRightMarginHeadless(ctx: LibProbeSource): ProbeCallbackResult {
 const DECSSCLS_JUMP = "\x1b[9 p"
 const DECSSCLS_SLOW = "\x1b[0 p"
 const DECSSCLS_SETTLE_MS = 300
+/** How many looks the jump control gets to come to rest (the held-view rule: up to 6 looks until two in a row match). */
+const DECSSCLS_CONTROL_SETTLE_LOOKS = 6
 const DECSSCLS_LINES_PER_SECOND = 9
 /**
  * Rows the burst must overrun the measured screen by, so scrolling is forced at any geometry, and
@@ -1733,7 +1858,13 @@ interface DecssclsPair {
   rectangles: readonly [CaptureRectangle, CaptureRectangle]
   /** Whether the marker band was found at its settled row in each frame. */
   band: readonly [boolean, boolean]
+  /** The band's first frame, and the text it was taken after: the reading that says whether the scroll was slowed. */
+  firstBand: DecidedOn
   bandDigests: readonly [string, string]
+  /** How many looks the phase took (2 for target; 2..6 for the jump control's rest check). */
+  looks: number
+  /** Whether the very first band capture (t0) matched the marker reference. */
+  initialBandMatched: boolean
 }
 
 /**
@@ -1830,7 +1961,7 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     role: ObservationFrame["role"],
     label: string,
     cells: CaptureCells,
-  ): Promise<{ cells: string; rectangle: CaptureRectangle; ref: string }> => {
+  ): Promise<{ cells: string; rectangle: CaptureRectangle; ref: string; frame: ObservationFrame }> => {
     const frame = await captureCallback({ role, label, cells, pixelGeometry: geometry })
     frames.push(frame)
     if (frame.kind === "text-cells") {
@@ -1844,11 +1975,13 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
         `${label}: the capture adapter returned a pixels frame with no digest for the requested cells (cells ${String(digests.cells)}, whole ${String(digests.whole)}, rectangle ${String(frame.regionRectangle)})`,
       )
     }
-    return { cells: digests.cells, rectangle: frame.regionRectangle, ref: frame.ref }
+    return { cells: digests.cells, rectangle: frame.regionRectangle, ref: frame.ref, frame }
   }
   const capture = (role: ObservationFrame["role"], label: string) => captureRegion(role, label, witness)
   const captureBand = (role: ObservationFrame["role"], label: string) => captureRegion(role, label, markerCells)
   let markerRef = ""
+  const sameRect = (a: CaptureRectangle, b: CaptureRectangle): boolean =>
+    a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
   const phase = async (
     role: ObservationFrame["role"],
     setting: string,
@@ -1857,21 +1990,44 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   ): Promise<DecssclsPair> => {
     ctx.write(DECSSCLM_SMOOTH)
     const startedAt = sourceNow(ctx)
-    ctx.write("\x1b[2J\x1b[H" + setting + burst.text)
-    const first = await capture(role, `${label} t0`)
+    const sent = "\x1b[2J\x1b[H" + setting + burst.text
+    ctx.write(sent)
+    let first = await capture(role, `${label} t0`)
     const firstElapsedMs = sourceNow(ctx) - startedAt
-    const firstBand = await captureBand(role, `${label} t0 band`)
+    let firstBand = await captureBand(role, `${label} t0 band`)
     const firstBandElapsedMs = sourceNow(ctx) - startedAt
+    const initialBandFrame = firstBand.frame
+    const initialBandMatched = firstBand.cells === markerRef
     await new Promise<void>((resolve) => {
       setTimeout(resolve, settleMs)
     })
-    const second = await capture(role, `${label} t1`)
-    const secondBand = await captureBand(role, `${label} t1 band`)
-    const sameRectangle =
-      first.rectangle.x === second.rectangle.x &&
-      first.rectangle.y === second.rectangle.y &&
-      first.rectangle.width === second.rectangle.width &&
-      first.rectangle.height === second.rectangle.height
+    let second = await capture(role, `${label} t1`)
+    let secondBand = await captureBand(role, `${label} t1 band`)
+    let sameRectangle = sameRect(first.rectangle, second.rectangle)
+    let looks = 2
+    if (role === "control") {
+      // #34529 Piece 65: a fading Mac scroll bar can move the jump control between look 1 and look 2.
+      // Apply the held-view rest rule: take up to 6 looks until two in a row have the exact same witness
+      // digest and settled marker band; if still not at rest after 6 looks, leave the row open.
+      const atRest = () =>
+        sameRectangle &&
+        first.cells === second.cells &&
+        firstBand.cells === markerRef &&
+        secondBand.cells === markerRef
+      for (let look = 3; look <= DECSSCLS_CONTROL_SETTLE_LOOKS && sameRectangle && !atRest(); look++) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, settleMs)
+        })
+        const next = await capture(role, `${label} t${look - 1}`)
+        const nextBand = await captureBand(role, `${label} t${look - 1} band`)
+        first = second
+        firstBand = secondBand
+        second = next
+        secondBand = nextBand
+        looks = look
+        sameRectangle = sameRect(first.rectangle, second.rectangle)
+      }
+    }
     return {
       sameRectangle,
       changed: first.cells !== second.cells,
@@ -1881,7 +2037,10 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       screenshotRef: second.ref,
       rectangles: [first.rectangle, second.rectangle],
       band: [firstBand.cells === markerRef, secondBand.cells === markerRef],
+      firstBand: { sent, read: initialBandFrame },
       bandDigests: [firstBand.cells, secondBand.cells],
+      looks,
+      initialBandMatched,
     }
   }
   const restored =
@@ -1903,6 +2062,7 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     const bandInsideWindow = target.firstBandElapsedMs <= timingBoundMs
     const observed = {
       controlChanged: control.changed,
+      controlLooks: control.looks,
       targetChanged: target.changed,
       controlFirstElapsedMs: control.firstElapsedMs,
       targetFirstElapsedMs: target.firstElapsedMs,
@@ -1983,10 +2143,23 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
           frames,
           note,
         },
-        assertions: [{ assertionType: "screenshot" as const, kind: "negative", expected: note, observed: response }],
+        assertions: [
+          {
+            assertionType: "screenshot" as const,
+            kind: "negative",
+            expected: note,
+            observed: response,
+            [DECIDED_ON]: target.firstBand,
+          },
+        ],
       }
     }
     if (target.band[1] && target.changed) {
+      if (control.looks > 2 && !control.initialBandMatched) {
+        const note =
+          "The jump control's first band capture did not match the marker reference until later looks, so an absent first target band cannot prove scroll throttling"
+        return reviewResult("decsscls-control-unstable", note, note, observed)
+      }
       const note = `The marker band reached its settled row between the two target frames and text moved through the witness region, while the jump control stayed identical and the band's first capture landed inside the ${throttledDurationMs} ms window`
       return {
         pass: true,
@@ -1998,7 +2171,15 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
           frames,
           note,
         },
-        assertions: [{ assertionType: "screenshot" as const, kind: "positive", expected: note, observed: response }],
+        assertions: [
+          {
+            assertionType: "screenshot" as const,
+            kind: "positive",
+            expected: note,
+            observed: response,
+            [DECIDED_ON]: target.firstBand,
+          },
+        ],
       }
     }
     const note = target.band[1]
@@ -2023,7 +2204,6 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
 
 async function applicationCursorApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const decrpm = await queryDecrpm(ctx, 1)
-  if (decrpm === 4) return decrpmResult(decrpm, 1)
   const { input, readInput } = ctx
   if (!input || !readInput) {
     return noEffectRoute(decrpm, 1, "application cursor effect needs owned key injection and input readback")
@@ -2090,14 +2270,13 @@ async function applicationCursorApp(ctx: TermProbeSource): Promise<ProbeCallback
 
 async function autoWrapApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const decrpm = await queryDecrpm(ctx, 7)
-  if (decrpm === 4) return decrpmResult(decrpm, 7)
   return controlledWrapEffect(ctx, decrpm)
 }
 
 // Package-internal reuse by text.wrap; deliberately absent from the public barrel.
 export async function controlledWrapEffect(
   ctx: TermProbeSource,
-  decrpm: Exclude<DecrpmPs, 4> | null,
+  decrpm: DecrpmPs | null,
 ): Promise<ProbeCallbackResult> {
   const { cols, rows } = ctx
   if (!validSize(cols, 2) || !validSize(rows, 2)) {
@@ -2123,13 +2302,31 @@ export async function controlledWrapEffect(
     const reset = await readEffect(false)
     const set = await readEffect(true)
     const resetAgain = await readEffect(false)
-    const observed = { decrpm, cols, home, control, reset, set, resetAgain }
+    const setAgain = await readEffect(true)
+    const observed = { decrpm, cols, home, control, reset, set, resetAgain, setAgain }
     const response = JSON.stringify(observed)
-    const atMargin = (position: typeof reset) => position?.row === 1 && position.col === cols
+    const samePosition = (left: typeof reset, right: typeof reset) =>
+      left?.row === right?.row && left?.col === right?.col
+    const disagreedStates = [
+      ...(!samePosition(reset, resetAgain) ? ["DECAWM reset"] : []),
+      ...(!samePosition(set, setAgain) ? ["DECAWM set"] : []),
+    ]
+    if (disagreedStates.length > 0) {
+      return {
+        ...replyFailure(`Auto-wrap effect readings disagreed within the same state (${disagreedStates.join(" and ")})`),
+        response,
+      }
+    }
     const wrapped = (position: typeof reset) => position?.row === 2 && position.col === 2
-    const nextLineReport = (position: typeof reset) => wrapped(set) && position?.row === 2 && position.col === 1
+    const bothWrapped = wrapped(set) && wrapped(setAgain)
+    // Zellij 0.46.1 (run 584e7058: 62 of 61) and xterm.js (VS Code / Cursor: 134 of 133) put the cursor one past the
+    // last column after a full line with auto-wrap off. That counts only when the same text wrapped both times with the
+    // mode on, so a terminal that never wraps and reports cols + 1 stays open instead of grading No.
+    const atMargin = (position: typeof reset) =>
+      position?.row === 1 && (position.col === cols || (bothWrapped && position.col === cols + 1))
+    const nextLineReport = (position: typeof reset) => bothWrapped && position?.row === 2 && position.col === 1
     if (
-      [reset, set, resetAgain].some(
+      [reset, set, resetAgain, setAgain].some(
         (position) => !position || !(atMargin(position) || wrapped(position) || nextLineReport(position)),
       )
     ) {
@@ -2139,8 +2336,9 @@ export async function controlledWrapEffect(
       }
     }
     const reportsNextLine = [reset, resetAgain].some(nextLineReport)
-    const pass = wrapped(set) && [reset, resetAgain].every((position) => atMargin(position) || nextLineReport(position))
-    const note = `${decrpmEffectNote(decrpm, 7)}; same-run set/reset cursor effects ${pass ? "establish auto-wrap" : "do not show controlled auto-wrap"}${reportsNextLine ? "; cursor report says row 2, col 1 after a no-wrap write" : ""}`
+    const reportsPastMargin = [reset, resetAgain].some((position) => position?.row === 1 && position.col === cols + 1)
+    const pass = bothWrapped && [reset, resetAgain].every((position) => atMargin(position) || nextLineReport(position))
+    const note = `${decrpmEffectNote(decrpm, 7)}; same-run set/reset cursor effects ${pass ? "establish auto-wrap" : "do not show controlled auto-wrap"}${reportsNextLine ? "; cursor report says row 2, col 1 after a no-wrap write" : ""}${reportsPastMargin ? `; cursor report says row 1, col ${cols + 1} after a no-wrap write` : ""}`
     return {
       pass,
       response,
@@ -2157,7 +2355,7 @@ export async function controlledWrapEffect(
           assertionType: "query_reply",
           kind: pass ? "positive" : "negative",
           expected: "the overflow character wraps only with DECAWM set and stops wrapping after reset",
-          observed: JSON.stringify({ reset, set, resetAgain }),
+          observed: JSON.stringify({ reset, set, resetAgain, setAgain }),
         },
       ],
     }
@@ -2194,7 +2392,6 @@ export function deccolmSizeTrial(
 
 async function deccolmApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const decrpm = await queryDecrpm(ctx, 3)
-  if (decrpm === 4) return decrpmResult(decrpm, 3)
   const prefix = decrpmEffectNote(decrpm, 3)
   const size = async () => {
     const reply = await ctx.queryWithSentinel("\x1b[18t", deccolmSizeReply)
@@ -2354,10 +2551,11 @@ async function reverseVideoApp(ctx: TermProbeSource): Promise<ProbeCallbackResul
   if (refusal) return refusal
   const blankSample = " ".repeat(8)
   const plain = `\x1b[?5l\x1b[0m\x1b[2J\x1b[H${blankSample}`
-  // #33630 (@cto 7cacdfb5): on Screen the expected frame opens with title control A, ESC[?5l and control B, so the outer
-  // record ties Screen's handling of the target's ESC[?5h (before A) and of the restore (A to B) to this row's windows.
+  // #33630 (@cto 7cacdfb5) / #34529: on Screen and Zellij (when the outer command log is ready), the expected frame
+  // opens with title control A, ESC[?5l and control B, so the outer record ties handling of ESC[?5h (before A) and of
+  // the restore (A to B) to this row's windows.
   const outerControls =
-    ctx.mux === "screen"
+    ctx.mux === "screen" || ctx.outerCommandLog === true
       ? `${muxTitleControlWrite(muxTitleControlNonce(ctx))}\x1b[?5l${muxTitleControlWrite(muxTitleControlNonce(ctx))}`
       : ""
   const result = await captureRegionCallbackResult(ctx, "modes.reverse-video", {
@@ -2376,6 +2574,10 @@ async function reverseVideoApp(ctx: TermProbeSource): Promise<ProbeCallbackResul
     // without requiring DECSCNM glyph ink to equal SGR 7 ink.
     expected: `${outerControls}\x1b[?5l\x1b[0m\x1b[2J\x1b[H\x1b[7m${blankSample}\x1b[0m`,
     ignored: plain,
+    // #34529 Piece 33 / Piece 46 Step 3: when DECSCNM draws a slightly different solid shade than SGR 7
+    // (e.g. Terminal.app #e6e6e6 vs #dcdcdd on #212734), prove ?5l returns to normal and ?5h is strictly
+    // nearer to the swapped colour than to normal.
+    ...(!outerControls && { reverseVideoOff: `${plain}\x1b[?5h\x1b[?5l` }),
     discriminator: { signal: "reverse-video-pixels", expected: "change" },
     cleanup: "\x1b[?5l\x1b[0m",
     timeoutMs: DEFAULT_TIMEOUT_MS,
@@ -2425,7 +2627,6 @@ const modeDefinitions: ProbeDefinition[] = [
     ),
     term: async (ctx) => {
       const decrpm = await queryDecrpm(ctx, 1049)
-      if (decrpm === 4) return decrpmResult(decrpm, 1049)
       if (!ctx.capture && !ctx.cells) {
         return noEffectRoute(decrpm, 1049, "alternate-screen effect needs owned marker readback")
       }
@@ -2525,7 +2726,6 @@ const modeDefinitions: ProbeDefinition[] = [
     ),
     term: async (ctx) => {
       const decrpm = await queryDecrpm(ctx, 2004)
-      if (decrpm === 4) return decrpmResult(decrpm, 2004)
       if (!ctx.input || !ctx.readInput || !ctx.withClipboardFixture) {
         return noEffectRoute(
           decrpm,
@@ -2605,7 +2805,6 @@ const modeDefinitions: ProbeDefinition[] = [
       headlessDecrpmArm(1000, "mouseTracking", { stateReadback: true }),
       async (ctx) => {
         const decrpm = await queryDecrpm(ctx, 1000)
-        if (decrpm === 4) return decrpmResult(decrpm, 1000)
         if (!ctx.input || !ctx.readInput) {
           return noEffectRoute(decrpm, 1000, "mouse tracking effect needs owned click injection and input readback")
         }
@@ -2624,6 +2823,7 @@ const modeDefinitions: ProbeDefinition[] = [
   {
     ...decrpmModeProbe("modes.focus-tracking", 1004, headlessDecrpmArm(1004, "focusTracking")),
     term: focusTracking1004,
+    outerCommands: { branch: MUX_FOCUS_ROW.branch, grade: muxFocusGrade },
     termAssertionType: "input_bytes",
     termWrites: undefined,
     termNeedsDisposable: true,
@@ -2645,15 +2845,41 @@ const modeDefinitions: ProbeDefinition[] = [
   },
 
   // Synchronized output
-  {
-    ...decrpmModeProbe(
+  (() => {
+    const base = decrpmModeProbe(
       "modes.synchronized-output",
       2026,
       headlessDecrpmArm(2026, "syncOutput", { requireReadback: true }),
       true,
-    ),
-    libAssertionType: undefined,
-  },
+    )
+    const baseTerm = base.term!
+    return {
+      ...base,
+      term: async (ctx: TermProbeSource): Promise<ProbeCallbackResult> => {
+        if (ctx.mux === "screen") {
+          if (ctx.outerCommandLog !== true) {
+            return notTestedResult(
+              "GNU Screen synchronized output is decided from outer Kitty's command log only; no outer command log is active.",
+              { mux: "screen", outerCommandLog: false },
+            )
+          }
+          ctx.write(MUX_SCREEN_SYNC_OUTPUT_ROW.write)
+          ctx.write("\u001b[?2026l")
+          const fence = await ctx.queryCursorPosition()
+          writeMuxOuterControls(ctx)
+          return waitingForOuterLog(MUX_SCREEN_SYNC_OUTPUT_ROW, {
+            screenSyncOutputLog: true,
+            command: MUX_SCREEN_SYNC_OUTPUT_ROW.write,
+            fence,
+            screenSource: SCREEN_SYNC_OUTPUT_SOURCE,
+          })
+        }
+        return baseTerm(ctx)
+      },
+      outerCommands: { branch: MUX_SCREEN_SYNC_OUTPUT_ROW.branch, grade: muxScreenSyncOutputGrade },
+      libAssertionType: undefined,
+    }
+  })(),
 
   // Origin mode
   ...regionReadbackProbes(modesReadbackRows),
@@ -2823,7 +3049,6 @@ const modeDefinitions: ProbeDefinition[] = [
       headlessDecrpmArm(1006, "sgrMouse", { stateReadback: true }),
       async (ctx) => {
         const decrpm = await queryDecrpm(ctx, 1006)
-        if (decrpm === 4) return decrpmResult(decrpm, 1006)
         if (!ctx.input || !ctx.readInput) {
           return noEffectRoute(decrpm, 1006, "SGR mouse effect needs owned click injection and input readback")
         }
@@ -2845,14 +3070,15 @@ const modeDefinitions: ProbeDefinition[] = [
       headlessDecrpmArm(1003, "mouseTracking", { stateReadback: true }),
       async (ctx) => {
         const decrpm = await queryDecrpm(ctx, 1003)
-        if (decrpm === 4) return decrpmResult(decrpm, 1003)
         if (!ctx.input || !ctx.readInput || !ctx.input.injectMove) {
           return noEffectRoute(decrpm, 1003, "all-motion effect needs owned buttonless movement and input readback")
         }
         const result = await allMotion1003(ctx)
-        const note = `${decrpmEffectNote(decrpm, 1003)}; controlled buttonless-movement read`
-        result.note = note
-        if (result.observation) result.observation.note = note
+        if (ctx.backendName !== "warp") {
+          const note = `${decrpmEffectNote(decrpm, 1003)}; controlled buttonless-movement read`
+          result.note = note
+          if (result.observation) result.observation.note = note
+        }
         return result
       },
       "query_reply",
@@ -3002,21 +3228,17 @@ const modeDefinitions: ProbeDefinition[] = [
     wallMs: 60_000,
   },
 
-  // ?1047 — alt screen; DECRST 1047 clears the alternate buffer on EXIT (headless: graded by a second entry)
+  // ?1047 — DECRST 1047 clears the alternate buffer on exit.
   {
     ...probe(
       "modes.altscreen-1047",
       (ctx) => {
-        const result = altScreenRoundtrip(
+        return altScreenRoundtrip(
           ctx,
           ALT_SCREEN_1047,
           "roundtrip",
           "?1047 swaps and clears the visible alternate buffer",
         )
-        // 4b qualifies a PASS only: a row already To do (or Unsupported) keeps its own named reason, and a
-        // library that keeps two alternate buffers must not earn Supported from the wrong one.
-        if (result.observation?.outcome !== "supported") return result
-        return altScreenSharedWith47(ctx) ?? result
       },
       async (ctx) => {
         const refusal = captureRefusal(ctx, 3, 8, "?1047 alternate screen")
@@ -3025,8 +3247,7 @@ const modeDefinitions: ProbeDefinition[] = [
           return primaryRestoreCapture(ctx, "modes.altscreen-1047", 1047, "MAIN47", "ALT1047")
         }
         const ps = await queryDecrpm(ctx, 1047)
-        // Ps 4 says the terminal knows 1047 and cannot set it: the shared grader marks it unsupported (#30557 r2).
-        if (ps === 4) return decrpmResult(ps, 1047)
+        if (ps === 4) return noEffectRoute(ps, 1047, "alternate-screen effect needs owned marker readback")
         if (ps === null) {
           return replyFailure(
             "no usable DECRPM reply; alternate-buffer clearing was not measured; the public projection returned null and retained no bytes",
@@ -3095,11 +3316,10 @@ const modeDefinitions: ProbeDefinition[] = [
           ctx.feed("\x1b[?1048l") // restore this fixture's saved cursor
         }
         const after = ctx.getCursor()
-        return parserStateResult(after.y === 4 && after.x === 9, expected, {
-          before,
-          displaced,
-          after,
-        })
+        return decidedOn(
+          { sent: "\x1b[?1048l", read: after },
+          parserStateResult(after.y === 4 && after.x === 9, expected, { before, displaced, after }),
+        )
       },
       async (ctx) => {
         if (!Number.isSafeInteger(ctx.rows) || !Number.isSafeInteger(ctx.cols) || ctx.rows < 15 || ctx.cols < 20) {
@@ -3176,6 +3396,7 @@ const modeDefinitions: ProbeDefinition[] = [
               kind: pass ? "positive" : "negative",
               expected: "?1048 restores cursor from 15;20 to 5;10",
               observed: JSON.stringify(measured),
+              [DECIDED_ON]: { sent: "\x1b[?1048l", read: pos },
             },
           ],
         }
@@ -3186,13 +3407,12 @@ const modeDefinitions: ProbeDefinition[] = [
 
   // ?1007 — alt-scroll: wheel-as-cursor-keys on alt-screen (decided-row move off DECRPM)
   {
-    ...probe(
-      "modes.alt-scroll-1007",
-      headlessDecrpmArm(1007, "altScroll", { requireReadback: true }),
-      altScroll1007,
-      "input_bytes",
-    ),
+    ...probe("modes.alt-scroll-1007", libraryAltScroll1007, altScroll1007, "input_bytes"),
+    outerCommands: { branch: MUX_ALT_SCROLL_ROW.branch, grade: muxAltScrollGrade },
     termNeedsDisposable: true,
+    termNeedsGeometry: true,
+    // Up to 21 wheel notches, about 1.6 s each on a hosted Mac.
+    wallMs: 60_000,
   },
 
   // ?1005 — UTF-8 mouse encoding (legacy)
@@ -3239,7 +3459,8 @@ const modeDefinitions: ProbeDefinition[] = [
         // Gate control A: with ?40 closed the mode must not move the width.
         ctx.feed(change)
         const gateBefore = sweepCellWidth(ctx)
-        ctx.feed(restore + "\x1b[?40h" + change)
+        const set = restore + "\x1b[?40h" + change
+        ctx.feed(set)
         const enabled = sweepCellWidth(ctx)
         const enabled18t = reply18t("enabled")
         ctx.feed(restore)
@@ -3254,7 +3475,7 @@ const modeDefinitions: ProbeDefinition[] = [
         if (decrpmRaw && decrpm === null) {
           replyNotes.push(`Malformed or out-of-range DECRPM mode 3 reply: ${JSON.stringify(decrpmRaw)}`)
         }
-        const result = cellWidthTransition({
+        const reads = {
           initial,
           gateBefore,
           enabled,
@@ -3262,27 +3483,53 @@ const modeDefinitions: ProbeDefinition[] = [
           gateAfter,
           decrpm,
           reply18t: { initial: initial18t, enabled: enabled18t, restored: restored18t },
-        })
+        }
+        const result = cellWidthTransition(reads, set)
         if (ctx.backendName === "xterm" && result.observation?.outcome === "unsupported") {
-          // xterm.js ignores mode 3 unless Terminal is built with windowOptions.setWinLines, and our adapter leaves it
-          // off so the standard reset string cannot shrink a 120-column terminal. That is our adapter's gap, not a
-          // measured No (#45557, LIST-C modes.deccolm); the probe-only option gets its own issue.
-          const note = [
-            "Open: our xterm.js adapter leaves windowOptions.setWinLines off, so mode 3 cannot resize its grid; the probe-only adapter option needs its own change under #45557",
-            ...replyNotes,
-          ].join("; ")
-          return {
-            pass: false,
-            response: result.response,
-            note,
-            observation: {
-              outcome: "inconclusive",
-              reason: "insufficient-evidence",
-              assertionType: "buffer_state",
-              note,
-            },
-            tests: [{ id: "criterion", status: "probe-todo", reason: note }],
+          const rows = ctx.getScrollback().screenLines
+          if (
+            !ctx.resize ||
+            !Number.isSafeInteger(rows) ||
+            rows < 2 ||
+            initial.kind !== "width" ||
+            enabled.kind !== "width" ||
+            enabled.width !== initial.width ||
+            restored.kind !== "width" ||
+            restored.width !== initial.width
+          )
+            return notTestedResult("No stable baseline for a direct resize control", { ...reads, rows })
+          const target = mirror ? 80 : 132
+          let resized
+          try {
+            ctx.resize(target, rows)
+            resized = sweepCellWidth(ctx)
+          } finally {
+            ctx.resize(initial.width, rows)
           }
+          const back = sweepCellWidth(ctx)
+          const evidence = { ...reads, resized, back }
+          if (
+            resized.kind !== "width" ||
+            resized.width !== target ||
+            back.kind !== "width" ||
+            back.width !== initial.width
+          )
+            return notTestedResult(
+              "The direct resize did not show both widths and return to the starting width",
+              evidence,
+            )
+          return decidedOn(
+            { sent: set, read: enabled.cursor },
+            parserStateResult(
+              false,
+              "Mode 3 changes the column count with mode 40 enabled",
+              evidence,
+              [
+                `Headless xterm.js leaves column switching off by default. Mode 3 kept ${initial.width} columns. A direct resize reached ${target} and returned to ${initial.width}.`,
+                ...replyNotes,
+              ].join(" "),
+            ),
+          )
         }
         if (replyNotes.length) {
           if (result.observation) {
@@ -3304,7 +3551,10 @@ const modeDefinitions: ProbeDefinition[] = [
   },
 
   // ?4 — DECSCLM needs presentation timing, not mode recognition or final parser state.
-  decrpmModeProbe("modes.decsclm", 4, headlessDecrpmArm(4, "smoothScroll", { requireReadback: true }), true),
+  {
+    ...decrpmModeProbe("modes.decsclm", 4, headlessDecrpmArm(4, "smoothScroll", { requireReadback: true }), true),
+    outerCommands: { branch: MUX_SMOOTH_SCROLL_ROW.branch, grade: muxSmoothScrollGrade },
+  },
 
   // Mode 2031 — color scheme reporting (dark/light mode notifications)
   // Adopted by: iTerm2, tmux 3.6, Contour, foot, kitty
@@ -3316,6 +3566,8 @@ const modeDefinitions: ProbeDefinition[] = [
       "query_reply",
     ),
     termNeedsDisposable: true,
+    // Four 2 s report waits, four 996 n queries, switches, and four captures.
+    wallMs: 45_000,
     libAssertionType: "query_reply",
   },
 
@@ -3477,6 +3729,7 @@ const modeDefinitions: ProbeDefinition[] = [
       "modes.xtpushcolors",
       (ctx) => xtColorStackHeadless(ctx, "push"),
       async (ctx) => {
+        if (ctx.outerCommandLog === true) return muxColorStack(ctx, "push")
         if (ctx.capture) return xtColorStackCapture(ctx, "push")
         ctx.write("\x1b[#P")
         try {
@@ -3503,6 +3756,7 @@ const modeDefinitions: ProbeDefinition[] = [
         }
       },
     ),
+    outerCommands: { branch: MUX_COLOR_STACK_ROWS.push.branch, grade: muxColorStackGrade("push") },
     termNeedsGeometry: true,
     // 20 to 30 s on WezTerm, and on Ghostty for xtpushcolors and xtpushsgr. 34567: 66 captures at 1.158 s per capture
     // on the Nov 12 hosted image is 76 s, so 105 s is that with 20 percent headroom, rounded up to the next 15 s.
@@ -3517,6 +3771,7 @@ const modeDefinitions: ProbeDefinition[] = [
       "modes.xtpopcolors",
       (ctx) => xtColorStackHeadless(ctx, "pop"),
       async (ctx) => {
+        if (ctx.outerCommandLog === true) return muxColorStack(ctx, "pop")
         if (ctx.capture) return xtColorStackCapture(ctx, "pop")
         ctx.write("\x1b[#P")
         ctx.write("\x1b[#Q")
@@ -3540,6 +3795,7 @@ const modeDefinitions: ProbeDefinition[] = [
         }
       },
     ),
+    outerCommands: { branch: MUX_COLOR_STACK_ROWS.pop.branch, grade: muxColorStackGrade("pop") },
     termNeedsGeometry: true,
     // 20 to 30 s on WezTerm, and on Ghostty for xtpushcolors and xtpushsgr. 34567: 66 captures at 1.158 s per capture
     // on the Nov 12 hosted image is 76 s, so 105 s is that with 20 percent headroom, rounded up to the next 15 s.

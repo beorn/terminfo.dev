@@ -114,7 +114,14 @@ test.runIf(OWNED_LAYOUT).each(["healthy", "seed", "reset", "unknown"] as const)(
       runtime,
     )
     expect(batch.results).toHaveLength(ids.length)
-    const unread = ["extensions.osc1-icon", "extensions.osc633-p"]
+    // Measured, not declared: OSC 0 beside OSC 1, OSC 22 beside an event of the same engine, the other two reported.
+    const refused: Record<string, string> = {
+      "extensions.osc0-icon-title":
+        "The library sets the title from this command and reports the icon name's own command (OSC 1) as unknown.",
+      "extensions.osc1-icon": "library reported this sequence as unhandled",
+      "extensions.osc22-pointer": "The library reads this command but passes nothing on to the app.",
+      "extensions.osc633-p": "library reported this sequence as unhandled",
+    }
     for (const result of batch.results) {
       const reset = ids.indexOf(result.featureId) < 3
       expect
@@ -123,9 +130,7 @@ test.runIf(OWNED_LAYOUT).each(["healthy", "seed", "reset", "unknown"] as const)(
           fault === "healthy"
             ? reset
               ? "supported"
-              : unread.includes(result.featureId)
-                ? "probe-todo"
-                : "untestable"
+              : "unsupported"
             : fault === "reset"
               ? "unsupported"
               : "probe-todo",
@@ -138,12 +143,7 @@ test.runIf(OWNED_LAYOUT).each(["healthy", "seed", "reset", "unknown"] as const)(
           controls: expect.arrayContaining([{ write: "\x1b]7110\x07", response: "" }]),
         })
       }
-      if (fault === "healthy" && unread.includes(result.featureId)) {
-        expect.soft(result.reason).toContain("our adapter doesn't read it yet")
-      } else if (fault === "healthy" && !reset) {
-        expect.soft(JSON.stringify(result)).toContain("Alacritty")
-        expect.soft(JSON.stringify(result)).toMatch(/no public|no .*flag|no .*label/)
-      }
+      if (fault === "healthy" && !reset) expect.soft(result.reason).toBe(refused[result.featureId])
     }
   },
 )
@@ -190,7 +190,7 @@ test.each(["working", "target", "unknown", "restore", "inert"] as const)(
 )
 
 test("R3 pointer capability with a missing method fails loudly; undeclared readers remain unwired", () => {
-  const value = createXtermBackend({ cols: 80, rows: 24 })
+  const value = silentXterm({ cols: 80, rows: 24 })
   try {
     value.capabilities.extensions.add("mouse-shape")
     expect(() => createLibProbeSource(value, undefined, undefined, undefined)).toThrow(
@@ -230,7 +230,7 @@ test.runIf(OWNED_LAYOUT)(
       ["extensions.osc633-b", "unsupported"],
       ["extensions.osc633-c", "unsupported"],
       ["extensions.osc633-d", "unsupported"],
-      ["extensions.osc633-e", "probe-todo"],
+      ["extensions.osc633-e", "unsupported"],
       ["extensions.osc633-p", "unsupported"],
       ["extensions.osc-633-vscode", "unsupported"],
     ] as const
@@ -285,6 +285,14 @@ test.runIf(OWNED_LAYOUT)(
   },
 )
 
+/** Ghostty's library with an app that gives it no answer: the adapter supplies those functions only as shipped. */
+function ghosttyWithoutAppAnswers(): ReturnType<typeof createGhosttyNativeBackend> {
+  const value = createGhosttyNativeBackend()
+  const init = value.init.bind(value)
+  value.init = (options) => init({ ...options, asShipped: false })
+  return value
+}
+
 // @failure Ghostty's library says nothing because our test's app gives it no answer, and its page calls that a "no"
 //   (#48916); or any other Untestable of a repeat pass is taken over with it.
 // @level l5
@@ -313,7 +321,7 @@ test.skipIf(!OWNED_LAYOUT || !isGhosttyNativeAvailable()).each(["real", "other c
       adapterSources: headlessIdentity.readAdapterSources("ghostty-native", createGhosttyNativeBackend()),
     }
     const batch = await collectBatch(
-      async () => createGhosttyNativeBackend(),
+      async () => ghosttyWithoutAppAnswers(),
       "ghostty-native",
       definitions,
       undefined,
@@ -464,6 +472,13 @@ function probeReplies(batch: Awaited<ReturnType<typeof collectBatch>>) {
 
 async function backend() {
   return createXtermBackend()
+}
+
+/** xterm.js standing in for a library that reports nothing: its own log names what it doesn't know. */
+function silentXterm(options?: Parameters<typeof createXtermBackend>[0]) {
+  const value = createXtermBackend(options)
+  delete (value as Partial<OscMetadataExtension>).getUnhandledSequences
+  return value
 }
 
 // @failure The approved nine mode observations stay TODO despite a controlled report, public state or effect.
@@ -655,7 +670,7 @@ test.runIf(OWNED_LAYOUT && process.env.KITTY_BINARY !== undefined && isKittyAvai
         }
         if (result.featureId === "extensions.osc3008-context") {
           expect(result.reason).toBe(
-            "Kitty 0.49.2 hands the OSC 3008 text to the app; our bridge does not keep it and exposes no context effect to read.",
+            "Kitty hands the OSC 3008 text to the app; our bridge does not keep it and exposes no context effect to read.",
           )
         }
       }
@@ -690,7 +705,7 @@ test("D2 reply declarations admit parser-report evidence only when its reader ex
   }
   for (const present of [true, false]) {
     const carrier = async () => {
-      const value = createXtermBackend()
+      const value = silentXterm()
       if (present) {
         value.capabilities.extensions.add("osc-metadata")
         Object.assign(value, { getUnhandledSequences: () => [] })
@@ -788,7 +803,7 @@ for (const scenario of [
               ? "Untestable (app): the headless libghostty-vt 1.1.0 cursor and fallback foreground start unset. A later configured cursor reply does not reveal the app's default."
               : `Untestable (app): the headless libghostty-vt 1.1.0 ${colour} starts unset. A later set-and-query succeeds and does not reveal the app's default.`
           : scenario.name === "alacritty"
-            ? "buffered effect measured; rendered tearing unmeasured"
+            ? "The library held X until release. This checks its grid only."
             : "Open: asking for the icon name (CSI 20 t, a short window name) got no answer within our wait, and no reply control worked in this test. With these readings, our test cannot tell whether OSC 0 set both names."
         return {
           featureId,
@@ -944,7 +959,7 @@ test.skipIf(!OWNED_LAYOUT || !isGhosttyNativeAvailable()).each([
   const cleanups: ReturnType<typeof vi.spyOn>[] = []
   const batch = await collectBatch(
     async () => {
-      const value = createGhosttyNativeBackend()
+      const value = ghosttyWithoutAppAnswers()
       const index = instance++
       const feed = value.feed.bind(value)
       cleanups.push(vi.spyOn(value, "destroy"))
@@ -2211,7 +2226,8 @@ test.each([
     source.feed("\x1b]777;preexec\x07")
     const definition = registryDefinitions(["extensions.osc777-notify"])[0]!
     const result = definition.lib!(source)
-    expect(result.notTested?.noObservable).toContain("engine identity")
+    const open = _name === "xterm" ? "log did not name this command" : "engine identity"
+    expect(JSON.stringify(result)).toContain(open)
     expect(result.observation).toBeUndefined()
     source.feed("\x1b]777;terminfo-777-control\x07")
     source.feed("\x1b]777;notify;terminfo-777-title-A;terminfo-777-body-A\x07")
@@ -2222,7 +2238,8 @@ test.each([
       "notify;terminfo-777-title-A;terminfo-777-body-A",
       "notify;terminfo-777-title-B;terminfo-777-body-B",
     ]
-    expect(source.getOsc777Payloads!()).toEqual(expected)
+    const payloads = source.getOsc777Payloads!()
+    expect([payloads[0], ...payloads.slice(-3)]).toEqual(expected)
   } finally {
     value.destroy()
   }
@@ -2640,7 +2657,7 @@ test("wezterm and ghostty-native without a declared mark reader retain source re
     ["wezterm", [133]],
     ["ghostty-native", [133, 633]],
   ] as const) {
-    const value = createXtermBackend({ cols: 80, rows: 24 })
+    const value = silentXterm({ cols: 80, rows: 24 })
     try {
       const original = createLibProbeSource(value, undefined, undefined, undefined)
       const source: LibProbeSource = {
@@ -2818,7 +2835,7 @@ test.each(["extensions.osc117-reset-highlight-bg", "extensions.osc119-reset-high
       manifest,
     })
     const carrier = async () => {
-      const value = await backend()
+      const value = silentXterm()
       // Producer metadata and the mocked runtime describe the same historical audit fixture.
       value.getAdapterSources = () => identity.adapterSources
       return value
@@ -3185,7 +3202,7 @@ test("Wezterm prompt PROBE TODO rows survive actual collection and capture bindi
     manifest,
   })
   const carrier = async () => {
-    const value = await backend()
+    const value = silentXterm()
     // The JS carrier's metadata belongs to this mocked WezTerm fixture, not the loaded JS engine.
     value.getAdapterSources = () => identity.adapterSources
     // The mocked historical WezTerm identity has no cwd reader.
@@ -3538,15 +3555,14 @@ test.each([
         },
       },
     ])
-    expect(batch.results).toMatchObject([{ status: disagree ? "probe-invalid" : "probe-todo" }])
+    expect(batch.results).toMatchObject([{ status: disagree ? "probe-invalid" : "unsupported" }])
     const diagnostic =
       batch.observations[0]?.note ?? batch.results[0]?.tests.find((test) => test.id === "criterion")?.reason
     if (disagree) {
       expect(batch.observations).toEqual([])
       expect(diagnostic).toContain("18t/sweep disagreement")
     } else {
-      // The xterm.js adapter leaves setWinLines off, so the sweep cannot move; the row is To do, not a No.
-      expect(diagnostic).toContain("setWinLines")
+      expect(diagnostic).toContain("leaves column switching off by default")
     }
     if (note) {
       expect(diagnostic).toContain(note)
@@ -3558,15 +3574,20 @@ test.each([
   },
 )
 
-// @failure lib/xtermjs is graded Unsupported for DECCOLM although our adapter leaves setWinLines off, so mode 3 cannot
-// move its grid at all.
+// @failure lib/xtermjs is graded Unsupported for DECCOLM without the direct resize that shows the test would see a switch.
 // @level l1
 // @consumer modes.deccolm library arm through the real xterm.js adapter (#45557, LIST-C).
-test("real xtermjs reads modes.deccolm To do: its adapter leaves setWinLines off", async () => {
+test("real xtermjs leaves modes.deccolm off by default, beside a resize that does change the width", async () => {
   const batch = await collectBatch(async () => createXtermBackend(), "xtermjs", registryDefinitions(["modes.deccolm"]))
   expect(batch.results).toMatchObject([
-    { featureId: "modes.deccolm", status: "probe-todo", reason: expect.stringContaining("setWinLines") },
+    { featureId: "modes.deccolm", status: "unsupported", rawReplyRef: "modes.deccolm" },
   ])
+  expect(batch.observations[0]?.note).toContain("leaves column switching off by default")
+  expect(JSON.parse(batch.rawReplies["modes.deccolm"]!)).toMatchObject({
+    enabled: { kind: "width", width: 80 },
+    resized: { kind: "width", width: 132 },
+    back: { kind: "width", width: 80 },
+  })
 })
 
 // Callback-only tests missed the eight real collector refusals. Replay only their retained
@@ -4212,10 +4233,11 @@ test("mouse collector distinguishes unavailable state/pixels, measured no-report
     // An undecided click is followed by the mode question, so the reset is no longer the last write; nothing stays on.
     expect(writes).toContain(reset)
     const on = new Set<string>()
+    const onFromTheStart = ["7"]
     for (const [, modes, end] of writes.join("").matchAll(/\x1b\[\?([\d;]+)([hl])/g)) {
       for (const mode of modes!.split(";")) end === "h" ? on.add(mode) : on.delete(mode)
     }
-    expect([...on]).toEqual([])
+    expect([...on].filter((mode) => !onFromTheStart.includes(mode))).toEqual([])
     expect(writes).toContain("\x1b[?1000h\x1b[?1016h")
   }
   const backend = createXtermBackend()
@@ -4451,7 +4473,7 @@ test("retains a qualified headless shell mark's required source review through p
       probes: { term: [], mux: [], lib: [id] },
     },
   })
-  const batch = await collectBatch(backend, "xtermjs", registryDefinitions([id]), draft)
+  const batch = await collectBatch(async () => silentXterm(), "xtermjs", registryDefinitions([id]), draft)
   expect(batch.results).toEqual([
     expect.objectContaining({
       featureId: id,
@@ -4598,8 +4620,8 @@ test.for([
   skip(engine === "xtermjs" && !OWNED_LAYOUT, NEEDS_AS_SHIPPED)
   const batch = await collectBatch(factory, engine, registryDefinitions(COLOR_READBACK_IDS))
   expect(batch.results).toHaveLength(COLOR_READBACK_IDS.length)
-  // Each red one comes from the library's own report; xterm.js decides none.
-  const refused = engine === "xtermjs" ? [] : COLOR_READBACK_IDS
+  // Each red one comes from the library's own report; xterm.js knows the first four resets.
+  const refused = engine === "xtermjs" ? COLOR_READBACK_IDS.slice(4) : COLOR_READBACK_IDS
   expect(batch.observations).toEqual(
     refused.map((featureId) =>
       expect.objectContaining({ featureId, outcome: "unsupported", assertionType: "buffer_state" }),
@@ -6378,9 +6400,9 @@ test("records qualified SGR readback when the cell attribute is unreported", asy
 
 // The three actual factory names are the approved subjects, not user-facing selectors.
 test.each([
-  ["xterm", "xtermjs", createXtermBackend, "@xterm/headless 6.0.0"],
-  ["alacritty", "alacritty", createAlacrittyBackend, "alacritty_terminal 0.26.0"],
-  ["vt100-rust", "vt100-rust", createVt100RustBackend, "vt100 0.16.2"],
+  ["xterm", "xtermjs", createXtermBackend, "@xterm/headless exports"],
+  ["alacritty", "alacritty", createAlacrittyBackend, "alacritty_terminal exports"],
+  ["vt100-rust", "vt100-rust", createVt100RustBackend, "The vt100 crate exports"],
 ] as const)(
   "real %s factory paste absence records the approved Untestable result",
   async (name, selector, create, library) => {

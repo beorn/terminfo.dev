@@ -42,6 +42,7 @@ import type {
 import { RESET_FAMILY_CAPTURE } from "./reset-family-capture.ts"
 import { sgrProbes } from "./sgr.ts"
 import { resetProbes } from "./reset.ts"
+import { DECIDED_ON } from "./deciding-calls.ts"
 import { initializeRunDraft, recordExecutedProbe, withReplyFailureEvidence } from "./helpers.ts"
 import { decodeCollectorDraft } from "../../run-parser/src/index.ts"
 import { readThroughSentinel } from "../../terminfo.dev/src/sentinel-read.ts"
@@ -205,6 +206,17 @@ function ownedWindow(options: {
 async function decide(fake: Fake, overrides: Partial<RegionReadback> = {}): Promise<MeasuredProbeCallbackResult> {
   const result = await captureRegionReadbackDecision(fake.ctx, "editing.delete-chars", spec(overrides), fake.read)
   if (!result?.observation) throw new Error("expected a decided result carrying an observation")
+  // #48558: a check hands over the very picture it was decided on and the exact text painted for it. Where a terminal
+  // painted nothing for a colour, that is the expected frame: the tested colour stands in its text, not in the edit's.
+  const [label, command] =
+    result.criterionBranch === "colour-no-attribute-witness"
+      ? [/: expected frame$/, overrides.expected ?? EXPECTED]
+      : [/: post-sequence target$/, overrides.edit ?? EDIT]
+  for (const { [DECIDED_ON]: compared } of result.assertions ?? []) {
+    expect(result.observation.frames?.find((frame) => frame === compared?.read)?.label).toMatch(label)
+    expect(fake.writes).toContain(compared?.sent)
+    expect(compared?.sent).toContain(command)
+  }
   return result as MeasuredProbeCallbackResult
 }
 
@@ -234,6 +246,20 @@ test("a terminal that leaves the edit in place is unsupported only because the w
   const result = await decide(fake)
   expect(result.observation.outcome).toBe("unsupported")
   expect(result.assertions?.[0]?.kind).toBe("negative")
+})
+
+test("a terminal that paints nothing for the tested colour is unsupported on the frame that holds the colour", async () => {
+  const fake = ownedWindow({
+    repaintAfterPolls: 1,
+    regionDigest: (writes) => (/expected|plain/.test(writes.join("")) ? "plain" : "seed"),
+    cropFor: () => ({ x: 0, y: 0, width: 64, height: 16 }),
+  })
+  const result = await decide(fake, {
+    noAttribute: "\x1b[1;1Hplain",
+    noAttributeNegative: { sequence: "58;2;255;0;128" },
+  })
+  expect(result.criterionBranch).toBe("colour-no-attribute-witness")
+  expect(result.assertions).toHaveLength(1)
 })
 
 test("a stale window is inconclusive by name, never unsupported: kitty answers the cursor report and never repaints", async () => {
@@ -772,6 +798,63 @@ test("a seed that reads as its expected frame declares Untestable for the underl
   expect(result?.criterionBranch).toBe("headless-observable-review")
   expect(result?.tests).toMatchObject([{ id: "declared-untestable", status: "untestable", reason }])
   expect(result?.notTested).toMatchObject({ reason: "no-semantic-observable", noObservable: reason })
+})
+
+test("a walked-zero SGR 58 setup (seed === ignored and setupReference === expected != ignored) declares Untestable for underline-colour reset (#34529 Piece 46 Step 3)", async () => {
+  const reason =
+    "Underline colour is not applied here (SGR 58 left the plain underline), so there is no colour for SGR 59 to reset"
+  const lastPlane = (writes: readonly string[]) =>
+    [...writes]
+      .reverse()
+      .find((w) => w === "REF" || w === "IGN" || w === PLANES.expected || w === PLANES.seed || w === PLANES.edit) ?? ""
+  const fake = ownedWindow({
+    repaintAfterPolls: 1,
+    regionDigest: (writes) => {
+      const plane = lastPlane(writes)
+      if (plane === "REF" || plane === PLANES.expected) return "plain-underline"
+      if (plane === "IGN" || plane === PLANES.seed || plane === PLANES.edit) return "plain-no-underline"
+      return "stability"
+    },
+  })
+  const result = await captureRegionReadbackDecision(
+    fake.ctx,
+    "sgr.underline-color-reset",
+    spec({
+      ...PLANE_SPEC,
+      ignored: "IGN",
+      setupReference: "REF",
+      setupAbsentReason: reason,
+    }),
+    fake.read,
+  )
+  expect(result?.observation).toBeUndefined()
+  expect(result?.criterionBranch).toBe("headless-observable-review")
+  expect(result?.tests).toMatchObject([{ id: "declared-untestable", status: "untestable", reason }])
+
+  // Safeguard: if setupReference differs from expected (e.g. a real setup mismatch), keep inconclusive.
+  const mismatch = ownedWindow({
+    repaintAfterPolls: 1,
+    regionDigest: (writes) => {
+      const plane = lastPlane(writes)
+      if (plane === "REF") return "different-ref"
+      if (plane === PLANES.expected) return "plain-underline"
+      if (plane === "IGN" || plane === PLANES.seed || plane === PLANES.edit) return "plain-no-underline"
+      return "stability"
+    },
+  })
+  const refused = await captureRegionReadbackDecision(
+    mismatch.ctx,
+    "sgr.underline-color-reset",
+    spec({
+      ...PLANE_SPEC,
+      ignored: "IGN",
+      setupReference: "REF",
+      setupAbsentReason: reason,
+    }),
+    mismatch.read,
+  )
+  expect(refused?.observation?.outcome).toBe("inconclusive")
+  expect(refused?.observation?.note).toContain("does not match the independent setup reference")
 })
 
 test("an unstable capture refuses before the first glyph is written", async () => {
@@ -2578,6 +2661,73 @@ test.each(SELECTIVE_COMPANION_ROWS)(
     }
   },
 )
+
+/**
+ * Paints the sample as xterm does: black on white unless told otherwise, SGR 2 takes two thirds of each channel, and
+ * every underline is one line below the letters.
+ */
+function paintLikeXterm(terminal: StatefulTerminal, dims: boolean, underlines = true): void {
+  const capture = terminal.ctx.capture!
+  terminal.ctx.capture = async (request) => {
+    const frame = (await capture(request)) as PixelObservationFrame
+    const { top, left, bottom, right } = request.cells!
+    if (top === bottom && left === right) return frame
+    const { width, height } = frame.regionRectangle!
+    const rgb = new Uint8Array(width * height * 3).fill(255)
+    for (let col = left; col <= right; col += 1) {
+      const [char, flags, fg, bg] = (terminal.cells.get(`${top},${col}`) ?? " |-----||").split("|")
+      const faint = dims && flags![1] === "f"
+      const colours = [bg === "40" ? 0 : 255, Math.floor(((fg === "37" ? 229 : 0) * (faint ? 2 : 3)) / 3)]
+      if (flags![3] === "v") colours.reverse()
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < 8; x += 1) {
+          const line = underlines && flags![4] === "u" && y === 14
+          const inked = line || (char !== " " && y >= 4 && y < 12 && x >= 2 && x < 5)
+          rgb.fill(
+            colours[inked ? 1 : 0]!,
+            (y * width + (col - left) * 8 + x) * 3,
+            (y * width + (col - left) * 8 + x) * 3 + 3,
+          )
+        }
+      }
+    }
+    const digest = `sha256:${createHash("sha256").update(rgb).digest("hex")}`
+    const rendering = { background: "#ffffff", inkColour: "#000000", contrast: 255, inkCount: 1, rgb }
+    return { ...frame, kind: "pixels" as const, regionDigest: digest, pixelsDigest: digest, rendering }
+  }
+}
+
+// @failure Black text cannot get darker, so an app that dims text read as one that ignores SGR 2 (xterm 414, #34529).
+test.each([
+  ["dims it", true, "supported"],
+  ["draws it like plain text", false, "unsupported"],
+] as const)("faint text is read again light on black where an app %s", async (_, dims, outcome) => {
+  const terminal = statefulTerminal(ALL_ATTRS, { replies: [dims ? "0;2" : "0"] })
+  paintLikeXterm(terminal, dims)
+  const result = await sgrProbes.find(({ id }) => id === "sgr.faint")!.term!(terminal.ctx)
+  expect(result.observation?.outcome, result.observation?.note).toBe(outcome)
+  expect(result.observation?.note).toContain("light text on black")
+  expect(terminal.writes.join("")).toContain("\x1b[37;40m\x1b[2m")
+})
+
+// @failure An app that answers "I know overline" and draws no line stayed in conflict forever (#34529).
+test.each([
+  ["another line style was seen and the key arrives", true, "a", "unsupported"],
+  ["no line style was seen in the run", false, "a", "inconclusive"],
+  ["the key does not arrive", true, undefined, "inconclusive"],
+] as const)("pictures against an app's claim: %s", async (_, underlines, arrives, outcome) => {
+  const terminal = statefulTerminal(ALL_ATTRS, { replies: ["0;53"] })
+  paintLikeXterm(terminal, true, underlines)
+  terminal.ctx.input = { injectKey: async () => {}, injectClick: async () => {} }
+  terminal.ctx.readInput = async (pattern, _timeoutMs, inject) => {
+    await inject?.()
+    return arrives ? pattern.exec(arrives) : null
+  }
+  const result = await sgrProbes.find(({ id }) => id === "sgr.overline")!.term!(terminal.ctx)
+  expect(result.observation?.outcome, result.observation?.note).toBe(outcome)
+  if (outcome === "unsupported") expect(result.observation?.note).toContain("the status answer names this command")
+  expect(result).not.toHaveProperty("effectSeen")
+})
 
 test("a valid final reset reply that disagrees with the pixels grades PROBE CONFLICT", async () => {
   const terminal = statefulTerminal(ALL_ATTRS, { ris: true, replies: ["0", "1;3", "1"], resetMisses: ["italic"] })

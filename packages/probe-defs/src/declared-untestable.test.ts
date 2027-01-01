@@ -40,6 +40,26 @@ const fold = (featureId: string, result: ProbeCallbackResult) =>
     ...(result.criterionBranch ? { criterionBranch: result.criterionBranch } : {}),
   })
 
+test.each(["alacritty", "wezterm"])(
+  "%s needs a visible inverse control before declaring no DECCARA setup",
+  (backendName) => {
+    const read = ALL_PROBES.find((probe) => probe.id === "editing.decsace")!.lib!
+    const measure = (drop: string) => {
+      const source = libProbeSource(createSemanticSurface())
+      return read({
+        ...source,
+        backendName,
+        feed: (text) => source.feed(text.replace("\x1b[1;2;2;3;7$r", "").replace(drop, "")),
+      })
+    }
+    const plain = measure("")
+    expect(plain.tests?.[0]).toMatchObject({ status: "untestable", reason: expect.stringContaining("no setup") })
+    expect(plain.response).toContain("########|########")
+    expect(isDeclaredUntestable(measure("\x1b[7m"))).toBe(false)
+    expect(isDeclaredUntestable(measure("abcdefgh"))).toBe(false)
+    expect(read({ ...libProbeSource(createSemanticSurface()), backendName }).pass).toBe(true)
+  },
+)
 const library = (backendName = "alacritty"): LibProbeSource =>
   ({
     backendName,
@@ -340,17 +360,23 @@ describe("app-job handoffs", () => {
 
   test.each(subjects.slice(0, 2))("%s declares only its tap paths at exact engine identity", (backend, identity) => {
     const ids = [...hosts, ...(backend === "xterm" ? metadata : ["extensions.osc777-notify"])]
+    // With a log, xterm.js decides the hosts itself (unhandled-report.test.ts).
+    const log = backend === "xterm" ? { getUnhandledSequences: undefined } : {}
     for (const id of ids) {
       const lib = ALL_PROBES.find((probe) => probe.id === id)!.lib!
       expect(
-        fold(id, lib({ ...reporting(backend), runtimeIdentity: source(backend, identity).runtimeIdentity })),
+        fold(id, lib({ ...reporting(backend), ...log, runtimeIdentity: source(backend, identity).runtimeIdentity })),
         id,
       ).toMatchObject({
         status: "untestable",
         reason: tapReason,
       })
       for (const changed of [undefined, { ...identity, engineVersion: "unreviewed" }]) {
-        const result = lib({ ...reporting(backend), runtimeIdentity: source(backend, changed).runtimeIdentity })
+        const result = lib({
+          ...reporting(backend),
+          ...log,
+          runtimeIdentity: source(backend, changed).runtimeIdentity,
+        })
         expect(isDeclaredUntestable(result), id).toBe(false)
         expect(result.observation?.outcome, id).not.toBe("supported")
       }
@@ -677,26 +703,28 @@ describe("H-4 exact host-effect declarations", () => {
     ).toBe(prior)
   })
 
+  const ghosttyVt110Sha256 = "e8cd0370aafd9141a5feccae4f592461f3292899c473eed8b6a87ea3084ecffc"
+  const ghosttyVt110Identity: HeadlessRuntimeIdentity = {
+    ...ghosttyIdentity,
+    engineVersion: "1.1.0",
+    adapterVersion: "0.14.0",
+    loadedBinary: { ...ghosttyIdentity.loadedBinary, sha256: ghosttyVt110Sha256 },
+    provenance: {
+      ...ghosttyIdentity.provenance,
+      sha256: ghosttyVt110Sha256,
+      sourceCommit: "58deb5fb92503433c9da25047f9e7932b0ef1a2c",
+      lockSha256: "76d929387472fd90df87c87b452c5fba49b09e8248acb0c4afb4c75e5849d204",
+    },
+    adapterSources: [
+      ghosttyIdentity.adapterSources[0]!,
+      { path: "packages/ghostty-native/src/backend.ts", blobOid: "3cf300e48453e1c9b501b5778fda2f25a31846d2" },
+    ],
+  }
+
   test.each(["extensions.osc-633-vscode", "extensions.osc633-e"])(
     "native Ghostty VT 1.1.0 %s stays To do on the unknown-sequence report",
     (id) => {
-      const sha256 = "e8cd0370aafd9141a5feccae4f592461f3292899c473eed8b6a87ea3084ecffc"
-      const runtimeIdentity: HeadlessRuntimeIdentity = {
-        ...ghosttyIdentity,
-        engineVersion: "1.1.0",
-        adapterVersion: "0.14.0",
-        loadedBinary: { ...ghosttyIdentity.loadedBinary, sha256 },
-        provenance: {
-          ...ghosttyIdentity.provenance,
-          sha256,
-          sourceCommit: "58deb5fb92503433c9da25047f9e7932b0ef1a2c",
-          lockSha256: "76d929387472fd90df87c87b452c5fba49b09e8248acb0c4afb4c75e5849d204",
-        },
-        adapterSources: [
-          ghosttyIdentity.adapterSources[0]!,
-          { path: "packages/ghostty-native/src/backend.ts", blobOid: "3cf300e48453e1c9b501b5778fda2f25a31846d2" },
-        ],
-      }
+      const runtimeIdentity = ghosttyVt110Identity
       const definition = ALL_PROBES.find((entry) => entry.id === id)!
       const source = { ...library("ghostty-native"), runtimeIdentity }
       const prior = { pass: false, response: "retained OSC evidence" }
@@ -714,6 +742,25 @@ describe("H-4 exact host-effect declarations", () => {
       })
     },
   )
+
+  test("native Ghostty VT 1.1.0 leaves a click in a prompt to its app, as 1.3.1 does (#45888)", () => {
+    const definition = ALL_PROBES.find((entry) => entry.id === "input.kitty-click-events")!
+    // The library's own encoder reports the control click and, with the mouse modes off, nothing.
+    let tracking = false
+    const result = definition.lib!({
+      ...library("ghostty-native"),
+      runtimeIdentity: ghosttyVt110Identity,
+      feed: (bytes: string) => {
+        for (const [, on] of bytes.matchAll(/\x1b\[\?1000([hl])/g)) tracking = on === "h"
+      },
+      capabilities: { ...library("ghostty-native").capabilities, extensions: new Set(["mouse-encoding"]) },
+      encodeMouse: () => (tracking ? new TextEncoder().encode("\x1b[<0;5;3M") : null),
+    } as LibProbeSource)
+    expect(fold("input.kitty-click-events", result)).toMatchObject({
+      status: "untestable",
+      reason: expect.stringContaining("only Surface acts on a click"),
+    })
+  })
 
   const kittyIdentity = {
     kind: "native",
@@ -1106,7 +1153,7 @@ describe("WezTerm D2 audited interface absence", () => {
         feed: (sequence) => {
           if (sequence.startsWith("\x1b]2;")) title = sequence.replace(/^\x1b]2;/, "").replace(/\x07$/, "")
           const code = /^\x1b\](\d+)(?:;|\x07)/.exec(sequence)?.[1]
-          if (code !== undefined && named.includes(code)) entries.push({ kind: "osc", code })
+          if (code !== undefined && [...named, "1234567"].includes(code)) entries.push({ kind: "osc", code })
         },
       })
     }
@@ -1118,6 +1165,12 @@ describe("WezTerm D2 audited interface absence", () => {
       ["extensions.osc133-d", [], "untestable"],
       ["modes.decsscls", [], "probe-todo"],
       ["extensions.osc666-termprop", ["666"], "unsupported", weztermIdentity("0.15.1", weztermAddon)],
+      [
+        "extensions.osc666-termprop",
+        ["666"],
+        "unsupported",
+        weztermIdentity("0.15.5", "ca78767e86d590418e69d3d70225b4be6f350335723d820423662561a8e03cc2"),
+      ],
       ["extensions.osc133-d", [], "probe-todo", weztermIdentity("0.15.1", "d".repeat(64))],
       ["extensions.osc666-termprop", ["666"], "probe-todo", weztermIdentity("0.15.1", "d".repeat(64))],
     ] as const)("%s with %j is %s", (id, named, status, ident) => {
@@ -2063,6 +2116,20 @@ describe("kitty 0.51.1 adapter cohorts (0.15.1 and 0.15.2)", () => {
       adapterSources: Object.entries(ADAPTER_SOURCE_AUDITS[cohort]).map(([path, blobOid]) => ({ path, blobOid })),
     }) as unknown as LibProbeSource["runtimeIdentity"]
 
+  test("the release-aware bridge and its backend must belong to the same build", () => {
+    const source = identity("kitty0152")!
+    const files = source.adapterSources!.map((file) => ({ ...file }))
+    const build = { ...source, adapterSources: files }
+    const bridge = files.find((source) => source.path === "packages/kitty/build/bridge.py")!
+    const backend = files.find((source) => source.path === "packages/kitty/src/backend.ts")!
+    backend.blobOid = "cb36837c16ae1be1d6ab0d01a8c2cb7afb2760a2"
+    bridge.blobOid = "fed68cdca68397d054faaac16f04eb9b3d80b93b"
+    expect(auditedKittyIdentity(build)).toBe(true)
+    bridge.blobOid = "e618273129ddf3ab94df514d661ff0832b7b7690"
+    expect(auditedKittyIdentity(build)).toBe(false)
+    backend.blobOid = "43e56f69e3f103a1860be89c11d9608b082906cf"
+    expect(auditedKittyIdentity(build)).toBe(true)
+  })
   test("accepts both released adapters and refuses an unknown diagnostics.ts", () => {
     expect(auditedKittyIdentity(identity("kitty0151"))).toBe(true)
     expect(auditedKittyIdentity(identity("kitty0152"))).toBe(true)

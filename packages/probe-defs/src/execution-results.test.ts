@@ -32,6 +32,7 @@ import {
 } from "./helpers.ts"
 import { extensionsProbes } from "./extensions.ts"
 import { deviceProbes } from "./device.ts"
+import { inertLibProbeSource } from "./testing/group-harness.ts"
 import { modesProbes } from "./modes.ts"
 import { resetProbes } from "./reset.ts"
 import { sgrProbes, finalizeVisualResult, SGR_STATUS_REPLY_ONLY } from "./sgr.ts"
@@ -396,6 +397,141 @@ it("strips callback-only reply metadata from stored result and draft serializati
 })
 
 it.each([
+  ["wezterm", "termless-wezterm 0.1.0", true],
+  ["wezterm", "WezTerm 2026", false],
+  ["xterm", "termless-wezterm 0.1.0", false],
+] as const)("XTVERSION identifies an adapter-supplied name on %s (%s)", (backendName, text, supplied) => {
+  const read = deviceProbes.find((probe) => probe.id === "device.xtversion")!.lib!
+  const frame = "\x1bP>|" + text + "\x1b\\"
+  const result = read({ ...inertLibProbeSource(), backendName, feedCapture: () => frame })
+  expect(result.observation?.outcome).toBe("supported")
+  expect(result.assertions?.[0]?.observed).toBe(frame)
+  expect(result.observation?.note?.includes("Termless adapter") ?? false).toBe(supplied)
+})
+
+it.each(
+  (["lib", "term"] as const).flatMap((arm) =>
+    (
+      [
+        ["bold", "SGR", "supported"],
+        ["reset before bold", "SGR", "supported"],
+        ["reset after bold", "DECSTBM", "supported"],
+        ["fixed plain", "DECSTBM", "supported"],
+        ["fixed bold", "DECSTBM", "supported"],
+        ["colour index 1", "DECSTBM", "supported"],
+        ["conformance only", "", "unsupported"],
+        ["conformance changes", "DECSCL", "supported"],
+        ["conformance then refused", "", "inconclusive"],
+        ["cursor only", "DECSCUSR", "supported"],
+        ["fixed cursor", "", "inconclusive"],
+        ["fixed margins", "", "inconclusive"],
+        ["fixed 0m only", "", "inconclusive"],
+        ["refusal", "", "unsupported"],
+      ] as const
+    ).map(([mode, selector, outcome]) => [arm, mode, selector, outcome] as const),
+  ),
+)("%s DECRQSS names the deciding setting (%s)", async (arm, mode, selector, outcome) => {
+  const probeDef = deviceProbes.find((probe) => probe.id === "device.decrqss")!
+  const refused = "\x1bP0$r\x1b\\"
+  const reply = (setting: string) => "\x1bP1$r" + setting + "\x1b\\"
+  let bold = false
+  let margins = "1;24r"
+  let cursor = "2 q"
+  let level = '62;1"p'
+  let decsclQueries = 0
+  const apply = (text: string) => {
+    if (text.includes("\x1b[0m")) bold = false
+    if (text.includes("\x1b[1m")) bold = true
+    if (text.includes("\x1b[3;6r")) margins = "3;6r"
+    if (text.includes("\x1b[r")) margins = "1;24r"
+    if (text.includes('\x1b[63;1"p')) level = '63;1"p'
+    if (text.includes('\x1b[62;1"p')) level = '62;1"p'
+    if (text.includes("\x1b[6 q")) cursor = "6 q"
+    if (text.includes("\x1b[0 q")) cursor = "2 q"
+  }
+  const answerFor = (text: string) => {
+    if (mode === "refusal") return refused
+    if (mode === "fixed 0m only") return text === "\x1bP$qm\x1b\\" ? reply("0m") : refused
+    if (mode === "cursor only" || mode === "fixed cursor") {
+      return text === "\x1bP$q q\x1b\\" ? reply(mode === "cursor only" ? cursor : "2 q") : refused
+    }
+    if (mode === "conformance only") return text === '\x1bP$q"p\x1b\\' ? reply('62;1"p') : refused
+    if (mode === "conformance changes") return text === '\x1bP$q"p\x1b\\' ? reply(level) : refused
+    if (mode === "conformance then refused") {
+      if (text !== '\x1bP$q"p\x1b\\') return refused
+      decsclQueries += 1
+      return decsclQueries === 1 ? reply('62;1"p') : refused
+    }
+    if (text === "\x1bP$qr\x1b\\") return reply(mode === "fixed margins" ? "1;24r" : margins)
+    if (text !== "\x1bP$qm\x1b\\") return refused
+    if (mode === "colour index 1") return reply(bold ? "38;5;1m" : "0m")
+    if (mode === "reset before bold") return reply(bold ? "0;22;1m" : "m")
+    if (mode === "reset after bold") return reply(bold ? "1;0m" : "m")
+    return reply(mode === "fixed bold" || (mode === "bold" && bold) ? "0;1m" : "0m")
+  }
+  const result =
+    arm === "lib"
+      ? probeDef.lib!({
+          feed: apply,
+          feedCapture: answerFor,
+        } as LibProbeSource)
+      : await probeDef.term!({
+          write: apply,
+          queryWithSentinelOutcome: async (sequence: string, pattern: RegExp) => {
+            const raw = answerFor(sequence)
+            return {
+              raw,
+              rawBase64: Buffer.from(raw).toString("base64"),
+              match: pattern.exec(raw),
+              reason: "reply",
+            }
+          },
+        } as unknown as TermProbeSource)
+  expect({ bold, margins, cursor, level }).toEqual({ bold: false, margins: "1;24r", cursor: "2 q", level: '62;1"p' })
+  expect(result.observation?.outcome).toBe(outcome)
+  if (selector) expect(result.observation?.note).toContain(selector + " reported")
+  if (mode === "fixed plain") {
+    expect(result.observation?.note).toContain("SGR did not track bold")
+    expect(result.observation?.note).toContain("DECSTBM reported rows 3 to 6")
+  }
+  if (selector === "SGR") expect(result.assertions?.[0]?.observed).toBe(reply(mode === "bold" ? "0;1m" : "0;22;1m"))
+  if (selector === "DECSTBM") expect(result.assertions?.[0]?.observed).toBe(reply("3;6r"))
+  if (mode === "conformance only") {
+    expect(result.response).toContain(refused + refused + reply('62;1"p') + reply('62;1"p') + refused)
+    expect(result.observation?.note).toBe(
+      `The ${arm === "lib" ? "library" : "terminal"} answers that it can't report these settings. The only one it reports never changes.`,
+    )
+  }
+})
+
+it("app DECRQSS restores every setting on query error and drops termWrites", async () => {
+  const probeDef = deviceProbes.find((probe) => probe.id === "device.decrqss")!
+  expect(probeDef.termWrites).toBeUndefined()
+  expect(probeDef.termNeedsDisposable).toBeUndefined()
+
+  for (const [failOn, expectedRestore] of [
+    ["\x1bP$qm\x1b\\", "\x1b[0m"],
+    ["\x1bP$qr\x1b\\", "\x1b[r"],
+    ["\x1bP$q q\x1b\\", "\x1b[0 q"],
+  ] as const) {
+    const writes: string[] = []
+    await expect(
+      probeDef.term!({
+        write(sequence: string) {
+          writes.push(sequence)
+        },
+        queryWithSentinelOutcome: async (sequence: string, pattern: RegExp) => {
+          if (sequence === failOn) throw new Error(`boom on ${sequence}`)
+          const raw = "\x1bP0$r\x1b\\"
+          return { raw, rawBase64: Buffer.from(raw).toString("base64"), match: pattern.exec(raw), reason: "reply" }
+        },
+      } as unknown as TermProbeSource),
+    ).rejects.toThrow("boom")
+    expect(writes.at(-1)).toBe(expectedRestore)
+  }
+})
+
+it.each([
   ["lib", "cursor.position-report"],
   ["term", "cursor.position-report"],
   ["lib", "device.dsr-996-color-scheme"],
@@ -573,6 +709,7 @@ it.each([
   ["scrollback.total-lines", [null], undefined],
   ["unicode.wrap-boundary", [null], undefined],
   ["unicode.tab-stops", [null], undefined],
+  ["unicode.tab-stops", [[1, 2], null], undefined],
   ["sgr.underline-color-indexed", [null], "\u001b[0m"],
   ["sgr.underline-color-reset", [null], "\u001b[0m"],
   ["sgr.selective-reset.bold", [null], "\u001b[0m"],
@@ -718,7 +855,6 @@ it.each([
   ["modes.color-scheme-reporting", 2031, 1],
   ["modes.decsclm", 4, 0],
   ["modes.decsclm", 4, 1],
-  ["modes.decsclm", 4, 4],
   ["reset.soft", 1, null],
   ["reset.soft", 1, 0],
 ] as const)("retains initial mode evidence for %s with Ps %s/%s", async (id, mode, ps) => {
@@ -734,15 +870,9 @@ it.each([
       return ps === null ? null : pattern.exec(received)
     },
   } as unknown as TermProbeSource)
-  const permanentlyReset = ps === 4
   expect(writes).toEqual([])
-  if (permanentlyReset) {
-    expect(callback.observation?.outcome).toBe("unsupported")
-    expect(callback.note).toContain("permanently reset")
-  } else {
-    expect(callback.observation).toBeUndefined()
-    expect(callback.assertions).toBeUndefined()
-  }
+  expect(callback.observation).toBeUndefined()
+  expect(callback.assertions).toBeUndefined()
   if (id !== "reset.soft" || ps === 0) expect(callback).not.toHaveProperty("replyFailureTestIds")
   else expect(callback).toHaveProperty("replyFailureTestIds", ["criterion"])
   const stored = callback.notTested
@@ -766,8 +896,8 @@ it.each([
           ],
         }),
       )
-  expect(stored.status).toBe(permanentlyReset ? "unsupported" : "probe-todo")
-  if (id !== "reset.soft" && !permanentlyReset) {
+  expect(stored.status).toBe("probe-todo")
+  if (id !== "reset.soft") {
     const reason = id === "modes.decsclm" ? "scroll cadence" : ps === null ? "no DECRPM reply" : "scheme-change report"
     expect(stored.reason).toContain(reason)
   } else if (id === "reset.soft" && ps === 0) {
@@ -789,6 +919,145 @@ it.each([
   }
   expect(stored).not.toHaveProperty("replyFailureTestIds")
 })
+
+it.each(["modes.decsclm", "modes.synchronized-output"])(
+  "%s accepts a permanently reset reply without pictures, including in a multiplexer",
+  async (id) => {
+    const mode = id === "modes.decsclm" ? 4 : 2026
+    for (const insideMultiplexer of [false, true]) {
+      const callback = await modesProbes.find((item) => item.id === id)!.term!({
+        insideMultiplexer,
+        queryWithSentinel: async (_sent: string, pattern: RegExp) => pattern.exec(`\x1b[?${mode};4$y`),
+      } as unknown as TermProbeSource)
+      expect(callback.observation).toMatchObject({ outcome: "unsupported", assertionType: "query_reply" })
+      expect(callback.note).toContain("permanently reset")
+      expect(record(callback, id).status).toBe("unsupported")
+    }
+  },
+)
+
+it.each([
+  ["smooth", 2, "supported"],
+  ["smooth", 4, "probe-todo"],
+  ["jump", 2, "probe-todo"],
+  ["jump", 0, "unsupported"],
+  ["jump", 4, "unsupported"],
+  ["late third", 4, "unsupported"],
+  ["missing marker", 4, "unsupported"],
+  ["mixed", 4, "probe-todo"],
+  ["changed reply", 4, "probe-todo"],
+  ["jump", null, "unsupported"],
+  ["jump at limit", 0, "unsupported"],
+  // An app that claims mode 4 needs a key that arrives after the pictures (@failure it stayed open forever, #34529).
+  // About the same time with the mode on is no No against the app's own claim (@failure it read No without its manual).
+  ["jump, key arrives", 2, "probe-todo"],
+  // Ghostty 1.4.0's source was read for this (@cpo/term 086872f5); no other version was.
+  ["jump, key arrives", 2, "unsupported", "ghostty 1.4.0"],
+  ["jump, key arrives", 2, "probe-todo", "ghostty 1.4.1"],
+  ["jump, each line drawn", 2, "supported", "ghostty 1.4.0"],
+  ["jump, times unclear", 2, "probe-todo", "ghostty 1.4.0"],
+  // xterm draws each line by itself with the mode on, without a pause a picture could catch (@failure it read No).
+  ["jump, each line drawn", 2, "supported"],
+  ["jump, times unclear", 2, "probe-todo"],
+  // Five times as long, but only by 8 ms: too little to tell from chance.
+  ["jump, tiny times", 2, "probe-todo"],
+  ["jump, no answer after the lines", 2, "probe-todo"],
+  ["jump, key is lost", 2, "probe-todo"],
+  ["jump", 2, "probe-todo"],
+  ["mixed", 0, "probe-todo"],
+  ["mixed", 2, "probe-todo"],
+  ["stale", 0, "probe-todo"],
+  ["stale control", 0, "probe-todo"],
+  ["invalid", 0, "probe-todo"],
+  ["late third", 0, "probe-todo"],
+  ["no movement", 0, "probe-todo"],
+  ["always smooth", 0, "probe-todo"],
+  ["always smooth", 4, "probe-todo"],
+] as const)(
+  "measures DECSCLM scroll cadence (%s, report %s, %s, %s)",
+  async (behavior, ps, expected, app = "other 1") => {
+    let clock = 0
+    let smooth = false
+    let remaining = 0
+    let row = -1
+    let trials = 0
+    let longScrolls = 0
+    const source: Partial<TermProbeSource> = {
+      backendName: app.split(" ")[0],
+      backendVersion: app.split(" ")[1],
+      now: () => clock,
+      captureKind: "pixels",
+      captureGeometry: {
+        geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 },
+        source: "measured by complete raster calibration",
+        sentinel: { form: "basic", rgb: [181, 0, 181] },
+      },
+      queryWithSentinel: async (_, pattern) => {
+        const reported = behavior === "changed reply" && smooth ? 0 : ps === 2 && smooth ? 1 : ps
+        return reported === null ? null : pattern.exec(`\x1b[?4;${reported}$y`)
+      },
+      write: (text) => {
+        if (text.includes("\x1b[?4h")) smooth = true
+        if (text.includes("\x1b[?4l")) smooth = false
+        if (text.includes("\x1b[2J")) row = -1
+        if (text.includes("\x1b[45m ") && behavior !== "missing marker") row = 23
+        const lines = text.split("\n").length - 1
+        if (lines === 9 && smooth) trials++
+        if (lines > 100) {
+          longScrolls++
+          const drawn =
+            behavior === "jump, each line drawn" || (behavior === "jump, times unclear" && longScrolls === 2)
+          clock += behavior === "jump, tiny times" ? (smooth ? 10 : 2) : smooth && drawn ? 120 : 15
+        } else if (behavior !== "no movement") remaining += lines
+      },
+      queryCursorPosition: async () =>
+        behavior === "jump, no answer after the lines" && longScrolls > 0 ? null : { row: 24, col: 1 },
+      capture: async ({ role, label }) => {
+        clock += behavior === "late third" && trials === 3 ? 251 : behavior === "jump at limit" ? 250 : 100
+        const step =
+          (behavior === "always smooth" && label.endsWith(": scroll")) ||
+          (smooth && (behavior === "smooth" || (behavior === "mixed" && trials === 2)))
+            ? Math.min(3, remaining)
+            : remaining
+        row -= step
+        remaining -= step
+        const stale = behavior === "stale" || (behavior === "stale control" && label.includes("paced control"))
+        const capturedAt = stale ? clock - 101 : behavior === "invalid" ? NaN : clock
+        return {
+          kind: "pixels",
+          role,
+          label,
+          capturedAt,
+          ref: `frame:${clock}`,
+          located: row < 0 ? null : { box: { x: 2, y: 2 + 16 * row, width: 8, height: 16 }, pixels: 128 },
+        }
+      },
+    }
+    if (behavior !== "jump") {
+      let key = ""
+      source.input = { injectKey: async (text) => void (key = text), injectClick: async () => {} }
+      source.readInput = async (pattern, _timeoutMs, inject) => {
+        await inject?.()
+        return behavior === "jump, key is lost" ? null : pattern.exec(key)
+      }
+    }
+    const callback = await modesProbes.find((item) => item.id === "modes.decsclm")!.term!(source as TermProbeSource)
+    expect(callback.observation?.outcome ?? callback.tests?.[0]?.status).toBe(expected)
+    if (behavior === "jump, key arrives" && expected === "unsupported")
+      expect(callback.response).toContain("src/terminal/modes.zig:367")
+    if (behavior === "jump, key arrives" && expected === "probe-todo")
+      expect(callback.tests?.[0]?.reason).toMatch(/names mode 4, .* about as long .*15 ms on, 15 ms off/)
+    if (behavior === "jump, each line drawn")
+      expect(callback.observation?.note).toBe("With the mode on, the text moves one line at a time.")
+    // The record names the focus whether or not the app claims the mode.
+    if (behavior === "jump at limit") expect(callback.response).toContain(`"focus":"a key reached the window"`)
+    if (behavior === "jump" && ps === 0) expect(callback.response).toContain(`"focus":"this run cannot press a key`)
+    if (behavior === "always smooth") expect(callback.note).toContain("trial 1, mode off")
+    if (expected !== "probe-todo" && ps !== 4) expect(trials).toBe(3)
+    if (expected === "unsupported" && ps === 4) expect(callback.observation?.assertionType).toBe("query_reply")
+    expect(smooth).toBe(false)
+  },
+)
 
 it("retains unusable cursor-style reply evidence without a pixel fallback", async () => {
   const writes: string[] = []
@@ -1163,15 +1432,21 @@ const record = (callback: ProbeCallbackResult, featureId = "sgr.bold") =>
     })),
   })
 
-it.each([
+const REFUSED = "\x1bP0+r\x1b\\"
+it.each<{ name: string; color: string; clipboard?: string; status: string }>([
   { name: "\x1bP0+r\x1b\\", color: "\x1b[?62c", status: "probe-todo" },
   { name: "\x1bP0+r\x1b\\", color: "\x1bP1+r436f=323536\x1b\\", status: "supported" },
+  // Zellij 0.46.1: Ms is asked only after both refusals, and its value decides.
+  { name: REFUSED, color: REFUSED, clipboard: "\x1bP1+r4d73=1b5d35323b\x1b\\", status: "supported" },
+  { name: REFUSED, color: REFUSED, clipboard: REFUSED, status: "probe-todo" },
+  { name: REFUSED, color: REFUSED, clipboard: "\x1b[?62c", status: "probe-todo" },
   { name: "\x1b[?62c", color: "\x1b[?62c", status: "unsupported" },
-])("records XTGETTCAP name and color replies as $status", async ({ name, color, status }) => {
+])("records XTGETTCAP name, color and clipboard replies as $status", async ({ name, color, clipboard, status }) => {
   const probe = deviceProbes.find(({ id }) => id === "device.xtgettcap")!
   const callback = await probe.term!({
     queryWithSentinelOutcome: async (query: string, pattern: RegExp) => {
-      const raw = query.includes("544e") ? name : color
+      const raw = query.includes("544e") ? name : query.includes("436f") ? color : clipboard
+      if (raw === undefined) throw new Error("asked for Ms although TN and Co were not both refused")
       const match = pattern.exec(raw)
       return {
         raw,
@@ -1181,7 +1456,7 @@ it.each([
       }
     },
   } as unknown as TermProbeSource)
-  expect(JSON.parse(callback.response!)).toEqual([name, color])
+  expect(JSON.parse(callback.response!)).toEqual([name, color, ...(clipboard === undefined ? [] : [clipboard])])
   expect(record(callback, probe.id).status).toBe(status)
 })
 
@@ -1494,6 +1769,39 @@ it.each([
   expect(recorded.status).toBe(status)
 })
 
+// @failure unicode.tab-stops took any position but column 10 for a missing tab, so the late answer of the row before
+//   it read as Unsupported (#34529).
+it.each([
+  ["the tab reaches the stop", [1, 2], [1, 10], "supported"],
+  ["the tab does nothing", [1, 2], [1, 3], "unsupported"],
+  ["the tab runs to the right edge", [1, 2], [1, 80], "unsupported"],
+  ["another row's position answers for the letter", [2, 3], [1, 2], "probe-todo"],
+  ["the letter's position answers for the tab", [1, 2], [1, 2], "probe-todo"],
+  ["another row's position answers for the tab", [1, 2], [2, 10], "probe-todo"],
+] as const)("tab stops grade only positions that fit the two letters: %s", async (_case, letter, tab, status) => {
+  const positions = [letter, tab]
+  const callback = await unicodeProbes.find((row) => row.id === "unicode.tab-stops")!.term!({
+    rows: 24,
+    cols: 80,
+    write() {},
+    queryCursorPosition: async () => {
+      const [row, col] = positions.shift()!
+      return { row, col }
+    },
+  } as unknown as TermProbeSource)
+  const featureId = "unicode.tab-stops"
+  const recorded = callback.notTested
+    ? recordExecutedProbe({
+        featureId,
+        attempt,
+        coverage: { ...callback.notTested, featureId, rawReplyRef: featureId },
+        assertions: [],
+      })
+    : record(callback, featureId)
+  expect(recorded.status).toBe(status)
+  if (status === "unsupported") expect(callback.note).toContain("A alone ended at col 2")
+})
+
 // Tab and checksum replies publish
 // explicit reply failures, so their reason is independent of the callback note.
 it("preserves explicit tab and checksum reply failures", async () => {
@@ -1609,11 +1917,17 @@ it("grades a sentinel-only checksum request only when the DA1 asked alone before
       "no usable checksum reply; the DA1 asked alone just before request 1 got no lone DA1 answer within 2000 ms; the DA1 written with the request did answer",
   })
 })
-it("takes the DA1 baseline before each graded request, so a silent second request is judged by its own", async () => {
-  const second = await runChecksum([DA1_REPLY, DA1_REPLY, DA1_REPLY], [checksum("\x1bP1!~014F\x1b\\")])
+// The first request was answered, so the terminal can send checksums: silence on the second is no No (#34529).
+it("takes the DA1 baseline before each graded request, and a silent second request leaves nothing to compare", async () => {
+  const first = checksum("\x1bP1!~014F\x1b\\")
+  const second = await runChecksum([DA1_REPLY, DA1_REPLY, DA1_REPLY], [first])
   expect(second.order).toEqual(['alone "\\u001b[c"', "request", 'alone "\\u001b[c"', "request", 'alone "\\u001b[c"'])
   expect(JSON.parse(second.result.response as string)).toMatchObject({ request: 2 })
-  expect(record(second.result)).toMatchObject({ status: "unsupported" })
+  const reason = "request 1 got its checksum and request 2 got no answer, so there are no two checksums to compare"
+  expect(record(second.result)).toMatchObject({ status: "probe-invalid", reason })
+  const sentinelOnly = { reason: "reply", raw: DA1_REPLY, match: null, sentinel: { atMs: 12, graceMs: 250 } }
+  const answeredDa1 = await runChecksum([DA1_REPLY, DA1_REPLY], [first, sentinelOnly])
+  expect(record(answeredDa1.result)).toMatchObject({ status: "probe-invalid", reason })
 
   const working = await runChecksum(
     [DA1_REPLY, DA1_REPLY],

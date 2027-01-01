@@ -1,5 +1,6 @@
 import { sourceNow } from "./source-clock.ts"
 import type {
+  DecidedOn,
   LibProbeSource,
   LibKeyEvent,
   LibMouseEvent,
@@ -10,6 +11,10 @@ import type {
 } from "./types.ts"
 import {
   HEADLESS_OBSERVABLE_REVIEW,
+  activeScreenRow,
+  auditedAdapterSources,
+  auditedKittyIdentity,
+  headlessDecrpmArm,
   declaredUntestableResult,
   decrpmResult,
   noEffectRoute,
@@ -26,9 +31,26 @@ import {
   NO_INPUT_ROUTE,
   libraryModeAnswer,
   parserStateResult,
+  restoreRefused,
 } from "./helpers.ts"
+import { DECIDED_ON } from "./deciding-calls.ts"
 import { hasAuditedOscInterfaceAbsence, unhandledOscReportResult } from "./extensions.ts"
-import { queryPixelGeometry, type PixelGeometry } from "./region-readback.ts"
+import {
+  beginCaptureLifecycle,
+  captureRegionGeometry,
+  collectorRegionRead,
+  queryPixelGeometry,
+  type PixelGeometry,
+} from "./region-readback.ts"
+import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
+import {
+  MUX_ALT_SCROLL_ROW,
+  MUX_COLOR_STACK_ROWS,
+  MUX_FOCUS_ROW,
+  waitingForOuterLog,
+  writeMuxOuterControls,
+  writeMuxOuterRow,
+} from "./mux-outer-rows.ts"
 
 const inputDefinitions: ProbeDefinition[] = [
   {
@@ -36,7 +58,6 @@ const inputDefinitions: ProbeDefinition[] = [
     libAssertionType: "input_bytes",
   },
 
-  // Negotiation only; actual key encoding requires an input-event observation.
   csiUProbe(),
 
   {
@@ -100,9 +121,13 @@ const DECKPAM = "\x1b="
 const DECKPNM = "\x1b>"
 // KP_Add has no NumLock level (#32582): SS3 k under DECKPAM, + under DECKPNM. SS3 may be mixed with other replies;
 // only a standalone + is the numeric keypad's answer.
-const KEYPAD_ADD_REPORT = /\x1bOk|^\+$/
+// SS3 k is xterm's code for the keypad's plus. A VT100 keypad has a comma there, SS3 l, and Terminal.app sends that.
+const KEYPAD_ADD_REPORT = /\x1bO[kl]|^\+$/
 const KEYPAD_ADD_APPLICATION = "\x1bOk"
+const KEYPAD_ADD_CHANGED = /^\x1bO[kl]$/
 const KEYPAD_ADD_NUMERIC = "+"
+const KEYPAD_NUMLOCK_SET = "\x1b[?1035h"
+const KEYPAD_NUMLOCK_RESET = "\x1b[?1035l"
 const PIXEL_MOUSE_SET = "\x1b[?1016h"
 const PIXEL_MOUSE_RESET = "\x1b[?1016l"
 const URXVT_MOUSE_RESET = "\x1b[?1015l"
@@ -156,27 +181,36 @@ function xtestCoverage(kind?: string, mechanism = "XTEST"): ProbeCallbackResult 
 }
 
 /**
+ * Modes a terminal calls "always off" and keeps off in its own source. The answer alone is no proof: iTerm2 3.7.10 gives
+ * it for pixel mouse mode, which it can do (VT100Terminal.m switches it under `case 1016`, answers under `case 10016`).
+ * iTerm2: VT100Terminal.m 3.7.10, case 9 does nothing. xterm.js 6.0.0 InputHandler.ts: 1005 and 1015, removed in #2507.
+ */
+const OFF_IN_SOURCE: Readonly<Record<string, readonly number[]>> = {
+  iterm2: [9],
+  "com.microsoft.VSCode": [1005, 1015],
+  cursor: [1005, 1015],
+}
+
+/**
  * #39371: a skipped-probe DEC mode queries DECRPM before falling back to a missing-route TODO.
  * Recognition (Ps 1/2/3) grades a recognized PROBE TODO (RECOGNIZED_NOT_TESTED_PREFIX, #44175);
- * Ps 4 grades Unsupported for pure DEC modes (never for DECKPAM mode 66, where ESC=/ESC> may still work);
+ * Ps 4 grades Unsupported only where OFF_IN_SOURCE has it (#45888, @cto b265a4eb);
  * Ps 0 or no reply keeps the named missing-route PROBE TODO (@cto 1870a1b3).
  */
 async function skippedDecModeFallback(
   ctx: TermProbeSource,
   modeNum: number,
   missingEffect: string,
-  options: { xtestKind?: string; allowPs4Unsupported?: boolean } = {},
+  options: { xtestKind?: string } = {},
 ): Promise<ProbeCallbackResult> {
   const decrpm = await queryDecrpm(ctx, modeNum)
-  if (options.allowPs4Unsupported !== false && decrpm === 4) return decrpmResult(decrpm, modeNum)
-  if (decrpm === 1 || decrpm === 2 || decrpm === 3) {
-    return noEffectRoute(decrpm, modeNum, missingEffect)
-  }
+  if (decrpm === 4 && OFF_IN_SOURCE[ctx.backendName ?? ""]?.includes(modeNum)) return decrpmResult(decrpm, modeNum)
+  if (decrpm) return noEffectRoute(decrpm, modeNum, missingEffect)
   return xtestCoverage(options.xtestKind, inputMechanism(ctx))
 }
 
 /** The run's own input mechanism: the installed adapter's label, else the platform's route (#31741). */
-function inputMechanism(ctx: TermProbeSource): string {
+export function inputMechanism(ctx: TermProbeSource): string {
   return ctx.input?.mechanism ?? ctx.inputMechanism ?? "XTEST"
 }
 
@@ -193,22 +227,21 @@ const NO_LIBRARY_KEY_ENCODER: Readonly<Record<string, string>> = {
     "vt220.js exports createVt220Screen and its Screen byte parser and state readers, and no key-event-to-byte encoder",
   vterm:
     "vterm.js exports createVtermScreen and its Screen byte parser and state readers, and no key-event-to-byte encoder",
-  xterm:
-    "@xterm/headless 6.0.0 exports Terminal, whose input() takes already encoded bytes, and no public key-event encoder",
+  xterm: "@xterm/headless exports Terminal, whose input() takes already encoded bytes, and no public key-event encoder",
   alacritty:
-    "alacritty_terminal 0.26.0 exposes terminal state and byte-oriented PTY notification, and no public key-event encoder",
+    "alacritty_terminal exposes terminal state and byte-oriented PTY notification, and no public key-event encoder",
   "vt100-rust":
-    "the vt100 crate 0.16.2 exposes Parser and Screen state and mode serialization, and no public key-event encoder",
+    "The vt100 crate exposes Parser and Screen state and mode serialization, and no public key-event encoder",
   "ghostty/input.modify-other-keys":
-    "ghostty-web 0.4.0 public KeyEncoder exposes a modifyOtherKeys state-2 option but no public route from GhosttyTerminal's parsed modifyOtherKeys state to that option",
+    "ghostty-web's public KeyEncoder exposes a modifyOtherKeys state-2 option but no public route from GhosttyTerminal's parsed modifyOtherKeys state to that option",
   "ghostty/input.modify-other-keys-3":
-    "ghostty-web 0.4.0 public KeyEncoder exposes only a state-2 option, with no modifyOtherKeys level-3 selector",
+    "ghostty-web's public KeyEncoder exposes only a state-2 option, with no modifyOtherKeys level-3 selector",
   "ghostty-native/input.modify-other-keys-3":
-    "Ghostty 1.3.1 (332b2aef) public input.KeyEncodeOptions carries only modify_other_keys_state_2: bool, and fromTerminal copies it from the terminal's flags. No public field or route selects modifyOtherKeys level 3",
+    "Ghostty's public input.KeyEncodeOptions carries only modify_other_keys_state_2: bool, and fromTerminal copies it from the terminal's flags. No public field or route selects modifyOtherKeys level 3",
   "kitty/input.modify-other-keys":
-    "Kitty 0.49.2 (b2cb8712) public kitty.fast_data_types Screen exposes cursor_key_mode and current_key_encoding_flags(); encode_key_for_tty has no modifyOtherKeys state or level selector",
+    "Kitty's public kitty.fast_data_types Screen exposes cursor_key_mode and current_key_encoding_flags(); encode_key_for_tty has no modifyOtherKeys state or level selector",
   "kitty/input.modify-other-keys-3":
-    "Kitty 0.49.2 (b2cb8712) public kitty.fast_data_types Screen exposes cursor_key_mode and current_key_encoding_flags(); encode_key_for_tty has no modifyOtherKeys state or level selector",
+    "Kitty's public kitty.fast_data_types Screen exposes cursor_key_mode and current_key_encoding_flags(); encode_key_for_tty has no modifyOtherKeys state or level selector",
 }
 
 /** The headless arm of an XTEST criterion: the same coverage, with the required review selected. */
@@ -393,12 +426,19 @@ async function pressedKey(
   press: () => Promise<void>,
   /** How many keys this read presses: the second key of a read needs its own room after the first. */
   keys = 1,
-): Promise<{ report: string | undefined; other: string }> {
+): Promise<{ report: string | undefined; other: string; read: object | null | undefined }> {
   const timeoutMs = keysReadMs(keys)
-  if (!ctx.readInjected) return { report: (await ctx.readInput?.(until, timeoutMs, press))?.[0], other: "" }
+  if (!ctx.readInjected) {
+    const read = await ctx.readInput?.(until, timeoutMs, press)
+    return { report: read?.[0], other: "", read }
+  }
   const read = await ctx.readInjected(until, timeoutMs, press)
-  return { report: read.match?.[0], other: read.match ? "" : read.raw }
+  return { report: read.match?.[0], other: read.match ? "" : read.raw, read }
 }
+
+/** The setting a verdict is about and the reading that decided it; without a reading there is no pair to name. */
+const after = (sent: string, read: object | null | undefined): DecidedOn | undefined =>
+  read ? { sent, read } : undefined
 
 /** Why a key press gave no report, for the reads that stop the test there. */
 const noKeyReport = (key: string, other: string): Error =>
@@ -420,30 +460,37 @@ async function clickThenKey(
   read: NonNullable<TermProbeSource["readInput"]>,
   until = CLICK_THEN_KEY,
   quietMs = 0,
-): Promise<string | undefined> {
+): ReturnType<typeof read> {
   const pause = async () => {
     if (quietMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, quietMs))
   }
-  const bytes = await read(until, 1000 + 2 * quietMs, async () => {
+  return read(until, 1000 + 2 * quietMs, async () => {
     await pause()
     await input.injectClick(1)
     await pause()
     await input.injectKey("a")
   })
-  return bytes?.[0]
 }
 
 function interactionResult(
   action: string,
   expected: string,
   observed: Record<string, unknown>,
+  decided?: DecidedOn,
 ): MeasuredProbeCallbackResult {
   return {
     pass: true,
     response: JSON.stringify(observed),
     observation: { outcome: "supported", assertionType: "input_bytes" },
     assertions: [
-      { assertionType: "input_bytes" as const, kind: "positive", expected, observed: JSON.stringify(observed), action },
+      {
+        assertionType: "input_bytes" as const,
+        kind: "positive",
+        expected,
+        observed: JSON.stringify(observed),
+        action,
+        [DECIDED_ON]: decided,
+      },
     ],
   }
 }
@@ -452,13 +499,21 @@ function unsupportedInteraction(
   action: string,
   expected: string,
   observed: Record<string, unknown>,
+  decided?: DecidedOn,
 ): MeasuredProbeCallbackResult {
   return {
     pass: false,
     response: JSON.stringify(observed),
     observation: { outcome: "unsupported", assertionType: "input_bytes" },
     assertions: [
-      { assertionType: "input_bytes" as const, kind: "negative", expected, observed: JSON.stringify(observed), action },
+      {
+        assertionType: "input_bytes" as const,
+        kind: "negative",
+        expected,
+        observed: JSON.stringify(observed),
+        action,
+        [DECIDED_ON]: decided,
+      },
     ],
   }
 }
@@ -496,20 +551,23 @@ export interface KittyKeyCheck {
    * moment. The protocol keeps Enter's byte under flag 1 and gives Enter no release report without flag 8; a
    * letter can bring a release report of its own. */
   readonly thenEnter?: true
+  /** The key for an app that keeps `key` for itself. */
+  readonly instead?: Pick<KittyKeyCheck, "key" | "changedForm" | "changed" | "old">
 }
 
 /** Everything up to Enter, which a raw terminal line delivers as CR or as LF. */
 const ANYTHING_THEN_ENTER = /^[\s\S]*[\r\n]$/
 
 /**
- * By pushed flags. Flags 1 is the same test for the protocol, its "disambiguate" setting and input.csi-u.
+ * By pushed flags. Flags 1 here is input.csi-u's own key; the protocol and its "disambiguate" setting press Escape
+ * (DISAMBIGUATE_CHECK).
  *
  * A changed form is every right way to send the key, not one terminal's way (@dev/36 0514864a). The protocol's
  * modifier field defaults to 1, "no modifiers", so a terminal may write it out: Alacritty sends CSI 97;1;97u where
  * Kitty sends CSI 97;;97u. A release names the modifiers held at that moment: the Linux key route lets go of Ctrl
  * before the letter (xdotool releases in the order it pressed), the Mac route after it. The alternate-key test
  * presses Ctrl+Shift+D because Kitty and Ghostty keep Ctrl+Shift+A for themselves, and because its old form would be
- * Ctrl+A, GNU Screen's command key.
+ * Ctrl+A, GNU Screen's command key. Windows Terminal opens a tab on Ctrl+Shift+D, so Ctrl+Shift+G is pressed there.
  */
 export const KITTY_KEY_CHECKS = {
   1: {
@@ -533,6 +591,12 @@ export const KITTY_KEY_CHECKS = {
     changedForm: "CSI 100:68;6u",
     changed: /^\x1b\[100:68(?::\d+)?;6u$/,
     old: /^(?:\x04|\x1b\[27;6;\d+~|\x1b\[\d+;6u)$/,
+    instead: {
+      key: "ctrl+shift+g",
+      changedForm: "CSI 103:71;6u",
+      changed: /^\x1b\[103:71(?::\d+)?;6u$/,
+      old: /^(?:\x07|\x1b\[27;6;\d+~|\x1b\[\d+;6u)$/,
+    },
   },
   9: { flags: 9, key: "a", changedForm: "CSI 97u or CSI 97;1u", changed: /^\x1b\[97(?:;1)?u$/, old: /^a$/ },
   25: {
@@ -548,17 +612,35 @@ export const KITTY_KEY_CHECKS = {
 const CSI_KEY_REPORT = /^\x1b\[[\d:;]*[u~]$/
 
 /**
- * Presses the check's key under its flags and reads how it arrives. Plain a comes first, before the push, as the
- * control on the same path: under flags 9 and 25 it is the key that changes. Changed form: Supported. Old form:
- * Unsupported. Nothing after the push: no result. Undefined: this run has no key route.
+ * Ghostty sends CSI 105;5u for Ctrl+I without any setting, so flags 1 is shown with Escape (@dev/37 8a0a3447). In an app
+ * the read ends on Enter: the old form is the first byte of the changed one, so a quiet moment could cut it in two.
+ */
+const DISAMBIGUATE_CHECK: KittyKeyCheck = {
+  flags: 1,
+  key: "Escape",
+  changedForm: "CSI 27u or CSI 27;1u",
+  changed: /^\x1b\[27(?:;1)?u$/,
+  old: /^\x1b$/,
+  thenEnter: true,
+}
+const APP_KEY_SAME_WITHOUT_SETTING =
+  "The app sends this key the same way without the setting, so the key does not show what the setting does"
+
+/**
+ * Presses the check's key before its flags and under them, and reads how it arrives. Plain a comes first as the control
+ * on the same path; under flags 9 and 25 it is the key that changes, so it is the reading before the push too. Changed
+ * form only after the push: Supported. Changed form both times: no result. Old form after the push: Unsupported.
+ * Nothing after the push: no result. Undefined: this run has no key route.
  */
 export async function keyUnderKittyFlags(
   ctx: TermProbeSource,
-  check: KittyKeyCheck,
+  asked: KittyKeyCheck,
 ): Promise<ProbeCallbackResult | undefined> {
   const input = ctx.input
   const readInput = ctx.readInput
   if (!input || !readInput) return undefined
+  const usual = asked.flags === 1 ? DISAMBIGUATE_CHECK : asked
+  const check = usual.instead && input.keepsForItself?.(usual.key) ? { ...usual, ...usual.instead } : usual
   const control = await deliveryControl(
     () => input.injectKey("a"),
     readInput,
@@ -568,9 +650,8 @@ export async function keyUnderKittyFlags(
   const until = check.thenEnter
     ? ANYTHING_THEN_ENTER
     : new RegExp(`${check.changed.source}|${check.old.source}|${CSI_KEY_REPORT.source}`)
-  ctx.write(`\x1b[>${check.flags}u`)
-  try {
-    const { report: read, other } = await pressedKey(
+  const press = () =>
+    pressedKey(
       ctx,
       until,
       async () => {
@@ -579,6 +660,22 @@ export async function keyUnderKittyFlags(
       },
       check.thenEnter ? 2 : 1,
     )
+  const whole = (read: string) => (check.thenEnter ? read.slice(0, -1) : read)
+  /** The key without the setting; null when two presses brought nothing. */
+  const pressBefore = async (): Promise<string | null> => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const { report, other } = await press()
+      if (report !== undefined) return whole(report)
+      if (other) return other
+    }
+    return null
+  }
+  const before = check.key === "a" ? control : await pressBefore()
+  const setting = `\x1b[>${check.flags}u`
+  ctx.write(setting)
+  try {
+    const key = await press()
+    const { report: read, other } = key
     if (read === undefined) {
       const missing = other
         ? `The key pressed after the setting arrived as ${JSON.stringify(other)}, a form this test does not read`
@@ -589,17 +686,24 @@ export async function keyUnderKittyFlags(
           flags: check.flags,
           key: check.key,
           control,
+          before,
           report: null,
           ...(other && { other }),
         }),
       }
     }
-    const report = check.thenEnter ? read.slice(0, -1) : read
-    const observed = { flags: check.flags, key: check.key, control, report }
+    const report = whole(read)
+    const observed = { flags: check.flags, key: check.key, control, before, report }
     const action = `kitty-keys:${check.flags}:${check.key}`
     const expected = `OS ${inputMechanism(ctx)} ${check.key} arrives as ${check.changedForm} after CSI > ${check.flags} u and a plain-a delivery control`
-    if (check.changed.test(report)) return interactionResult(action, expected, observed)
-    if (check.old.test(report)) return unsupportedInteraction(action, expected, observed)
+    const decided = after(setting, key.read)
+    if (check.changed.test(report)) {
+      if (before !== null && check.changed.test(before)) {
+        return { ...methodUnavailable(APP_KEY_SAME_WITHOUT_SETTING), response: JSON.stringify(observed) }
+      }
+      return interactionResult(action, expected, observed, decided)
+    }
+    if (check.old.test(report)) return unsupportedInteraction(action, expected, observed, decided)
     return invalidInteraction(
       `${check.key} arrived as ${JSON.stringify(report)}, which is neither its old form nor its changed form, ${check.changedForm}`,
       observed,
@@ -614,8 +718,9 @@ export async function keyUnderKittyFlags(
  * (CSI > 4 ; 1 f, XTFMTKEYS) with modifyOtherKeys 2 (CSI > 4 ; 2 m),
  * https://invisible-island.net/xterm/ctlseqs/ctlseqs.html. Kitty's flags push is asked first; a key that does not
  * arrive ends the row with no result rather than asking xterm's commands under Kitty's flags, and a form other than
- * CSI u goes on to the xterm pair and a second Ctrl+I. The result names the command that brought the answer, and a
- * terminal that still sends ESC [ 27 ; 5 ; 105 ~ is Unsupported.
+ * CSI u goes on to the xterm pair and another Ctrl+I. The result names the command that brought the answer, and a
+ * terminal that still sends ESC [ 27 ; 5 ; 105 ~ is Unsupported. Ctrl+I is pressed before any command too: a terminal
+ * that sends CSI u already, as Ghostty does, is Supported and no command is named.
  */
 async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
@@ -635,7 +740,18 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
   const expected = (asked: string) => `OS ${mechanism} ${check.key} arrives as ${check.changedForm} after ${asked}`
   const kittyCommand = `Kitty's command CSI > ${check.flags} u`
   const xtermCommand = "xterm's commands CSI > 4 ; 1 f and CSI > 4 ; 2 m"
-  ctx.write("\x1b[>" + check.flags + "u")
+  const setting = "\x1b[>" + check.flags + "u"
+  const unasked = await press()
+  const before = unasked.report ?? (unasked.other || null)
+  if (before !== null && check.changed.test(before)) {
+    return interactionResult(
+      action,
+      expected("no command, only a plain-a delivery control"),
+      { command: null, key: check.key, control, report: before },
+      unasked.read ? { read: unasked.read } : undefined,
+    )
+  }
+  ctx.write(setting)
   let sentXterm = false
   try {
     const kitty = await press()
@@ -647,18 +763,19 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
         command: null,
         key: check.key,
         control,
+        before,
         report: null,
         ...(kitty.other && { other: kitty.other }),
       }
       return { ...methodUnavailable(missing), response: JSON.stringify(observed) }
     }
     if (check.changed.test(kitty.report)) {
-      return interactionResult(action, expected(`${kittyCommand} and a plain-a delivery control`), {
-        command: "Kitty's",
-        key: check.key,
-        control,
-        report: kitty.report,
-      })
+      return interactionResult(
+        action,
+        expected(`${kittyCommand} and a plain-a delivery control`),
+        { command: "Kitty's", key: check.key, control, before, report: kitty.report },
+        after(setting, kitty.read),
+      )
     }
     sentXterm = true
     ctx.write(FORMAT_OTHER_KEYS_1)
@@ -668,6 +785,7 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
       command: xterm.report !== undefined && check.changed.test(xterm.report) ? "xterm's" : null,
       key: check.key,
       control,
+      before,
       report: xterm.report ?? null,
       kittyReport: kitty.report ?? null,
     }
@@ -678,7 +796,12 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
       return { ...methodUnavailable(missing), response: JSON.stringify(observed) }
     }
     if (check.changed.test(xterm.report))
-      return interactionResult(action, expected(`${xtermCommand} and a plain-a delivery control`), observed)
+      return interactionResult(
+        action,
+        expected(`${xtermCommand} and a plain-a delivery control`),
+        observed,
+        after(MODIFY_OTHER_KEYS_2, xterm.read),
+      )
     if (check.old.test(xterm.report)) {
       return unsupportedInteraction(
         action,
@@ -699,24 +822,98 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
   }
 }
 
-/**
- * #44175 A7: the row's claim is the fixterms (CSI u) key encoding, but the probe only asked the kitty
- * keyboard flags question — no key was ever pressed. Press Ctrl+I after a flags push and read the bytes.
- * A library row needs a controlled key press with a state-coupled encoder. This callback leaves that
- * measurement open and retains whether the adapter provides an encoder.
- */
+const KEY_SAME_WITHOUT_SETTING =
+  "The library sends this key the same way without the setting, so the key does not show what the setting does."
+
+export function libraryKeyUnderFlags(
+  ctx: LibProbeSource,
+  asked: KittyKeyCheck,
+  stored?: ProbeCallbackResult,
+): ProbeCallbackResult {
+  const check = stored && asked.flags === 1 ? { ...DISAMBIGUATE_CHECK, key: "escape" } : asked
+  const encode = ctx.encodeKey
+  const flags = stored ? { flags: check.flags, flagsReply: stored.response } : undefined
+  if (stored && ctx.backendName === "ghostty") {
+    return declaredUntestableResult(
+      "The app must copy the keyboard settings to ghostty-web's separate KeyEncoder with setKittyFlags.",
+      { ...flags, keyEncoderAvailable: !!encode },
+    )
+  }
+  if (!encode) {
+    const reason = NO_LIBRARY_KEY_ENCODER[ctx.backendName]
+    const state = { ...flags, keyEncoderAvailable: false }
+    return reason
+      ? declaredUntestableResult("The app encodes the keys. " + reason, state)
+      : notTestedResult(stored ? KITTY_STORED_NO_KEY : "No library key encoder was available in this run", state)
+  }
+  const send = (event: LibKeyEvent) => String.fromCharCode(...encode.call(ctx, event))
+  const control = send({ key: "a" })
+  const key = { ...flags, key: check.key, control }
+  if (control !== "a") return notTestedResult("Plain a did not reach the library key encoder", key)
+  const event: LibKeyEvent =
+    check.key === "ctrl+i"
+      ? { key: "i", ctrl: true }
+      : check.key === "ctrl+shift+d"
+        ? { key: "D", ctrl: true, shift: true }
+        : check.key === "escape"
+          ? { key: "Escape" }
+          : { key: "a" }
+  const release = () => (check.flags === 3 ? send({ ...event, action: "release" }) : undefined)
+  const action = stored ? "kitty-keyboard:" + check.key : "csi-u:ctrl+i"
+  const expected = stored
+    ? check.key + " sends " + check.changedForm + " under flags " + check.flags
+    : "The library encodes Ctrl+I as CSI 105;5u"
+  if (!stored) {
+    const report = send(event)
+    if (check.changed.test(report)) return interactionResult(action, expected, { ...key, command: null, report })
+  }
+  const before = stored && send(event) + (release() ?? "")
+  let sentXterm = false
+  ctx.feed("\x1b[>" + check.flags + "u")
+  try {
+    const kitty = send(event)
+    if (!kitty) return notTestedResult(KEY_AFTER_SETTING_MISSING, { ...key, report: kitty })
+    if (stored) {
+      const released = release()
+      const report = kitty + (released ?? "")
+      const observed = { ...key, before, press: kitty, release: released, report }
+      // A press that already includes the release cannot attest a separate key-up call.
+      if (
+        check.changed.test(report) &&
+        (released === undefined || (CSI_KEY_REPORT.test(kitty) && CSI_KEY_REPORT.test(released)))
+      ) {
+        return report === before
+          ? notTestedResult(KEY_SAME_WITHOUT_SETTING, observed)
+          : interactionResult(action, expected, observed)
+      }
+      if (check.old.test(report)) return unsupportedInteraction(action, expected, observed)
+      return notTestedResult("The library returned an unrecognized key report", observed)
+    }
+    if (check.changed.test(kitty))
+      return interactionResult(action, expected, { ...key, command: "Kitty's", report: kitty })
+    sentXterm = true
+    ctx.feed(FORMAT_OTHER_KEYS_1)
+    ctx.feed(MODIFY_OTHER_KEYS_2)
+    const report = send(event)
+    const observed = { ...key, kittyReport: kitty, report }
+    if (check.changed.test(report)) return interactionResult(action, expected, { ...observed, command: "xterm's" })
+    if (check.old.test(kitty) && check.old.test(report)) return unsupportedInteraction(action, expected, observed)
+    return notTestedResult(
+      report ? "The library returned an unrecognized key report" : KEY_AFTER_SETTING_MISSING,
+      observed,
+    )
+  } finally {
+    if (sentXterm) {
+      ctx.feed(MODIFY_OTHER_KEYS_RESET)
+      ctx.feed(FORMAT_OTHER_KEYS_RESET)
+    }
+    ctx.feed("\x1b[<u")
+  }
+}
+
 function csiUProbe(): ProbeDefinition {
   return {
-    ...probe(
-      "input.csi-u",
-      (ctx) =>
-        notTestedResult(
-          "CSI u needs a controlled key press after the keyboard-flags push; this library probe does not perform that check",
-          { keyEncoderAvailable: ctx.encodeKey !== undefined },
-        ),
-      csiUByFlagsOrXterm,
-      "input_bytes",
-    ),
+    ...probe("input.csi-u", (ctx) => libraryKeyUnderFlags(ctx, KITTY_KEY_CHECKS[1]), csiUByFlagsOrXterm, "input_bytes"),
     libAssertionType: "input_bytes",
   }
 }
@@ -741,14 +938,15 @@ async function modifyOtherKeys2(ctx: TermProbeSource): Promise<ProbeCallbackResu
       PLAIN_A,
       "XTEST delivery control failed: plain a did not reach the app",
     )
-    const { report, other } = await pressedKey(ctx, MODIFY_OTHER_KEYS_REPORT, () => input.injectKey("ctrl+i"))
+    const { report, other, read } = await pressedKey(ctx, MODIFY_OTHER_KEYS_REPORT, () => input.injectKey("ctrl+i"))
     if (!report) throw noKeyReport("XTEST modifyOtherKeys ctrl+i", other)
     const observed = { mode: "modifyOtherKeys-2", control, report }
     const expected = "OS XTEST ctrl+i report under modifyOtherKeys 2 after plain-a delivery control"
+    const decided = after(MODIFY_OTHER_KEYS_2, read)
     if (MODIFY_OTHER_KEYS_2_ENCODING.test(report)) {
-      return interactionResult("modify-other-keys:ctrl+i", expected, observed)
+      return interactionResult("modify-other-keys:ctrl+i", expected, observed, decided)
     }
-    return unsupportedInteraction("modify-other-keys:ctrl+i", expected, observed)
+    return unsupportedInteraction("modify-other-keys:ctrl+i", expected, observed, decided)
   })
 }
 
@@ -763,26 +961,78 @@ async function modifyOtherKeys3(ctx: TermProbeSource): Promise<ProbeCallbackResu
     "XTEST delivery control failed: plain a did not reach the app",
   )
   return withModifyOtherKeys(ctx, MODIFY_OTHER_KEYS_3, async () => {
-    const report = (await readInput(MODIFY_OTHER_KEYS_3_REPORT, 1000, () => input.injectKey("i")))?.[0]
+    const read = await readInput(MODIFY_OTHER_KEYS_3_REPORT, 1000, () => input.injectKey("i"))
+    const report = read?.[0]
     if (!report) {
       throw new Error("XTEST modifyOtherKeys unmodified i did not reach the app after a successful delivery control")
     }
     const observed = { mode: "modifyOtherKeys-3", control, report }
     const expected = "OS XTEST unmodified i report under modifyOtherKeys 3 after plain-a delivery control"
+    const decided = after(MODIFY_OTHER_KEYS_3, read)
     if (MODIFY_OTHER_KEYS_3_ENCODING.test(report)) {
-      return interactionResult("modify-other-keys-3:i", expected, observed)
+      return interactionResult("modify-other-keys-3:i", expected, observed, decided)
     }
-    return unsupportedInteraction("modify-other-keys-3:i", expected, observed)
+    return unsupportedInteraction("modify-other-keys-3:i", expected, observed, decided)
   })
 }
 
+// Check both sides of the switch. The collector must also qualify every constant report
+// against a direct three-state control on the same terminal before recording a mux negative.
+async function muxKeypad(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  const { input, readInjected } = ctx
+  if (!input || !readInjected || inputMechanism(ctx) !== "XTEST") {
+    return invalidInteraction("The keypad test needs XTEST and a listener-first byte read", {})
+  }
+  // Keep the whole window, including bytes that arrive after the boundary key.
+  const press = async (...keys: string[]) => {
+    const { raw, rawBase64, reason } = await readInjected(/(?!)/, keysReadMs(keys.length), async () => {
+      for (const key of keys) await input.injectKey(key)
+    })
+    return { raw, rawBase64, reason }
+  }
+  type Reading = Awaited<ReturnType<typeof press>>
+  const exact = (r: Reading, bytes: string) => r.reason === "timeout" && r.raw === bytes && r.rawBase64 === btoa(bytes)
+  const control = await press("a")
+  const plus = await press("plus")
+  if (!exact(control, "a") || !exact(plus, "+")) {
+    return invalidInteraction("The plain a and ordinary plus keys did not give exactly a and +", { control, plus })
+  }
+
+  const keypad = () => press("KP_Add", "a")
+  ctx.write(DECKPNM)
+  const numeric = await keypad()
+  let application: Reading
+  try {
+    ctx.write(DECKPAM)
+    application = await keypad()
+  } finally {
+    ctx.write(DECKPNM)
+  }
+  const restored = await keypad()
+  const observed = { mode: "application-keypad", control, plus, numeric, application, restored }
+  const action = "application-keypad:KP_Add"
+  const expected = "KP_Add followed by a yields +a, SS3 k then a, +a in numeric, application and restored numeric modes"
+  const n = KEYPAD_ADD_NUMERIC + "a"
+  const a = KEYPAD_ADD_APPLICATION + "a"
+  if (exact(numeric, n) && exact(application, a) && exact(restored, n)) {
+    return interactionResult(action, expected, observed)
+  }
+  if ([n, a].some((bytes) => [numeric, application, restored].every((r) => exact(r, bytes)))) {
+    const note = exact(application, a)
+      ? "The keypad always sends application codes. A program cannot switch them off."
+      : "The keypad always sends a plus sign. A program cannot switch application codes on."
+    const result = unsupportedInteraction(action, expected, observed)
+    return { ...result, note, observation: { ...result.observation, note } }
+  }
+  return invalidInteraction("Missing, mixed or unexpected keypad bytes in the three mode readings", observed)
+}
+
 export async function applicationKeypad(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  if (ctx.insideMultiplexer && ctx.inputMechanism === "XTEST" && ctx.input) return muxKeypad(ctx)
   const input = ctx.input
   const readInput = ctx.readInput
   if (!input || !readInput) {
-    return skippedDecModeFallback(ctx, 66, "application keypad effect needs owned key injection and input readback", {
-      allowPs4Unsupported: false,
-    })
+    return skippedDecModeFallback(ctx, 66, "application keypad effect needs owned key injection and input readback")
   }
   const control = await deliveryControl(
     () => input.injectKey("a"),
@@ -792,26 +1042,54 @@ export async function applicationKeypad(ctx: TermProbeSource): Promise<ProbeCall
   )
   // #32582 (@cto d590724a): KP_Add, once under DECKPAM and once under DECKPNM. KP_5 was the NumLock level of its key,
   // which xterm reads in numeric mode under DECKPAM too, so its "5" decided nothing.
-  const keypadAdd = async () => (await readInput(KEYPAD_ADD_REPORT, 1000, () => input.injectKey("KP_Add")))?.[0] ?? null
+  const keypadAdd = async (setting: string) => {
+    const read = await readInput(KEYPAD_ADD_REPORT, 1000, () => input.injectKey("KP_Add"))
+    return { report: read?.[0] ?? null, decided: after(setting, read) }
+  }
   ctx.write(DECKPAM)
-  let application: string | null
+  let pressed: Awaited<ReturnType<typeof keypadAdd>>
   try {
-    application = await keypadAdd()
+    pressed = await keypadAdd(DECKPAM)
   } finally {
     ctx.write(DECKPNM)
   }
-  const numeric = await keypadAdd()
-  const observed = { mode: "application-keypad", control, application, numeric }
-  const expected = "OS XTEST KP_Add report as SS3 k under DECKPAM, then + under DECKPNM, after plain-a delivery control"
-  if (numeric === KEYPAD_ADD_NUMERIC && application === KEYPAD_ADD_APPLICATION) {
-    return interactionResult("application-keypad:KP_Add", expected, observed)
+  const { report: application, decided } = pressed
+  const { report: numeric } = await keypadAdd(DECKPNM)
+  const observed: Record<string, unknown> = { mode: "application-keypad", control, application, numeric }
+  const expected =
+    "OS XTEST KP_Add report as SS3 k or SS3 l under DECKPAM, then + under DECKPNM, after plain-a delivery control"
+  const changed = (report: string | null) => report !== null && KEYPAD_ADD_CHANGED.test(report)
+  if (numeric === KEYPAD_ADD_NUMERIC && changed(application)) {
+    return interactionResult("application-keypad:KP_Add", expected, observed, decided)
+  }
+  // Mode 1035 on means the keypad stays numeric whatever DECKPAM says, and Ghostty ships it on.
+  if (
+    numeric === KEYPAD_ADD_NUMERIC &&
+    application === KEYPAD_ADD_NUMERIC &&
+    !ctx.insideMultiplexer &&
+    (await ctx.queryMode?.(1035)) === "set"
+  ) {
+    const withoutNumLock = KEYPAD_NUMLOCK_RESET + DECKPAM
+    ctx.write(withoutNumLock)
+    let again: Awaited<ReturnType<typeof keypadAdd>>
+    try {
+      again = await keypadAdd(withoutNumLock)
+    } finally {
+      ctx.write(DECKPNM + KEYPAD_NUMLOCK_SET)
+    }
+    Object.assign(observed, { numLockRule: "set", withoutNumLockRule: again.report })
+    if (changed(again.report)) {
+      const result = interactionResult("application-keypad:KP_Add", expected, observed, again.decided)
+      const note = graphemeModeQualifier.keypadNumLock
+      return { ...result, note, observation: { ...result.observation, note } }
+    }
   }
   if (numeric === KEYPAD_ADD_NUMERIC && application === KEYPAD_ADD_NUMERIC) {
-    return unsupportedInteraction("application-keypad:KP_Add", expected, observed)
+    return unsupportedInteraction("application-keypad:KP_Add", expected, observed, decided)
   }
   const read = (report: string | null) => (report === null ? "no report" : JSON.stringify(report))
   return invalidInteraction(
-    `modes.application-keypad: KP_Add read ${read(application)} under DECKPAM and ${read(numeric)} under DECKPNM after plain a reached the app; only SS3 k then +, or + under both, decides this row`,
+    `modes.application-keypad: KP_Add read ${read(application)} under DECKPAM and ${read(numeric)} under DECKPNM after plain a reached the app; only SS3 k or SS3 l then +, or + under both, decides this row`,
     observed,
   )
 }
@@ -885,6 +1163,20 @@ export async function focusTracking1004(ctx: TermProbeSource): Promise<ProbeCall
   if (reset === "a" && enableTime && roundTrip === "\x1b[O\x1b[I") {
     return interactionResult("focus-tracking:roundtrip", expected, observed)
   }
+  // Three round trips, each seen in the window that was really in front, the key after each arrived, and no report.
+  const silent = enabledAttempts.every((arm) => arm.focus && arm.reports === "" && arm.key === "a")
+  // Inside a multiplexer the outer terminal may be the silent one, so silence there decides nothing. A terminal that
+  // answers that it knows 1004 contradicts its silence, so that decides nothing either.
+  const saysItKnows = decrpm === 1 || decrpm === 2 || decrpm === 3
+  if (silent && enableTimeRaw === "a" && reset === "a" && !saysItKnows) {
+    if (!ctx.insideMultiplexer) return unsupportedInteraction("focus-tracking:roundtrip", expected, observed)
+    // The log of the terminal around it shows whether that terminal was ever asked. The mouse mode is the control.
+    if (ctx.outerCommandLog === true) {
+      ctx.write("\x1b[?1000h\x1b[?1000l")
+      writeMuxOuterControls(ctx)
+      return waitingForOuterLog(MUX_FOCUS_ROW, observed)
+    }
+  }
   return invalidInteraction(
     "Focus roundtrip lacked a complete isolated report/key pair within three attempts, had malformed enable-time input, or reported focus during the reset window",
     observed,
@@ -930,11 +1222,20 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
   const observed: Record<string, unknown> = { decrpm, before }
   let original: { width: number; height: number } | undefined
   let restored = false
+  let sideBarHidden = false
   let result: ProbeCallbackResult
   try {
     original = await resizeWindow(1400, 600)
-    const resized = await poll((reading) => reading.cols > 95)
+    let resized = await poll((reading) => reading.cols > 95)
     observed.resized = resized
+    // Column 96 at the window's very edge takes no click (cmux, Mac run 52822861469).
+    if (resized.reading && resized.reading.cols < 100 && input.toggleSideBar) {
+      const narrow = resized.reading.cols
+      sideBarHidden = true
+      await input.toggleSideBar()
+      resized = await poll((reading) => reading.cols > Math.max(95, narrow))
+      observed.withoutSideBar = resized
+    }
     if (!resized.reading) {
       result = invalidInteraction("UTF8 mouse resized-window CSI18t read is missing or invalid", observed)
     } else if (!resized.matched || resized.reading.cols <= 95) {
@@ -966,14 +1267,14 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
             // than only their motion arm, so the encoding must be re-asserted WITH normal tracking
             // or every later click is silently unreported (#32915 AC4, all three probe images).
             ctx.write("\x1b[?1000h\x1b[?1006h")
-            const sgrClick = (position: { x: number; y: number }) =>
+            const sgrClick = (position?: { x: number; y: number }) =>
               injected(/^\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+m$/, 2000, () => input.injectClick(1, position))
             // A click injected right after a resize can be dropped before the App applies the
             // mode write, and a loaded host can answer past the first read window. Retry the
             // SAME control click a bounded number of times and keep every read as evidence, so a
             // dropped click reads as harness noise instead of a terminal that cannot report it.
             const sgrPair = /^\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m$/
-            const sgrClickControl = async (position: { x: number; y: number }) => {
+            const sgrClickControl = async (position?: { x: number; y: number }) => {
               const attempts: string[] = []
               for (let attempt = 1; attempt <= 3; attempt++) {
                 const read = await sgrClick(position)
@@ -988,12 +1289,7 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               }
               return { read: { text: "", bytes: [] as number[] }, matched: null, attempts }
             }
-            const click = () =>
-              injected(/^[\s\S]*a$/, 1000, async () => {
-                await input.injectClick(1, { x: 1300, y: 120 })
-                await input.injectKey("a")
-              })
-            const ordinary = await sgrClickControl({ x: 400, y: 300 })
+            const ordinary = await sgrClickControl()
             observed.ordinaryControl = ordinary.read
             observed.ordinaryAttempts = ordinary.attempts
             const ordinaryX = Number(ordinary.matched?.[1])
@@ -1004,7 +1300,20 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
                 observed,
               )
             }
-            const sensitive = await sgrClickControl({ x: 1300, y: 120 })
+            // GitHub's Mac screen is 1024 wide, so 1300 lies off it. The ordinary click says which column stands at
+            // 400, and the measured cells lead from there to column 96, the first that the two encodings write apart.
+            const textWidth = ctx.captureGeometry?.geometry?.textWidth
+            const far = {
+              x: textWidth ? Math.round(400 + (96.25 - ordinaryX) * (textWidth / before.cols)) : 1300,
+              y: 120,
+            }
+            observed.far = far
+            const click = (at?: { x: number; y: number }) =>
+              injected(/^[\s\S]*a$/, 1000, async () => {
+                await input.injectClick(1, at)
+                await input.injectKey("a")
+              })
+            const sensitive = await sgrClickControl(far)
             const control = sensitive.read
             observed.control = control
             observed.controlAttempts = sensitive.attempts
@@ -1018,23 +1327,56 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               )
             }
             ctx.write("\x1b[?1006l\x1b[?1005h")
-            const enabled = await click()
+            const enabled = await click(far)
             ctx.write("\x1b[?1005l")
-            const reset = await click()
-            ctx.write("\x1b[?1000l")
-            const trackingReset = await click()
-            Object.assign(observed, { enabled, reset, trackingReset })
-            const encoded = (utf8: boolean) => {
-              const coords = utf8
-                ? [...new TextEncoder().encode(String.fromCharCode(x + 32, y + 32))]
-                : [x + 32, y + 32]
-              return [27, 91, 77, 32, ...coords, 27, 91, 77, 35, ...coords, 97]
-            }
+            const reset = await click(far)
             const same = (actual: number[], expected: number[]) =>
               actual.length === expected.length && actual.every((byte, i) => byte === expected[i])
+            const encoded = (utf8: boolean, [col, row] = [x, y]) => {
+              const coords = utf8
+                ? [...new TextEncoder().encode(String.fromCharCode(col + 32, row + 32))]
+                : [col + 32, row + 32]
+              return [27, 91, 77, 32, ...coords, 27, 91, 77, 35, ...coords, 97]
+            }
+            // The classic Windows console sends the old form only up to column 95 and is silent past it. A click at the
+            // ordinary spot then has to show that clicks are still reported, in the old form.
+            const resetNear = same(reset.bytes, [97]) ? await click() : undefined
+            ctx.write("\x1b[?1000l")
+            const trackingReset = await click(far)
+            Object.assign(observed, { enabled, reset, ...(resetNear && { resetNear }), trackingReset })
+            const oldFormStopsBefore =
+              resetNear !== undefined && same(resetNear.bytes, encoded(false, [ordinaryX, ordinaryY]))
             const expected =
               "same-position UTF8 bytes only with 1005 set, legacy bytes with it reset, and a key without tracking"
-            if (!same(trackingReset.bytes, [97]) || !same(reset.bytes, encoded(false))) {
+            // A terminal that reports this very click in SGR form and says nothing under 1005 or with it off (Warp).
+            const silent = [enabled, reset, trackingReset].every((read) => same(read.bytes, [97]))
+            if (silent && !ctx.insideMultiplexer) {
+              return unsupportedInteraction("utf8-mouse-1005", expected, observed)
+            }
+            // Zellij 0.46.1 writes UTF-8 without any form as well, so "off" can't tell. Then 1005 has to replace the SGR
+            // form, and a made-up mode in its place has to leave that alone (@cpo/term 7522f0bd). SGR both times stays
+            // open: a program may know 1005 and still prefer SGR while both are on.
+            if ([enabled, reset].every((read) => same(read.bytes, encoded(true))) && same(trackingReset.bytes, [97])) {
+              ctx.write("\x1b[?1000h\x1b[?1006h")
+              const sgrForm = await click(far)
+              ctx.write("\x1b[?9999h")
+              const madeUp = await click(far)
+              ctx.write("\x1b[?1005h")
+              const replaced = await click(far)
+              ctx.write("\x1b[?9999l\x1b[?1000l\x1b[?1005l\x1b[?1006l")
+              Object.assign(observed, { sgrForm, madeUp, replaced })
+              const isSgr = (read: typeof sgrForm) => read.text === `\x1b[<0;${x};${y}M\x1b[<0;${x};${y}ma`
+              if (isSgr(sgrForm) && isSgr(madeUp) && same(replaced.bytes, encoded(true))) {
+                const replaces =
+                  "SGR form until 1005 is switched on, UTF-8 form after; a made-up mode leaves the SGR form"
+                return interactionResult("utf8-mouse-1005", replaces, observed)
+              }
+              return notTestedResult(
+                "Open: the same UTF-8 form came with mode 1005 on and off, and switching it on didn't clearly replace the SGR form",
+                observed,
+              )
+            }
+            if (!same(trackingReset.bytes, [97]) || !(oldFormStopsBefore || same(reset.bytes, encoded(false)))) {
               return invalidInteraction("UTF8 mouse reset coordinate/key or tracking-reset control failed", observed)
             }
             if (same(enabled.bytes, encoded(true))) return interactionResult("utf8-mouse-1005", expected, observed)
@@ -1052,6 +1394,7 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
   } finally {
     ctx.write("\x1b[?1000l\x1b[?1005l\x1b[?1006l")
     if (original) {
+      if (sideBarHidden) await input.toggleSideBar?.()
       await resizeWindow(original.width, original.height)
       const restoration = await poll((reading) => reading.cols === before.cols && reading.rows === before.rows)
       observed.restoration = restoration
@@ -1067,7 +1410,7 @@ export async function mouseTracking1000(ctx: TermProbeSource): Promise<ProbeCall
   if (!input || !readInput) {
     return methodUnavailable("Mouse tracking effect needs owned click injection and input readback")
   }
-  const readClick = () => clickThenKey(input, readInput)
+  const readClick = async () => (await clickThenKey(input, readInput))?.[0]
   const hasClick = (bytes: string | undefined) =>
     (bytes?.match(new RegExp(X10_OR_SGR_MOUSE.source, "g")) ?? []).some((report) =>
       isX10Mouse(report) ? report.charCodeAt(3) === 32 : sgrMouseButton(report) === 0 && report.endsWith("M"),
@@ -1140,6 +1483,13 @@ export async function sgrMouse1006(ctx: TermProbeSource): Promise<ProbeCallbackR
     const [offReports, onReports, restoredReports] = [reset, set, resetAgain].map((bytes) =>
       bytes?.match(new RegExp(X10_OR_SGR_MOUSE.source, "g")),
     )
+    const expected = "X10 click reports with 1006 reset, SGR with it set, then X10 again; plain a in every arm"
+    // Warp reports a click only in SGR form: nothing with 1006 off, SGR with it on, nothing once it is off again.
+    if (reset === "a" && resetAgain === "a" && onReports?.length && onReports.every((one) => SGR_MOUSE.test(one))) {
+      return ctx.insideMultiplexer
+        ? { ...methodUnavailable("Inside a multiplexer a click without a report decides nothing"), response }
+        : interactionResult("sgr-mouse-1006", "SGR click reports only with 1006 set; plain a in every arm", observed)
+    }
     if (!offReports?.length || !onReports?.length || !restoredReports?.length) {
       return { ...methodUnavailable("SGR mouse effect needs click reports followed by plain a in every arm"), response }
     }
@@ -1149,7 +1499,6 @@ export async function sgrMouse1006(ctx: TermProbeSource): Promise<ProbeCallbackR
         response,
       }
     }
-    const expected = "X10 click reports with 1006 reset, SGR with it set, then X10 again; plain a in every arm"
     return onReports.every((report) => SGR_MOUSE.test(report))
       ? interactionResult("sgr-mouse-1006", expected, observed)
       : unsupportedInteraction("sgr-mouse-1006", expected, observed)
@@ -1157,6 +1506,7 @@ export async function sgrMouse1006(ctx: TermProbeSource): Promise<ProbeCallbackR
 }
 
 export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  if (ctx.backendName === "warp") return warpDualScreenMouse(ctx, "move")
   const { input, readInput } = ctx
   const injectMove = input?.injectMove
   if (!input || !readInput || !injectMove) {
@@ -1198,6 +1548,16 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
         for (const x of points) await injectMove(x, y)
       })
     }
+    const readDrag = async (): Promise<{ reports?: string | undefined; error?: string }> => {
+      const { injectDrag } = input
+      if (!injectDrag) return { error: "this run cannot move the pointer with a button held" }
+      ctx.write("\x1b[?1002h")
+      try {
+        return { reports: await read(() => injectDrag(1)) }
+      } catch (error) {
+        return { error: String(error) }
+      }
+    }
     const reset = await readMotion(false)
     const set = await readMotion(true)
     const resetAgain = await readMotion(false)
@@ -1221,11 +1581,190 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
     }
     const expected =
       "buttonless movement reports only with 1003 set, after a measured 1000 click and with plain-a delivery in every arm"
-    return reports.length
-      ? interactionResult("all-motion-1003", expected, observed)
-      : unsupportedInteraction("all-motion-1003", expected, observed)
+    if (reports.length) return interactionResult("all-motion-1003", expected, observed)
+    // Silence is a No only when this row has seen the pointer move: a click proves the button, not the movement.
+    // Mode 1002 reports movement while a button is held (#34529, one rule on every system).
+    const drag = await readDrag()
+    const withDrag = { ...observed, drag }
+    if (!drag.reports?.match(new RegExp(SGR_MOUSE.source, "g"))?.some(isButtonEventMotion)) {
+      return {
+        ...methodUnavailable("No movement was reported with 1003 set, and none with a button held under 1002 either"),
+        response: JSON.stringify(withDrag),
+      }
+    }
+    return unsupportedInteraction("all-motion-1003", `${expected}; a drag under 1002 reports movement`, withDrag)
   } finally {
     ctx.write("\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l")
+  }
+}
+
+const altScrollMode = headlessDecrpmArm(1007, "altScroll", { requireReadback: true })
+export function libraryAltScroll1007(ctx: LibProbeSource): ProbeCallbackResult {
+  const stored = altScrollMode(ctx)
+  if (reportsDecidedOutcome(stored) || !ctx.encodeMouse || !ctx.capabilities.extensions.has("mouse-encoding"))
+    return stored
+  const encode = ctx.encodeMouse.bind(ctx)
+  const wheel = () => {
+    const bytes = encode({ x: 4, y: 2, button: "wheelUp", action: "press" })
+    return bytes === null ? null : String.fromCharCode(...bytes)
+  }
+  const cell = () => ctx.getCell(activeScreenRow(ctx, 0), 0).char
+  const mouseOff = "\x1b[?1000l\x1b[?1006l"
+  ctx.feed("\x1b[HM")
+  const main = cell()
+  let trial
+  try {
+    ctx.feed(ALT_SCREEN_SET + ALT_SCROLL_RESET)
+    const entered = cell()
+    ctx.feed("\x1b[HA")
+    const alternate = cell()
+    ctx.feed("\x1b[?1000h\x1b[?1006h")
+    const control = wheel()
+    ctx.feed(mouseOff)
+    const reset = wheel()
+    ctx.feed(ALT_SCROLL_SET)
+    const set = wheel()
+    ctx.feed(ALT_SCROLL_RESET)
+    const again = wheel()
+    trial = { entered, alternate, control, reset, set, again }
+  } finally {
+    ctx.feed(mouseOff + ALT_SCROLL_RESET + ALT_SCREEN_RESET)
+  }
+  const restored = cell()
+  const observed = { main, ...trial, restored, mode: stored.response }
+  const { control, reset, set, again } = trial
+  if (control !== "\x1b[<64;5;3M") return notTestedResult("The wheel control did not report row 3, column 5", observed)
+  const identity = ctx.runtimeIdentity
+  const quiet = reset === null && set === null && again === null
+  if (main !== "M" || trial.alternate !== "A" || restored !== "M") {
+    return notTestedResult("The alternate screen did not preserve the main screen marker", observed)
+  }
+  const expected = "The wheel sends up arrows only when mode 1007 is on in the alternate screen"
+  if (set && /^(?:\x1b\[A|\x1bOA)+$/.test(set)) {
+    if (!reset && !again) return interactionResult("alt-scroll-1007:4", expected, observed)
+    if (reset === set && again === set) return unsupportedInteraction("alt-scroll-1007:4", expected, observed)
+  }
+  // A mouse-report encoder cannot exercise the app's wheel handler. Require the control, both buffers
+  // and all three calls above before attributing that boundary to a reviewed library.
+  if (quiet && trial.entered !== "M") {
+    if (
+      ctx.backendName === "xterm" &&
+      identity?.engineVersion === "6.0.0" &&
+      auditedAdapterSources(identity, "xtermjsR0151")
+    )
+      return declaredUntestableResult(
+        "The headless xterm.js package sends mouse reports. With tracking off the app handles the wheel and would have to send arrow keys.",
+        observed,
+      )
+    if (ctx.backendName === "kitty" && identity?.engineVersion === "0.51.1" && auditedKittyIdentity(identity))
+      return declaredUntestableResult(
+        "Kitty’s screen library sends mouse reports. The app handles the wheel when mouse tracking is off.",
+        observed,
+      )
+  }
+  return notTestedResult("The wheel did not show a repeatable switch to up arrows", observed)
+}
+
+const ALT_SCROLL_NOTCHES = 5
+
+/** Pictures of twelve cells in the third row, or undefined where this run can't take any. */
+async function linePictures(ctx: TermProbeSource, id: string) {
+  const read = collectorRegionRead(ctx)
+  if (!read || ctx.captureKind === "text-cells") return undefined
+  const region = { top: 3, left: 1, bottom: 3, right: 12 }
+  const measured = await captureRegionGeometry(ctx, id, { region, sentinel: { row: 1, col: 1 }, cursorRow: 2 }, true)
+  if ("pass" in measured) return undefined
+  return async (label: string, otherBackground?: readonly [number, number, number]) =>
+    (
+      await read({
+        role: "control",
+        label: `${id}: ${label}`,
+        region,
+        ...(otherBackground && { otherBackground }),
+        ...(measured.geometry && { pixelGeometry: measured.geometry }),
+      })
+    ).regionDigest
+}
+
+const BACKGROUND_QUERY = "\x1b]11;?\x07"
+const BACKGROUND_REPLY = /\x1b\]11;rgb:([0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4})(?:\x07|\x1b\\)/i
+
+/** The color stack in a multiplexer whose outer log is read: does a background set after the push stay after the pop? */
+export async function muxColorStack(ctx: TermProbeSource, operation: "push" | "pop"): Promise<ProbeCallbackResult> {
+  const id = operation === "push" ? "modes.xtpushcolors" : "modes.xtpopcolors"
+  const background = async () => (await ctx.queryWithSentinelOutcome(BACKGROUND_QUERY, BACKGROUND_REPLY)).match?.[1]
+  const start = await background()
+  const picture = start === undefined ? undefined : await linePictures(ctx, id)
+  let seen: { start?: string; pictures?: object; answer?: string; afterPop?: string } = {
+    ...(start !== undefined && { start }),
+  }
+  if (start !== undefined && picture) {
+    const set = (color: string) => ctx.write(`\x1b]11;rgb:${color}\x07`)
+    const [other, rgb] = /^1010\/2a2a\/4343$/i.test(start)
+      ? (["4343/1010/2a2a", [0x43, 0x10, 0x2a]] as const)
+      : (["1010/2a2a/4343", [0x10, 0x2a, 0x43]] as const)
+    ctx.write("\x1b[0m\x1b[2J\x1b[1;1H")
+    beginCaptureLifecycle(ctx)
+    try {
+      const plain = await picture("starting background")
+      set(other)
+      const colored = await picture("another background", rgb)
+      set(start)
+      const back = await picture("starting background again")
+      ctx.write(MUX_COLOR_STACK_ROWS.push.write)
+      set(other)
+      ctx.write(MUX_COLOR_STACK_ROWS.pop.write)
+      // The answer comes after the pop, so the picture can't be from before it.
+      const answer = await background()
+      const popped = await picture("push, another background, pop", rgb)
+      const works = plain !== undefined && colored !== plain && back === plain
+      seen = {
+        start,
+        pictures: { plain, colored, back, popped },
+        ...(answer !== undefined && { answer }),
+        afterPop: !works
+          ? "the background didn't follow OSC 11"
+          : popped === colored && answer?.toLowerCase() === other
+            ? "the color stays"
+            : popped === plain
+              ? "the first color is back"
+              : "the picture and the answer don't agree",
+      }
+    } finally {
+      set(start)
+    }
+  }
+  const row = MUX_COLOR_STACK_ROWS[operation]
+  writeMuxOuterRow(ctx, row.write)
+  return waitingForOuterLog(row, seen)
+}
+
+/**
+ * Whether this terminal changes to the alternate screen and back, by picture, for one that does not answer the mode 1049
+ * question (Terminal.app). Text on the main screen must go away with the switch and come back the same. Called and left
+ * on the alternate screen.
+ */
+async function alternateScreenByPicture(ctx: TermProbeSource, id: string, inMultiplexer = false) {
+  if (ctx.insideMultiplexer && !inMultiplexer) return undefined
+  ctx.write(ALT_SCREEN_RESET)
+  try {
+    const picture = await linePictures(ctx, id)
+    if (!picture) return undefined
+    ctx.write("\x1b[0m\x1b[2J\x1b[3;1HMAIN SCREEN\x1b[1;1H")
+    beginCaptureLifecycle(ctx)
+    const main = await picture("main screen")
+    ctx.write(ALT_SCREEN_SET)
+    const alternate = await picture("alternate screen")
+    ctx.write(ALT_SCREEN_RESET)
+    const restored = await picture("main screen again")
+    return {
+      main,
+      alternate,
+      restored,
+      switches: main !== undefined && alternate !== undefined && alternate !== main && restored === main,
+    }
+  } finally {
+    ctx.write(ALT_SCREEN_SET)
   }
 }
 
@@ -1236,22 +1775,35 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
     return skippedDecModeFallback(ctx, 1007, "alt-scroll effect needs owned wheel injection and input readback")
   }
   const untilKey = new RegExp(`^(?:${ALT_SCROLL_OR_SGR.source})*a$`)
-  const wheel = async () =>
+  const wheel = async (notches = 1) =>
     (
-      await readInput(untilKey, 1000, async () => {
-        await input.injectClick(4)
+      await readInput(untilKey, 1000 + (notches - 1) * 250, async () => {
+        for (let notch = 0; notch < notches; notch++) await input.injectClick(4)
         await input.injectKey("a")
       })
     )?.[0]
-  ctx.write(ALT_SCREEN_SET + ALT_SCROLL_RESET)
-  try {
-    const control = await withMouseModes(ctx, wheel)
-    const reset = await wheel()
+  const arms = async (notches?: number) => {
+    const reset = await wheel(notches)
     ctx.write(ALT_SCROLL_SET)
-    const set = await wheel()
+    const set = await wheel(notches)
     ctx.write(ALT_SCROLL_RESET)
-    const again = await wheel()
-    const observed = { control, reset, set, again }
+    return { reset, set, again: await wheel(notches) }
+  }
+  ctx.write(ALT_SCREEN_SET + ALT_SCROLL_RESET)
+  let left = false
+  try {
+    // One notch may be less than a line. It then sends nothing whatever the mode says, and the rest adds to the next.
+    const first = await withMouseModes(ctx, () => wheel())
+    const partial = first === "a"
+    const control = partial ? await withMouseModes(ctx, () => wheel(ALT_SCROLL_NOTCHES)) : first
+    const one = partial ? undefined : await arms()
+    const quiet = one !== undefined && Object.values(one).every((read) => read === "a")
+    const more =
+      one && !(quiet && control !== undefined)
+        ? one
+        : { notches: ALT_SCROLL_NOTCHES, ...(await arms(ALT_SCROLL_NOTCHES)) }
+    const { reset, set, again } = more
+    const observed = { control, ...more }
     if (!control || !/^(?:\x1b\[<64;\d+;\d+M)+a$/.test(control)) {
       return notTestedResult(
         "The wheel-up control did not reach the pane as mouse reports followed by plain a",
@@ -1269,25 +1821,54 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
     }
     // The same arrows with the mode off, on and off again: 1007 changes nothing. Not inside a multiplexer, where an
     // outer program may make the arrows (Screen inside Kitty).
-    if (reset === set && set === again && arrows(set) && !ctx.insideMultiplexer) {
+    // Where notches add up to lines, their number differs from arm to arm while the key stays the same.
+    const sent = (read: string) => (partial ? read.replace(/(\x1b\[A|\x1bOA)\1*/, "$1") : read)
+    if (sent(reset) === sent(set) && sent(set) === sent(again) && arrows(set) && !ctx.insideMultiplexer) {
       return unsupportedInteraction("alt-scroll-1007:4", expected, observed)
+    }
+    // Inside a multiplexer the log of the terminal around it decides: with mouse reports on there and no 1007 passed on,
+    // that terminal sent reports, and the arrows are the multiplexer's own (@cpo/term 7522f0bd).
+    if (sent(reset) === sent(set) && sent(set) === sent(again) && arrows(set) && ctx.outerCommandLog === true) {
+      const pictures = await alternateScreenByPicture(ctx, "modes.alt-scroll-1007", true)
+      // #34529 Piece 50 step 2 (@cpo/term): GNU Screen as delivered has no second screen, so all three pictures
+      // are present and equal; for Screen only, proceed to the outer log when that holds.
+      const screenSingleScreen =
+        ctx.mux === "screen" &&
+        pictures !== undefined &&
+        pictures.main !== undefined &&
+        pictures.alternate !== undefined &&
+        pictures.restored !== undefined &&
+        pictures.alternate === pictures.main &&
+        pictures.restored === pictures.main
+      const seen = {
+        ...observed,
+        ...(pictures && { pictures }),
+        ...(screenSingleScreen && { screenSingleScreen: true }),
+      }
+      if (!pictures?.switches && !screenSingleScreen) {
+        return notTestedResult("The run could not verify that the wheel stimulus ran in the alternate screen", seen)
+      }
+      // The two controls belong on the main screen: leaving the alternate one could take them away undrawn.
+      ctx.write(ALT_SCROLL_RESET + ALT_SCREEN_RESET)
+      left = true
+      writeMuxOuterControls(ctx)
+      return waitingForOuterLog(MUX_ALT_SCROLL_ROW, seen)
     }
     // The same quiet answer every time is what an alternate screen that is not on looks like: the mode question decides.
     if (reset === "a" && set === "a" && again === "a") {
       const alternate = await ctx.queryMode(1049)
-      return alternate === "set"
-        ? unsupportedInteraction("alt-scroll-1007:4", expected, { ...observed, alternate })
-        : notTestedResult("The run could not verify that the wheel stimulus ran in the alternate screen", {
-            ...observed,
-            alternate,
-          })
+      const pictures = alternate === "set" ? undefined : await alternateScreenByPicture(ctx, "modes.alt-scroll-1007")
+      const seen = { ...observed, alternate, ...(pictures && { pictures }) }
+      return alternate === "set" || pictures?.switches
+        ? unsupportedInteraction("alt-scroll-1007:4", expected, seen)
+        : notTestedResult("The run could not verify that the wheel stimulus ran in the alternate screen", seen)
     }
     return notTestedResult(
       "The wheel sent the same answer with mode 1007 off, on and off again in a form this test does not decide, or a different answer in one arm",
       observed,
     )
   } finally {
-    ctx.write(ALT_SCROLL_RESET + ALT_SCREEN_RESET)
+    if (!left) ctx.write(ALT_SCROLL_RESET + ALT_SCREEN_RESET)
   }
 }
 
@@ -1402,19 +1983,28 @@ async function urxvtMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     )
     ctx.write(URXVT_CLICK_SETUP)
     try {
-      const report = (await readInput(URXVT_X10_OR_SGR_MOUSE, 1000, () => input.injectClick(1)))?.[0]
+      const clicked = await readInput(URXVT_X10_OR_SGR_MOUSE, 1000, () => input.injectClick(1))
+      const report = clicked?.[0]
+      const expected =
+        "OS XTEST click report under 1015 as CSI btn;x;yM without < and with the 32 button offset, after a successful 1000+1006 delivery control"
       if (!report) {
+        // The same click once more with a key behind it: the key alone says the click went unreported, not lost.
+        const again = ctx.insideMultiplexer ? undefined : await clickThenKey(input, readInput)
+        const read = again?.[0]
+        if (read === "a") {
+          const observed = { mode: "1015", control, report: null, read }
+          return unsupportedInteraction("urxvt-mouse:1", expected, observed, after(URXVT_CLICK_SETUP, again))
+        }
         throw new Error(
           "XTEST 1015 urxvt-mouse click did not reach the app after a successful 1000+1006 delivery control",
         )
       }
       const observed = { mode: "1015", control, report }
-      const expected =
-        "OS XTEST click report under 1015 as CSI btn;x;yM without < and with the 32 button offset, after a successful 1000+1006 delivery control"
+      const decided = after(URXVT_CLICK_SETUP, clicked)
       if (isUrxvtMouse(report)) {
-        return interactionResult("urxvt-mouse:1", expected, observed)
+        return interactionResult("urxvt-mouse:1", expected, observed, decided)
       }
-      return unsupportedInteraction("urxvt-mouse:1", expected, observed)
+      return unsupportedInteraction("urxvt-mouse:1", expected, observed, decided)
     } finally {
       ctx.write(URXVT_MOUSE_RESET)
     }
@@ -1439,7 +2029,8 @@ async function x10Mouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   )
   ctx.write(X10_MOUSE_SET)
   try {
-    const read = await clickThenKey(input, readInput)
+    const key = await clickThenKey(input, readInput)
+    const read = key?.[0]
     const expected = "OS XTEST click report under 9 alone as CSI M plus three bytes after 1000+1006 delivery control"
     if (read === undefined) {
       return {
@@ -1453,9 +2044,10 @@ async function x10Mouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     const observed = { mode: "9", control, read, report }
     // #32569 (@cto third-table ruling 2026-11-06): the delivery control passed, so a click with no report is
     // Unsupported. The key pressed after the click arrived, so the report is absent and not late (#44175 row 4).
-    if (report === null) return unsupportedInteraction("x10-mouse:1", expected, observed)
+    const decided = after(X10_MOUSE_SET, key)
+    if (report === null) return unsupportedInteraction("x10-mouse:1", expected, observed, decided)
     if (isX10Mouse(report)) {
-      return interactionResult("x10-mouse:1", expected, observed)
+      return interactionResult("x10-mouse:1", expected, observed, decided)
     }
     return invalidInteraction(
       "input.x10-mouse: the click under mode 9 got an SGR report with 1000 and 1006 reset, which is neither the X10 report nor its absence",
@@ -1466,7 +2058,198 @@ async function x10Mouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   }
 }
 
+const WARP_ALT_SCREEN_ONLY_NOTE = "Warp reports these moves only while a program uses the second screen."
+
+/**
+ * #34529 Piece 97: Warp's AltScreenElement reports 1002 drags and 1003 moves, whereas normal-screen BlockListElement
+ * drops buttonless moves and traps LeftDrag inside is_terminal_selecting. Prove delivery on the second screen first,
+ * clear any open selection on the normal screen, then measure 3 normal gestures and mode-off silence on both screens.
+ */
+async function warpDualScreenMouse(ctx: TermProbeSource, kind: "drag" | "move"): Promise<ProbeCallbackResult> {
+  const { input, readInput } = ctx
+  const mode = kind === "drag" ? "1002" : "1003"
+  const injectDrag = input?.injectDrag
+  const injectMove = input?.injectMove
+  if (!input || !readInput || !injectDrag || (kind === "move" && !injectMove)) {
+    return methodUnavailable(`Warp ${mode} dual-screen read needs owned drag, move, key injection and input readback`)
+  }
+  const geom = kind === "move" ? ctx.captureGeometry?.geometry : undefined
+  if (
+    kind === "move" &&
+    (!geom ||
+      !validSize(geom.cellWidth, 1) ||
+      !validSize(geom.cellHeight, 1) ||
+      !validSize(geom.textWidth, 3 * geom.cellWidth) ||
+      !validSize(geom.textHeight, geom.cellHeight))
+  ) {
+    return replyFailure("All-motion effect needs measured window geometry with room for two different cells")
+  }
+  const moveY = geom ? Math.floor(geom.textHeight / 2) : 0
+  const moveXs = geom
+    ? [Math.floor(geom.textWidth / 2 - geom.cellWidth), Math.floor(geom.textWidth / 2 + geom.cellWidth)]
+    : [0, 0]
+  const querySize = async (): Promise<{ rows: number; cols: number } | null> => {
+    const match = await ctx.query("\x1b[18t", /\x1b\[8;(\d+);(\d+)t/)
+    if (!match) return null
+    const rows = Number(match[1])
+    const cols = Number(match[2])
+    return Number.isInteger(rows) && rows > 0 && Number.isInteger(cols) && cols > 0 ? { rows, cols } : null
+  }
+  const record = {
+    mode,
+    ...(kind === "move" ? { points: moveXs, y: moveY } : {}),
+    sizes: {
+      before: null as { rows: number; cols: number } | null,
+      alt: null as { rows: number; cols: number } | null,
+      after: null as { rows: number; cols: number } | null,
+    },
+    altScreen: { on: [] as string[], off: "" },
+    normalScreen: { clearingDrag: "", on: [] as string[], off: "" },
+  }
+  const open = (reason: string) => notTestedResult(`Open: ${reason}`, record)
+  record.sizes.before = await querySize()
+  if (!record.sizes.before) return open("window size question (CSI 18 t) unanswered before mouse test")
+  let onAltScreen = false
+  let fail: string | undefined
+  const syncPos = async (where: string) => {
+    if ((await ctx.queryCursorPosition()) !== null) return true
+    fail ??= `position question unanswered ${where}`
+    return false
+  }
+  // A report from a cell the screen doesn't have means that its own size answer is wrong, so nothing is decided by it.
+  const capture = async (
+    where: string,
+    act: () => Promise<void>,
+    size = record.sizes.before!,
+  ): Promise<string | undefined> => {
+    if (!(await syncPos(`before ${where}`))) return undefined
+    const raw = ctx.readInjected
+      ? await ctx.readInjected(/a$/, 2000, act).then((out) => (out.raw.endsWith("a") ? out.raw : undefined))
+      : (await readInput(/[\s\S]*a$/, 2000, act))?.[0]
+    if (raw === undefined) fail = `${where} did not end with key a`
+    const cells = (raw?.match(new RegExp(SGR_MOUSE.source, "g")) ?? []).map(sgrMouseCoords)
+    if (cells.some((cell) => cell && (cell.x < 1 || cell.x > size.cols || cell.y < 1 || cell.y > size.rows))) {
+      fail ??= `${where} came from a cell outside the ${size.cols}x${size.rows} the screen gave as its size`
+    }
+    return raw
+  }
+  const dragAct = async () => {
+    await injectDrag(1)
+    await input.injectKey("a")
+  }
+  const gestureAct = (i: number) =>
+    kind === "drag"
+      ? dragAct
+      : async () => {
+          await injectMove!(moveXs[i % 2]!, moveY)
+          await input.injectKey("a")
+        }
+  const modeOn = `\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?${mode}h\x1b[?1006h`
+  const modeOff = `\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l`
+
+  try {
+    ctx.write("\x1b[?1049h")
+    onAltScreen = true
+    if (await syncPos("after entering the second screen")) {
+      const alt = (record.sizes.alt = await querySize())
+      if (!alt) fail = "window size question (CSI 18 t) unanswered on the second screen"
+      // Two points four cells apart must fit, as in the start-up check (proofPoints).
+      else if (alt.cols < 5 || alt.rows < 5) fail = `the second screen gave ${alt.cols}x${alt.rows} as its size`
+      else ctx.write(modeOn)
+      for (let i = 0; i < 2 && !fail; i++) {
+        record.altScreen.on.push((await capture(`second-screen gesture ${i + 1}`, gestureAct(i), alt!)) ?? "")
+      }
+      if (!fail) {
+        ctx.write(modeOff)
+        record.altScreen.off = (await capture("second-screen mode-off gesture", gestureAct(0), alt!)) ?? ""
+      }
+      ctx.write("\x1b[?1049l")
+      onAltScreen = false
+      if (!fail && (await syncPos("after leaving the second screen"))) {
+        ctx.write(modeOn)
+        record.normalScreen.clearingDrag = (await capture("normal-screen clearing drag", dragAct)) ?? ""
+        for (let i = 0; i < 3 && !fail; i++) {
+          record.normalScreen.on.push((await capture(`normal-screen gesture ${i + 1}`, gestureAct(i))) ?? "")
+        }
+        if (!fail) {
+          ctx.write(modeOff)
+          record.normalScreen.off = (await capture("normal-screen mode-off gesture", gestureAct(3))) ?? ""
+        }
+      }
+    }
+  } finally {
+    // A failed write or a missing answer: nobody knows which screen the next test would draw on, so the run ends here.
+    let failure: unknown
+    const back = await (async () => {
+      ctx.write(onAltScreen ? `${modeOff}\x1b[?1049l` : modeOff)
+      return ctx.queryCursorPosition()
+    })().catch((error: unknown) => ((failure = error), null))
+    if (back === null) {
+      throw restoreRefused(`Warp ${mode}: the way back to the normal screen wasn't confirmed, so the run stops`, failure)
+    }
+  }
+  if (fail) return open(fail)
+  record.sizes.after = await querySize()
+  if (!record.sizes.after) return open("window size question (CSI 18 t) unanswered after mouse test")
+  if (record.sizes.after.rows !== record.sizes.before.rows || record.sizes.after.cols !== record.sizes.before.cols) {
+    return open("window size changed during mouse test")
+  }
+  if (record.altScreen.off !== "a" || record.normalScreen.off !== "a") {
+    return open("mode-off gesture emitted bytes other than key a")
+  }
+
+  const sgrPattern = new RegExp(SGR_MOUSE.source, "g")
+  const parseSgr = (raw: string): string[] | null => {
+    if (!raw.endsWith("a")) return null
+    const body = raw.slice(0, -1)
+    const parts = body.match(sgrPattern) ?? []
+    return parts.join("") === body ? parts : null
+  }
+  const inspect = (raw: string) => {
+    const parts = parseSgr(raw)
+    if (!parts) return null
+    if (kind === "move") {
+      if (parts.some((p) => !p.endsWith("M") || sgrMouseButton(p) !== 35)) return null
+      return { moves: parts.length, end: parts.length > 0 ? sgrMouseCoords(parts[parts.length - 1]!) : undefined }
+    }
+    if (parts.length < 2) return null
+    const [first, last] = [parts[0]!, parts[parts.length - 1]!]
+    if (!first.endsWith("M") || sgrMouseButton(first) !== 0 || !last.endsWith("m") || sgrMouseButton(last) !== 0) {
+      return null
+    }
+    const [from, to] = [sgrMouseCoords(first), sgrMouseCoords(last)]
+    if (!from || !to || (from.x === to.x && from.y === to.y)) return null
+    const middle = parts.slice(1, -1)
+    if (middle.some((p) => !p.endsWith("M") || sgrMouseButton(p) !== 32)) return null
+    return { moves: middle.length, end: to }
+  }
+
+  const alt = record.altScreen.on.map(inspect)
+  if (alt.some((entry) => !entry || entry.moves < 1)) return open(`second-screen ${mode} control missed moves`)
+  if (alt[0]!.end && alt[1]!.end && alt[0]!.end.x === alt[1]!.end.x && alt[0]!.end.y === alt[1]!.end.y) {
+    return open(`second-screen ${mode} gestures did not reach two different cells`)
+  }
+  const normal = record.normalScreen.on.map(inspect)
+  if (normal.some((entry) => !entry)) return open(`normal-screen ${mode} gesture did not arrive cleanly`)
+  const expected =
+    kind === "drag"
+      ? "Warp reports button-held drags on both the normal screen and the second screen"
+      : "Warp reports buttonless mouse moves on both the normal screen and the second screen"
+  const action = kind === "drag" ? "button-event-mouse:warp-dual-screen" : "all-motion-1003:warp-dual-screen"
+  if (normal.every((entry) => entry!.moves >= 1)) return interactionResult(action, expected, record)
+  if (normal.every((entry) => entry!.moves === 0)) {
+    const result = unsupportedInteraction(action, expected, record)
+    return {
+      ...result,
+      note: WARP_ALT_SCREEN_ONLY_NOTE,
+      observation: { ...result.observation, note: WARP_ALT_SCREEN_ONLY_NOTE },
+    }
+  }
+  return open(`normal-screen ${mode} gestures disagreed on whether moves arrived`)
+}
+
 async function buttonEventMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  if (ctx.backendName === "warp") return warpDualScreenMouse(ctx, "drag")
   const input = ctx.input
   const readInput = ctx.readInput
   if (!input || !readInput) {
@@ -1503,6 +2286,10 @@ async function buttonEventMouse(ctx: TermProbeSource): Promise<ProbeCallbackResu
         "OS XTEST drag report under 1002 as SGR motion (Pb+32) before the release after 1000+1006 delivery control"
       if (report.endsWith("M") && isButtonEventMotion(report)) {
         return interactionResult("button-event-mouse:1", expected, observed)
+      }
+      const [from, to] = [sgrMouseCoords(control), sgrMouseCoords(report)]
+      if (!from || !to || (from.x === to.x && from.y === to.y)) {
+        return notTestedResult("The release came from the cell of the press, so the drag never moved", observed)
       }
       return unsupportedInteraction("button-event-mouse:1", expected, observed)
     } finally {
@@ -1547,7 +2334,8 @@ async function pixelMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     }
     ctx.write(PIXEL_MOUSE_SET)
     try {
-      const report = (await readInput(SGR_MOUSE, 1000, () => input.injectClick(1)))?.[0]
+      const read = await readInput(SGR_MOUSE, 1000, () => input.injectClick(1))
+      const report = read?.[0]
       if (!report) {
         throw new Error(
           "XTEST 1016 pixel-mouse click did not reach the app after a successful 1000+1006 delivery control",
@@ -1565,10 +2353,11 @@ async function pixelMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
         return notTestedResult("pixel-mouse target is not a button-1 event", observed)
       }
       const expected = "OS XTEST click report under 1016 with pixel coordinates after 1000+1006 delivery control"
+      const decided = after(PIXEL_MOUSE_SET, read)
       if (pixelCoordsWithin(control, report, measured.geometry)) {
-        return interactionResult("pixel-mouse:1", expected, observed)
+        return interactionResult("pixel-mouse:1", expected, observed, decided)
       }
-      return unsupportedInteraction("pixel-mouse:1", expected, observed)
+      return unsupportedInteraction("pixel-mouse:1", expected, observed, decided)
     } finally {
       ctx.write(PIXEL_MOUSE_RESET)
     }
@@ -1602,6 +2391,9 @@ async function xtestClick(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   })
 }
 
+/** More than this many notches without a report is a wheel that isn't reported. */
+const WHEEL_NOTCHES = 12
+
 async function xtestWheel(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const readInput = ctx.readInput
@@ -1613,7 +2405,13 @@ async function xtestWheel(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       SGR_MOUSE,
       "XTEST delivery control failed: click under 1000+1006 did not reach the app",
     )
-    const report = (await readInput(SGR_MOUSE, 1000, () => input.injectClick(4)))?.[0]
+    // One notch may be less than a line: VS Code's terminal adds small steps up and reports once they make one.
+    let report: string | undefined
+    let notches = 0
+    while (!report && notches < WHEEL_NOTCHES) {
+      notches++
+      report = (await readInput(SGR_MOUSE, notches === 1 ? 1000 : 250, () => input.injectClick(4)))?.[0]
+    }
     if (!report) {
       throw new Error("XTEST wheel did not reach the app after a successful 1000+1006 delivery control")
     }
@@ -1622,6 +2420,7 @@ async function xtestWheel(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       mode: "1000+1006",
       control,
       report,
+      ...(notches > 1 && { notches }),
     }
     return /^\x1b\[<64;\d+;\d+M$/.test(report)
       ? interactionResult("xtest-wheel:4", expected, observed)
@@ -1662,7 +2461,7 @@ async function kittyClickEvents(ctx: TermProbeSource): Promise<ProbeCallbackResu
     // End any earlier prompt before checking that ordinary mouse reporting is off.
     ctx.write(`${KITTY_CLICK_END}\x1b[${point.y};1H\x1b[2K`)
     // #44175 row 4: both reads end on a key. The collector clicks only once the terminal has read what we wrote.
-    const unmarked = await clickThenKey(input, readInput, ANYTHING_THEN_KEY, KITTY_CLICK_INTERVAL_MS)
+    const unmarked = (await clickThenKey(input, readInput, ANYTHING_THEN_KEY, KITTY_CLICK_INTERVAL_MS))?.[0]
     if (unmarked === undefined) {
       return {
         ...methodUnavailable(KEY_AFTER_CLICK_MISSING),
@@ -1684,8 +2483,10 @@ async function kittyClickEvents(ctx: TermProbeSource): Promise<ProbeCallbackResu
     }
     // The marker spans the click cell on the click row and leaves the cursor at the prompt end.
     const pad = " ".repeat(Math.max(0, point.x - 2))
-    ctx.write(`\x1b[${point.y};1H${KITTY_CLICK_START}$ ${pad}`)
-    const read = await clickThenKey(input, readInput, ANYTHING_THEN_KEY, KITTY_CLICK_INTERVAL_MS)
+    const prompt = `\x1b[${point.y};1H${KITTY_CLICK_START}$ ${pad}`
+    ctx.write(prompt)
+    const key = await clickThenKey(input, readInput, ANYTHING_THEN_KEY, KITTY_CLICK_INTERVAL_MS)
+    const read = key?.[0]
     if (read === undefined) {
       return {
         ...methodUnavailable(KEY_AFTER_CLICK_MISSING),
@@ -1694,7 +2495,8 @@ async function kittyClickEvents(ctx: TermProbeSource): Promise<ProbeCallbackResu
     }
     const report = SGR_MOUSE_PRESS.exec(read)?.[0] ?? null
     const observed = { ...observedBase, unmarked, negativeControl, read, report }
-    if (!report) return unsupportedInteraction("kitty-click-events:1", expected, observed)
+    const decided = after(prompt, key)
+    if (!report) return unsupportedInteraction("kitty-click-events:1", expected, observed, decided)
     const reported = sgrMouseCoords(report)
     if (sgrMouseButton(report) !== 0 || !reported || reported.x !== point.x || reported.y !== point.y) {
       return {
@@ -1792,38 +2594,41 @@ function mouseReportLib(ctx: LibProbeSource, kind: LibraryMouseKind): ProbeCallb
   }
   const encode = (input: LibMouseEvent) => {
     if (input.button === "left" && input.action === "press") held = input
-    return decodeMouseReport(encodeMouse(input))
+    return encodeMouse(input)
   }
   ctx.feed(reset)
   try {
-    const negativeControl = encode(event)
+    const negativeControl = decodeMouseReport(encode(event))
     if (negativeControl !== null) throw new Error("Mouse encoding emitted a report with tracking reset")
     if (release() !== null) throw new Error("Mouse encoding emitted a report with tracking reset")
-    ctx.feed(`\x1b[?${tracking}h${encoding}`)
+    const setting = `\x1b[?${tracking}h${encoding}`
+    ctx.feed(setting)
     const enabled = ctx.getMode("mouseTracking")
     if (enabled === null) {
       return notTestedResult(`adapter binding ${ctx.backendName}: mouseTracking unavailable`, { tracking: null })
     }
     if (kind === "button") encode({ ...event, x: 3, action: "press" })
-    const report = encode(event)
+    const bytes = encode(event)
+    const report = decodeMouseReport(bytes)
+    const decided = after(setting, bytes)
     const observed = { tracking: enabled, negativeControl, report }
     if ((kind === "pixel" || kind === "urxvt") && ctx.backendName === "vt100-rust") {
       // A former source-negative site: shared encoder bytes are instrument output, not engine evidence (#32246).
       return notTestedResult(NO_SAME_PATH_CONTROL, observed)
     }
-    if (enabled && report === expected) return interactionResult(`mouse-encoding:${kind}`, expected, observed)
+    if (enabled && report === expected) return interactionResult(`mouse-encoding:${kind}`, expected, observed, decided)
     release()
     ctx.feed(reset)
     ctx.feed("\x1b[?1000h\x1b[?1006h")
     const controlTracking = ctx.getMode("mouseTracking")
-    const controlReport = encode({ x: 4, y: 2, button: "left", action: "press" })
+    const controlReport = decodeMouseReport(encode({ x: 4, y: 2, button: "left", action: "press" }))
     release()
     ctx.feed(reset)
     const controlled = { ...observed, controlTracking, controlReport }
     if (controlTracking !== true || controlReport !== "\x1b[<0;5;3M") {
       return notTestedResult(NO_SAME_PATH_CONTROL, controlled)
     }
-    return unsupportedInteraction(`mouse-encoding:${kind}`, expected, controlled)
+    return unsupportedInteraction(`mouse-encoding:${kind}`, expected, controlled, decided)
   } catch (error) {
     failed = true
     primary = error
@@ -1912,7 +2717,7 @@ function kittyClickEventsLib(ctx: LibProbeSource): ProbeCallbackResult {
   if (ctx.backendName === "kitty") {
     if (hasAuditedOscInterfaceAbsence(ctx, "host-effect-h4")) {
       return declaredUntestableResult(
-        "Untestable: Kitty 0.49.2 keeps click_events in its C screen state and handles the click in Window, which a library run does not have.",
+        "Untestable: Kitty keeps click_events in its C screen state and handles the click in Window, which a library run does not have.",
         { backend: ctx.backendName, storedClickEvents: false },
       )
     }
@@ -1922,6 +2727,17 @@ function kittyClickEventsLib(ctx: LibProbeSource): ProbeCallbackResult {
         storedClickEvents: false,
       },
     )
+  }
+  if (ctx.backendName === "ghostty-native") {
+    // Its mouse encoder reads the mouse modes only, so its silence says nothing about click_events (#45888). Read in
+    // Ghostty's source: Terminal.zig stores the option, Surface.zig, the app's window, sends the click.
+    if (hasAuditedOscInterfaceAbsence(ctx, "ghostty-native-d2")) {
+      return declaredUntestableResult(
+        "Untestable: Ghostty's library stores click_events, but only Surface acts on a click, and Surface is the app.",
+        { backend: ctx.backendName, storedClickEvents: true },
+      )
+    }
+    return notTestedResult(NO_SAME_PATH_CONTROL, { storedClickEvents: true })
   }
   if (ctx.backendName === "vterm") {
     return notTestedResult(NO_SAME_PATH_CONTROL, { storedClickEvents: false })

@@ -6,9 +6,19 @@
  * @reach fs-walk vendor/terminfo.dev/.github/workflows/macos-measurement.yml vendor/terminfo.dev/.github/workflows/windows-measurement.yml
  * @testonly none
  */
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, dirname, join, matchesGlob } from "node:path"
+import { basename, dirname, join, matchesGlob, relative } from "node:path"
 import { runInNewContext } from "node:vm"
 import { createHash } from "node:crypto"
 import { spawnSync, type SpawnSyncReturns } from "node:child_process"
@@ -16,6 +26,7 @@ import { parse, stringify } from "yaml"
 import { shellQuote } from "../packages/terminfo.dev/src/daemon-client.ts"
 import { prepareCliLaunch } from "../packages/admin/src/app.ts"
 import { censusDarwinWindows } from "../packages/terminfo.dev/src/darwin-capture.ts"
+import { readTerminalChildEnvironment } from "../packages/terminfo.dev/src/terminal-child-environment.ts"
 import { parseNonDefaultSetting } from "../packages/run-parser/src/index.ts"
 import { expect, test } from "vitest"
 
@@ -187,9 +198,10 @@ test("the Windows qualification recipient is one age1 recipient or one ssh-ed255
 })
 
 // #33321: macOS Bash 3.2 failed on unmatched apostrophes in command-substitution JS comments.
-// Paired quotes in ITERM_STARTUP already worked; this checks comment-local imbalance, not all quotes.
+// #34529: it reads the whole text there, code included, as if it were shell: a quote without its partner or a closing
+// parenthesis too many ("a)") ends the substitution early, and no app starts.
 // Local Bash 5 accepts the broken comments, so syntax-only checks here missed the hosted failure.
-test("hosted Mac scripts parse and keep command-substitution comments compatible with Bash 3.2", () => {
+test("hosted Mac scripts parse and keep command-substitution text compatible with Bash 3.2", () => {
   const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
   const steps = workflow.jobs["measure-macos"].steps as { name: string; run?: string }[]
   let checkedBodies = 0
@@ -199,9 +211,17 @@ test("hosted Mac scripts parse and keep command-substitution comments compatible
     expect(result.status, `${step.name}: ${result.stderr}`).toBe(0)
     for (const body of step.run.matchAll(/\$\(cat <<'([^']+)'\n([\s\S]*?)\n\1\n\s*\)/gu)) {
       checkedBodies++
-      const comments = body[2]!.split("\n").filter((line) => /^\s*\/\//u.test(line))
-      const unmatchedComments = comments.filter((line) => (line.match(/'/gu)?.length ?? 0) % 2 !== 0)
-      expect(unmatchedComments, `${step.name}: Bash 3.2 unmatched comment quotes`).toEqual([])
+      let open = 0
+      const refused = body[2]!.split("\n").filter((line) => {
+        let early = false
+        for (const mark of line.match(/[()]/gu) ?? []) {
+          open += mark === "(" ? 1 : -1
+          if (open < 0) [early, open] = [true, 0]
+        }
+        return early || (line.match(/'/gu)?.length ?? 0) % 2 !== 0
+      })
+      expect(refused, `${step.name}, ${body[1]}: quote or parenthesis without its partner, for Bash 3.2`).toEqual([])
+      expect(open, `${step.name}, ${body[1]}: parenthesis left open, for Bash 3.2`).toBe(0)
     }
   }
   expect(checkedBodies).toBeGreaterThan(0)
@@ -236,6 +256,35 @@ test("iTerm2's keypad setting reaches its profile only when the run asks for it"
     }
     expect(profileFor("false")).not.toHaveProperty("Application Keypad Allowed")
     expect(profileFor("true")).toEqual({ ...profileFor("false"), "Application Keypad Allowed": true })
+
+    // #34529 piece 16: iTerm2 dynamic profile takes JetBrainsMono-Regular for ligatures and turns on ASCII Ligatures only when named.
+    const settings = JSON.parse(readFileSync(join(root, "packages/admin/src/non-default-settings.json"), "utf8"))
+    writeFileSync(join(home, "setting.json"), JSON.stringify(settings["iterm2-font-ligatures"]))
+    const profileWith = (extra: Record<string, string>) => {
+      const r = spawnSync("/bin/bash", ["-euo", "pipefail"], {
+        input: arm,
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          HOME: home,
+          OUT: home,
+          GITHUB_OUTPUT: join(home, "output"),
+          ITERM_KEYPAD_ALLOWED: "false",
+          ...extra,
+        },
+      })
+      expect(r.status, r.stderr).toBe(0)
+      return JSON.parse(readFileSync(join(home, "iterm2-dynamic-profile.json"), "utf8")).Profiles[0]
+    }
+    const fontOnly = profileWith({ TERMINFO_LIGATURE_FONT_POSTSCRIPT: "JetBrainsMono-Regular" })
+    expect(fontOnly["Normal Font"]).toBe("JetBrainsMono-Regular 12")
+    expect(fontOnly).not.toHaveProperty("ASCII Ligatures")
+    const ligOn = profileWith({
+      TERMINFO_LIGATURE_FONT_POSTSCRIPT: "JetBrainsMono-Regular",
+      RUN_SETTING: "iterm2-font-ligatures",
+    })
+    expect(ligOn["Normal Font"]).toBe("JetBrainsMono-Regular 12")
+    expect(ligOn["ASCII Ligatures"]).toBe(true)
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
@@ -249,7 +298,8 @@ test("a setting is turned on only for its own app and tests, and the collector g
   const between = (from: string, to: string) =>
     launch.slice(launch.indexOf(from), launch.indexOf(to, launch.indexOf(from)))
   const choose = between('SETTING_STORE=""', 'cat > "$COMMAND_PATH"')
-  const handOver = between("if [ -n '${SETTING_STORE:+set}' ]", "printf 'phase=entry")
+  const handOver = between("if [ -n '${SETTING_STORE:+set}' ]", "# Parse receipt custody")
+  expect(launch.indexOf("if [ -n '${SETTING_STORE:+set}' ]")).toBeGreaterThan(launch.indexOf("collector-ready"))
   const home = mkdtempSync(join(tmpdir(), "tf-run-setting-"))
   try {
     mkdirSync(join(home, ".config/ghostty"), { recursive: true })
@@ -266,11 +316,12 @@ test("a setting is turned on only for its own app and tests, and the collector g
         encoding: "utf8",
         env: { PATH: process.env.PATH, HOME: home, OUT: home, APPARATUS: home, ...env },
       })
-    const run = (setting: string, app: string, ids: string[] | null) =>
+    const run = (setting: string, app: string, ids: string[] | null, extraEnv: Record<string, string> = {}) =>
       bash(`${choose}\ncat <<SCRIPT\n${handOver}\nprintenv TERMINFO_NON_DEFAULT_SETTING || echo none\nSCRIPT\n`, {
         RUN_SETTING: setting,
         APP_ID: app,
         PROBE_IDS: JSON.stringify(ids),
+        ...extraEnv,
       })
     const read = ["extensions.osc52-read"]
     const erase = ["erase.screen.scrollback"]
@@ -289,8 +340,226 @@ test("a setting is turned on only for its own app and tests, and the collector g
       expect(() => parseNonDefaultSetting(JSON.parse(stdout), "run")).toThrow(/launchEvidence/)
     }
     expect(run("iterm2-clear-history", "iterm2", erase).stdout).toContain("defaults read com.googlecode.iterm2")
+    const blink = ["sgr.blink"]
+    for (const [settingName, appId, prefix] of [
+      ["com.microsoft.VSCode-text-blinking", "com.microsoft.VSCode", "vscode"],
+      ["cursor-text-blinking", "cursor", "cursor"],
+    ] as const) {
+      const runDir = join(home, `${prefix}-run`)
+      const runId = "c".repeat(32)
+      const userDir = join(runDir, `${prefix}-${runId}`, "User")
+      mkdirSync(userDir, { recursive: true })
+      const settingsFile = join(userDir, "settings.json")
+      writeFileSync(join(home, "editor-launch.json"), JSON.stringify({ appId, run: { id: runId, directory: runDir } }))
+      writeFileSync(settingsFile, JSON.stringify({ "update.mode": "none", "terminal.integrated.textBlinking": true }))
+      const editor = run(settingName, appId, blink)
+      expect(editor.status, editor.stderr).toBe(0)
+      expect(parseNonDefaultSetting(JSON.parse(bash(editor.stdout).stdout), "run")).toMatchObject({
+        setting: "terminal.integrated.textBlinking",
+        value: "true",
+        default: "off",
+        features: ["sgr.blink"],
+        launchEvidence: JSON.stringify({ "update.mode": "none", "terminal.integrated.textBlinking": true }),
+      })
+      for (const held of [
+        JSON.stringify({ "update.mode": "none" }),
+        JSON.stringify({ "update.mode": "none", "terminal.integrated.textBlinking": false }),
+      ]) {
+        writeFileSync(settingsFile, held)
+        const { stdout } = bash(editor.stdout, {}, "-u")
+        expect(() => parseNonDefaultSetting(JSON.parse(stdout), "run")).toThrow(/launchEvidence/)
+      }
+      const otherApp = appId === "cursor" ? "com.microsoft.VSCode" : "cursor"
+      expect(run(settingName, otherApp, blink).stderr).toContain("launch refused")
+      expect(run(settingName, appId, [...blink, "sgr.bold"]).stderr).toContain("launch refused")
+      expect(run(settingName, appId, null).stderr).toContain("launch refused")
+    }
+    const ligatures = ["extensions.font-ligatures"]
+    for (const [settingName, appId, prefix] of [
+      ["com.microsoft.VSCode-font-ligatures", "com.microsoft.VSCode", "vscode"],
+      ["cursor-font-ligatures", "cursor", "cursor"],
+    ] as const) {
+      const runDir = join(home, `${prefix}-lig-run`)
+      const runId = "e".repeat(32)
+      const userDir = join(runDir, `${prefix}-${runId}`, "User")
+      mkdirSync(userDir, { recursive: true })
+      const settingsFile = join(userDir, "settings.json")
+      writeFileSync(join(home, "editor-launch.json"), JSON.stringify({ appId, run: { id: runId, directory: runDir } }))
+      writeFileSync(
+        settingsFile,
+        JSON.stringify({
+          "update.mode": "none",
+          "terminal.integrated.fontFamily": "JetBrains Mono",
+          "terminal.integrated.fontLigatures.enabled": true,
+        }),
+      )
+      const editor = run(settingName, appId, ligatures)
+      expect(editor.status, editor.stderr).toBe(0)
+      expect(parseNonDefaultSetting(JSON.parse(bash(editor.stdout).stdout), "run")).toMatchObject({
+        setting: "terminal.integrated.fontLigatures.enabled",
+        value: "true",
+        default: "off",
+        features: ["extensions.font-ligatures"],
+      })
+      writeFileSync(
+        settingsFile,
+        JSON.stringify({ "update.mode": "none", "terminal.integrated.fontLigatures.enabled": false }),
+      )
+      expect(() => parseNonDefaultSetting(JSON.parse(bash(editor.stdout, {}, "-u").stdout), "run")).toThrow(
+        /launchEvidence/,
+      )
+      const otherApp = appId === "cursor" ? "com.microsoft.VSCode" : "cursor"
+      expect(run(settingName, otherApp, ligatures).stderr).toContain("launch refused")
+      expect(run(settingName, appId, [...ligatures, "sgr.bold"]).stderr).toContain("launch refused")
+    }
+    // iTerm2 and Warp ligature switches (#34529 piece 16)
+    writeFileSync(
+      join(home, "iterm2-dynamic-profile.json"),
+      '{"Profiles":[{"Name":"terminfo-measure","Guid":"terminfo-measure-0001","Normal Font":"JetBrainsMono-Regular 12","ASCII Ligatures":true}]}\n',
+    )
+    const itermLig = run("iterm2-font-ligatures", "iterm2", ligatures)
+    expect(itermLig.status, itermLig.stderr).toBe(0)
+    expect(parseNonDefaultSetting(JSON.parse(bash(itermLig.stdout).stdout), "run")).toMatchObject({
+      setting: "ASCII Ligatures",
+      value: "true",
+      default: "off",
+      features: ["extensions.font-ligatures"],
+    })
+    writeFileSync(
+      join(home, "iterm2-dynamic-profile.json"),
+      '{"Profiles":[{"Name":"terminfo-measure","Guid":"terminfo-measure-0001","Normal Font":"JetBrainsMono-Regular 12"}]}\n',
+    )
+    expect(() => parseNonDefaultSetting(JSON.parse(bash(itermLig.stdout, {}, "-u").stdout), "run")).toThrow(
+      /launchEvidence/,
+    )
+    expect(run("iterm2-font-ligatures", "warp", ligatures).stderr).toContain("launch refused")
+    expect(run("iterm2-font-ligatures", "iterm2", [...ligatures, "sgr.bold"]).stderr).toContain("launch refused")
+
+    mkdirSync(join(home, ".warp"), { recursive: true })
+    const warpToml = join(home, ".warp/settings.toml")
+    writeFileSync(warpToml, '[appearance.text]\nfont_name = "JetBrains Mono"\nligature_rendering_enabled = true\n')
+    const warpLig = run("warp-font-ligatures", "warp", ligatures)
+    expect(warpLig.status, warpLig.stderr).toBe(0)
+    expect(parseNonDefaultSetting(JSON.parse(bash(warpLig.stdout).stdout), "run")).toMatchObject({
+      setting: "ligature_rendering_enabled",
+      value: "true",
+      default: "off",
+      features: ["extensions.font-ligatures"],
+      launchEvidence: "ligature_rendering_enabled = true",
+    })
+    writeFileSync(warpToml, '[appearance.text]\nfont_name = "JetBrains Mono"\nligature_rendering_enabled = false\n')
+    expect(() => parseNonDefaultSetting(JSON.parse(bash(warpLig.stdout, {}, "-u").stdout), "run")).toThrow(
+      /launchEvidence/,
+    )
+    expect(run("warp-font-ligatures", "iterm2", ligatures).stderr).toContain("launch refused")
+    expect(run("warp-font-ligatures", "warp", [...ligatures, "sgr.bold"]).stderr).toContain("launch refused")
+    // VS Code and Warp follow-system switches (#34529 piece 29)
+    const colorScheme = ["modes.color-scheme-reporting"]
+    const vscodeRunDir = join(home, "vscode-follow-run")
+    const vscodeRunId = "a".repeat(32)
+    const vscodeUserDir = join(vscodeRunDir, `vscode-${vscodeRunId}`, "User")
+    mkdirSync(vscodeUserDir, { recursive: true })
+    const vscodeSettingsFile = join(vscodeUserDir, "settings.json")
+    writeFileSync(
+      join(home, "editor-launch.json"),
+      JSON.stringify({ appId: "com.microsoft.VSCode", run: { id: vscodeRunId, directory: vscodeRunDir } }),
+    )
+    writeFileSync(vscodeSettingsFile, JSON.stringify({ "update.mode": "none", "window.autoDetectColorScheme": true }))
+    const vscodeFollow = run("com.microsoft.VSCode-follow-system", "com.microsoft.VSCode", colorScheme)
+    expect(vscodeFollow.status, vscodeFollow.stderr).toBe(0)
+    expect(parseNonDefaultSetting(JSON.parse(bash(vscodeFollow.stdout).stdout), "run")).toMatchObject({
+      setting: "window.autoDetectColorScheme",
+      value: "true",
+      default: "off",
+      features: ["modes.color-scheme-reporting"],
+      launchEvidence: JSON.stringify({ "update.mode": "none", "window.autoDetectColorScheme": true }),
+    })
+    for (const held of [
+      JSON.stringify({ "update.mode": "none" }),
+      JSON.stringify({ "update.mode": "none", "window.autoDetectColorScheme": false }),
+    ]) {
+      writeFileSync(vscodeSettingsFile, held)
+      expect(() => parseNonDefaultSetting(JSON.parse(bash(vscodeFollow.stdout, {}, "-u").stdout), "run")).toThrow(
+        /launchEvidence/,
+      )
+    }
+    expect(run("com.microsoft.VSCode-follow-system", "cursor", colorScheme).stderr).toContain("launch refused")
+    expect(
+      run("com.microsoft.VSCode-follow-system", "com.microsoft.VSCode", [...colorScheme, "sgr.bold"]).stderr,
+    ).toContain("launch refused")
+    expect(run("com.microsoft.VSCode-follow-system", "com.microsoft.VSCode", null).stderr).toContain("launch refused")
+    expect(run("com.microsoft.VSCode-follow-unknown", "com.microsoft.VSCode", colorScheme).stderr).toContain(
+      "launch refused",
+    )
+
+    writeFileSync(
+      warpToml,
+      "[general]\nrestore_session = false\nsnackbar_enabled = false\n\n[appearance.themes]\nsystem_theme = true\n",
+    )
+    const warpFollow = run("warp-follow-system", "warp", colorScheme)
+    expect(warpFollow.status, warpFollow.stderr).toBe(0)
+    expect(parseNonDefaultSetting(JSON.parse(bash(warpFollow.stdout).stdout), "run")).toMatchObject({
+      setting: "system_theme",
+      value: "true",
+      default: "off",
+      features: ["modes.color-scheme-reporting"],
+      launchEvidence: "system_theme = true",
+    })
+    writeFileSync(warpToml, "[general]\nrestore_session = false\n\n[appearance.themes]\nsystem_theme = false\n")
+    expect(() => parseNonDefaultSetting(JSON.parse(bash(warpFollow.stdout, {}, "-u").stdout), "run")).toThrow(
+      /launchEvidence/,
+    )
+    expect(run("warp-follow-system", "iterm2", colorScheme).stderr).toContain("launch refused")
+    expect(run("warp-follow-system", "warp", [...colorScheme, "sgr.bold"]).stderr).toContain("launch refused")
+    expect(run("warp-follow-system", "warp", null).stderr).toContain("launch refused")
+    expect(run("warp-follow-unknown", "warp", colorScheme).stderr).toContain("launch refused")
+    // Terminal.app Basic profile switch (#34529 piece 30, GitHub-hosted Mac only)
+    const hostedEnv = { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" }
+    const termLaunchFile = join(home, "terminal-launch.json")
+    writeFileSync(
+      termLaunchFile,
+      JSON.stringify({
+        appId: "terminal-app",
+        profileSetup: { requested: "Basic", before: "Clear Dark", after: "Basic", cols: 80, rows: 24 },
+      }),
+    )
+    const termBasic = run("terminal-app-profile-basic", "terminal-app", colorScheme, hostedEnv)
+    expect(termBasic.status, termBasic.stderr).toBe(0)
+    expect(parseNonDefaultSetting(JSON.parse(bash(termBasic.stdout).stdout), "run")).toMatchObject({
+      setting: "profile",
+      value: "Basic",
+      default: "off",
+      features: ["modes.color-scheme-reporting"],
+      launchEvidence: "before=Clear Dark, profile = Basic",
+    })
+    for (const bad of [
+      JSON.stringify({ appId: "terminal-app", profileSetup: { before: "Clear Dark", after: "Clear Dark" } }),
+      JSON.stringify({ appId: "terminal-app" }),
+    ]) {
+      writeFileSync(termLaunchFile, bad)
+      expect(() => parseNonDefaultSetting(JSON.parse(bash(termBasic.stdout, {}, "-u").stdout), "run")).toThrow(
+        /launchEvidence/,
+      )
+    }
+    expect(
+      run("terminal-app-profile-basic", "terminal-app", colorScheme, {
+        GITHUB_ACTIONS: "",
+        RUNNER_ENVIRONMENT: "self-hosted",
+      }).stderr,
+    ).toContain("launch refused")
+    expect(run("terminal-app-profile-basic", "warp", colorScheme, hostedEnv).stderr).toContain("launch refused")
+    expect(run("terminal-app-profile-basic", "terminal-app", [...colorScheme, "sgr.bold"], hostedEnv).stderr).toContain(
+      "launch refused",
+    )
+    expect(run("terminal-app-profile-basic", "terminal-app", null, hostedEnv).stderr).toContain("launch refused")
+    expect(run("terminal-app-profile-unknown", "terminal-app", colorScheme, hostedEnv).stderr).toContain(
+      "launch refused",
+    )
     for (const args of [
       ["", "warp", null],
+      ["", "warp", colorScheme],
+      ["", "com.microsoft.VSCode", colorScheme],
+      ["", "terminal-app", colorScheme],
       ["iterm2-clear-asks", "iterm2", erase],
     ] as const) {
       const plain = run(args[0], args[1], args[2] && [...args[2]])
@@ -1349,6 +1618,132 @@ test("the hosted terminal-app arm hands the collector command path to its child"
   }
 })
 
+// #34529 piece 31b: Hack v3.003 zip + TTF live under $RUNNER_TEMP outside $OUT (never uploaded by always() and
+// never installed into ~/Library/Fonts), including when the second SHA-256 check fails; ligature-font.json keeps
+// both sums and the address, and hack-font-unzip.log holds only names.
+test("hosted Mac ligature setup keeps Hack zip and TTF outside $OUT (including on second-sum mismatch) and records sums+address", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-macos"].steps as { name?: string; run?: string }[]
+  const collect = steps.find((step) => step.name === "Launch, emit the receipt, and collect as the last mutating step")
+  const runScript = collect?.run ?? ""
+  const startMarker = 'TERMINFO_LIGATURE_FONT_FAMILY=""'
+  const endMarker = "# #34529: the run records the setting"
+  const startIdx = runScript.indexOf(startMarker)
+  const endIdx = runScript.indexOf(endMarker, startIdx)
+  expect(startIdx, "ligature setup block start exists").toBeGreaterThan(-1)
+  expect(endIdx, "ligature setup block end exists").toBeGreaterThan(startIdx)
+  const fontBlock = runScript.slice(startIdx, endIdx)
+
+  // Static guards: neither Hack zip nor Hack TTF may ever be placed under $OUT or ~/Library/Fonts.
+  expect(fontBlock).not.toMatch(/HACK_ZIP="\$OUT\//u)
+  expect(fontBlock).not.toContain("$OUT/reference-fonts")
+  expect(fontBlock).not.toMatch(/HACK_ZIP.*Library\/Fonts/u)
+  expect(runScript).toContain('export TERMINFO_HACK_FONT_TTF="${TERMINFO_HACK_FONT_TTF:-}"')
+
+  // Execute the real extracted workflow block once with matching sums and once with a bad Hack TTF sum.
+  for (const mode of ["ok", "bad-ttf-sum"] as const) {
+    const dir = mkdtempSync(join(tmpdir(), `piece31b-hack-${mode}-`))
+    try {
+      const bin = join(dir, "bin")
+      const home = join(dir, "home")
+      const runnerTemp = join(dir, "runner-temp")
+      const outDir = join(runnerTemp, "measurement-artifacts")
+      mkdirSync(bin, { recursive: true })
+      mkdirSync(home, { recursive: true })
+      mkdirSync(outDir, { recursive: true })
+
+      const writeStub = (name: string, body: string) => {
+        const path = join(bin, name)
+        writeFileSync(path, `#!/bin/bash\nset -euo pipefail\n${body}\n`, "utf8")
+        chmodSync(path, 0o755)
+      }
+      writeStub(
+        "curl",
+        `out=""
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "-o" ]; then out="$2"; shift 2; else shift; fi
+done
+printf 'stub-zip-bytes' > "$out"`,
+      )
+      writeStub(
+        "unzip",
+        `zip="$2"; pattern="$3"; dest="$5"
+mkdir -p "$dest"
+if [ "$pattern" = "ttf/Hack-Regular.ttf" ]; then
+  printf 'HACK-TTF-BYTES-SENTINEL' > "$dest/Hack-Regular.ttf"
+  printf 'Archive:  %s\\n  inflating: %s/Hack-Regular.ttf\\n' "$zip" "$dest"
+else
+  printf 'JB-TTF-BYTES-SENTINEL' > "$dest/JetBrainsMono-Regular.ttf"
+  printf 'Archive:  %s\\n  inflating: %s/JetBrainsMono-Regular.ttf\\n' "$zip" "$dest"
+fi`,
+      )
+      const hackTtfSha =
+        mode === "ok"
+          ? "15f55cc0c85a2988d2b4b3a8cdb5d77fdfbaf319e1bb5309d725db9818fb7125"
+          : "0000000000000000000000000000000000000000000000000000000000000000"
+      writeStub(
+        "shasum",
+        `file="$3"
+case "$file" in
+  *JetBrainsMono-2.304.zip) printf '6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf  %s\\n' "$file" ;;
+  *JetBrainsMono-Regular.ttf) printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  %s\\n' "$file" ;;
+  *Hack-v3.003-ttf.zip) printf '0c2604631b1f055041c68a0e09ae4801acab6c5072ba2db6a822f53c3f8290ac  %s\\n' "$file" ;;
+  *Hack-Regular.ttf) printf '${hackTtfSha}  %s\\n' "$file" ;;
+  *) echo "unexpected shasum target: $file" >&2; exit 2 ;;
+esac`,
+      )
+
+      const ran = spawnSync(
+        "bash",
+        ["-c", `set -euo pipefail\nOUT="$RUNNER_TEMP/measurement-artifacts"\n${fontBlock}\n`],
+        {
+          encoding: "utf8",
+          env: {
+            PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+            HOME: home,
+            RUNNER_TEMP: runnerTemp,
+            GITHUB_ACTIONS: "true",
+            RUNNER_ENVIRONMENT: "github-hosted",
+            APP_ID: "warp",
+            PROBE_IDS: '["extensions.font-ligatures"]',
+          },
+        },
+      )
+
+      // Walk $OUT recursively: zero .ttf and zero .zip files may exist inside $OUT in EITHER mode.
+      const outFiles = readdirSync(outDir, { recursive: true }).map((entry) => String(entry))
+      expect(
+        outFiles.filter((f) => f.endsWith(".ttf") || f.endsWith(".zip")),
+        `mode=${mode}: no font or archive may live inside $OUT (measurement-artifacts)`,
+      ).toEqual([])
+      expect(readdirSync(join(home, "Library/Fonts"))).not.toContain("Hack-Regular.ttf")
+
+      if (mode === "ok") {
+        expect(ran.status, ran.stderr).toBe(0)
+        const record = JSON.parse(readFileSync(join(outDir, "ligature-font.json"), "utf8"))
+        expect(record.hackReferenceFont).toEqual({
+          family: "Hack",
+          version: "3.003",
+          zipUrl: "https://github.com/source-foundry/Hack/releases/download/v3.003/Hack-v3.003-ttf.zip",
+          zipSha256: "0c2604631b1f055041c68a0e09ae4801acab6c5072ba2db6a822f53c3f8290ac",
+          ttfPath: join(runnerTemp, "hack-reference-font", "Hack-Regular.ttf"),
+          ttfSha256: "15f55cc0c85a2988d2b4b3a8cdb5d77fdfbaf319e1bb5309d725db9818fb7125",
+        })
+        // Fails immediately if the folder is ever moved back inside $OUT.
+        expect(relative(outDir, record.hackReferenceFont.ttfPath).startsWith("..")).toBe(true)
+        const unzipLog = readFileSync(join(outDir, "hack-font-unzip.log"), "utf8")
+        expect(unzipLog).toContain("Hack-Regular.ttf")
+        expect(unzipLog).not.toContain("HACK-TTF-BYTES-SENTINEL")
+      } else {
+        expect(ran.status).not.toBe(0)
+        expect(ran.stderr).toContain("Hack-Regular.ttf SHA-256 mismatch")
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+})
+
 // The shared DMG caller verifies pinned archives before mounting them and preserves the Alacritty launch.
 test("shared hosted DMG caller rejects altered pinned bytes before install and preserves Alacritty arguments", async () => {
   const workflow = readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")
@@ -1398,6 +1793,9 @@ test("shared hosted DMG caller rejects altered pinned bytes before install and p
         "--fail",
         "--silent",
         "--show-error",
+        "--retry",
+        "2",
+        "--retry-all-errors",
         `https://releases.warp.dev/stable/${warpVersion}/Warp.dmg`,
         "--output",
         "/runner/Warp.dmg",
@@ -1417,6 +1815,9 @@ test("shared hosted DMG caller rejects altered pinned bytes before install and p
       "--fail",
       "--silent",
       "--show-error",
+      "--retry",
+      "2",
+      "--retry-all-errors",
       "https://github.com/alacritty/alacritty/releases/download/v0.17.0/Alacritty-v0.17.0.dmg",
       "--output",
       "/runner/Alacritty.dmg",
@@ -1577,6 +1978,15 @@ test.each([
   // #34899 setup refusal: a fresh runner has never run Warp, so SnackbarEnabled is absent and `read-type` exits 1.
   "snackbar-absent",
   "existing-settings",
+  // #34529 piece 16 & 25: Warp ligatures font-only, switch-on, stock-chrome, and refusing to overwrite an existing settings.toml.
+  "ligature-font-only",
+  "ligature-switch-on",
+  "ligature-stock-chrome",
+  "ligature-existing-settings-refused",
+  // #34529 piece 29: Warp follow-system writes [general] + [appearance.themes] system_theme = true and refuses existing settings.toml.
+  "follow-system",
+  "follow-system-stock-chrome",
+  "follow-system-existing-settings-refused",
 ] as const)("Warp hosted caller prepares only the fresh Stable domain: %s", (scenario) => {
   const workflow = readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")
   const source = workflow.split("<<'HOSTED_WARP_START'\n")[1]?.split("\n          HOSTED_WARP_START")[0]
@@ -1590,9 +2000,18 @@ test.each([
   for (const path of [out, home, bin, dirname(command)]) mkdirSync(path, { recursive: true })
   writeFileSync(command, "the actual generated command bytes")
   const settingsPath = join(home, ".warp", "settings.toml")
-  if (scenario === "existing-settings") {
+  if (
+    scenario === "existing-settings" ||
+    scenario === "ligature-existing-settings-refused" ||
+    scenario === "follow-system-existing-settings-refused"
+  ) {
     mkdirSync(dirname(settingsPath), { recursive: true })
     writeFileSync(settingsPath, "retained existing settings")
+  }
+  if (scenario === "ligature-switch-on" || scenario === "follow-system" || scenario === "follow-system-stock-chrome") {
+    const declared = JSON.parse(readFileSync(join(root, "packages/admin/src/non-default-settings.json"), "utf8"))
+    const key = scenario === "ligature-switch-on" ? "warp-font-ligatures" : "warp-follow-system"
+    writeFileSync(join(out, "setting.json"), JSON.stringify(declared[key]))
   }
   // Fixed absolute production commands are redirected to PATH shims only in this
   // subprocess's platform boundary. The journal retains the original absolute argv.
@@ -1645,7 +2064,19 @@ childBoundary.spawn = (file, args, options) => {
         APP_BUNDLE: "/Applications/Warp.app",
         RUNNER_TEMP: directory,
         WARP_SETUP_SCENARIO: scenario,
-        WARP_BLOCK_CHROME: scenario === "stock-chrome" ? "true" : "",
+        WARP_BLOCK_CHROME:
+          scenario === "stock-chrome" ||
+          scenario === "ligature-stock-chrome" ||
+          scenario === "follow-system-stock-chrome"
+            ? "true"
+            : "",
+        TERMINFO_LIGATURE_FONT_FAMILY: scenario.startsWith("ligature-") ? "JetBrains Mono" : "",
+        RUN_SETTING:
+          scenario === "ligature-switch-on"
+            ? "warp-font-ligatures"
+            : scenario.startsWith("follow-system")
+              ? "warp-follow-system"
+              : "",
         WARP_SETUP_HOME: home,
         WARP_SETUP_JOURNAL: journal,
         WARP_SETUP_BUN: BUN,
@@ -1681,11 +2112,27 @@ childBoundary.spawn = (file, args, options) => {
           ),
       ),
     ).toBe(true)
+    if (scenario === "ligature-existing-settings-refused" || scenario === "follow-system-existing-settings-refused") {
+      expect(result.status, result.stderr).not.toBe(0)
+      expect(result.stderr).toContain(
+        scenario === "follow-system-existing-settings-refused"
+          ? "Warp follow-system setup refuses to overwrite existing"
+          : "Warp ligature font setup refuses to overwrite existing",
+      )
+      expect(readFileSync(settingsPath, "utf8")).toBe("retained existing settings")
+      expect(launches).toHaveLength(0)
+      return
+    }
     if (
       scenario !== "success" &&
       scenario !== "existing-settings" &&
       scenario !== "stock-chrome" &&
-      scenario !== "snackbar-absent"
+      scenario !== "snackbar-absent" &&
+      scenario !== "ligature-font-only" &&
+      scenario !== "ligature-switch-on" &&
+      scenario !== "ligature-stock-chrome" &&
+      scenario !== "follow-system" &&
+      scenario !== "follow-system-stock-chrome"
     ) {
       expect(result.status, result.stderr).not.toBe(0)
       expect(result.stderr).toContain("Warp unattended setup failed")
@@ -1716,7 +2163,54 @@ childBoundary.spawn = (file, args, options) => {
       expect(readFileSync(settingsPath, "utf8")).toBe("retained existing settings")
       expect(setup.commands.find((row) => row.label === "migration-marker")?.stdout.trim()).toBe("true")
     }
-    if (scenario === "stock-chrome") {
+    if (scenario === "ligature-font-only") {
+      const expectedToml =
+        '[general]\nrestore_session = false\nsnackbar_enabled = false\n\n[appearance.text]\nfont_name = "JetBrains Mono"\n'
+      expect(readFileSync(settingsPath, "utf8")).toBe(expectedToml)
+      expect(readFileSync(join(out, "warp-settings.toml"), "utf8")).toBe(expectedToml)
+    }
+    if (scenario === "ligature-switch-on") {
+      const expectedToml =
+        '[general]\nrestore_session = false\nsnackbar_enabled = false\n\n[appearance.text]\nfont_name = "JetBrains Mono"\nligature_rendering_enabled = true\n'
+      expect(readFileSync(settingsPath, "utf8")).toBe(expectedToml)
+      expect(readFileSync(join(out, "warp-settings.toml"), "utf8")).toBe(expectedToml)
+    }
+    if (scenario === "ligature-stock-chrome") {
+      const expectedToml = '[general]\nrestore_session = false\n\n[appearance.text]\nfont_name = "JetBrains Mono"\n'
+      expect(readFileSync(settingsPath, "utf8")).toBe(expectedToml)
+      expect(readFileSync(join(out, "warp-settings.toml"), "utf8")).toBe(expectedToml)
+    }
+    if (scenario === "follow-system") {
+      const expectedToml =
+        "[general]\nrestore_session = false\nsnackbar_enabled = false\n\n[appearance.themes]\nsystem_theme = true\n"
+      expect(readFileSync(settingsPath, "utf8")).toBe(expectedToml)
+      expect(readFileSync(join(out, "warp-settings.toml"), "utf8")).toBe(expectedToml)
+    }
+    if (scenario === "follow-system-stock-chrome") {
+      const expectedToml = "[general]\nrestore_session = false\n\n[appearance.themes]\nsystem_theme = true\n"
+      expect(readFileSync(settingsPath, "utf8")).toBe(expectedToml)
+      expect(readFileSync(join(out, "warp-settings.toml"), "utf8")).toBe(expectedToml)
+    }
+    if (
+      scenario === "ligature-font-only" ||
+      scenario === "ligature-switch-on" ||
+      scenario === "ligature-stock-chrome" ||
+      scenario === "follow-system" ||
+      scenario === "follow-system-stock-chrome"
+    ) {
+      const writtenToml = readFileSync(settingsPath, "utf8")
+      const generalBlock = writtenToml.split(/\[appearance\.(?:text|themes)\]/)[0] ?? ""
+      const restoreWrite = preferenceCalls.find((row) => row.args[0] === "write" && row.args[2] === "RestoreSession")
+      expect(generalBlock).toContain(`restore_session = ${restoreWrite?.args[4]}`)
+      const snackbarWrite = preferenceCalls.find((row) => row.args[0] === "write" && row.args[2] === "SnackbarEnabled")
+      if (snackbarWrite) expect(generalBlock).toContain(`snackbar_enabled = ${snackbarWrite.args[4]}`)
+      else expect(generalBlock).not.toContain("snackbar_enabled")
+    }
+    if (
+      scenario === "stock-chrome" ||
+      scenario === "ligature-stock-chrome" ||
+      scenario === "follow-system-stock-chrome"
+    ) {
       expect(setup.snackbar).toMatchObject({ mode: "stock", written: false })
       expect(
         preferenceCalls.filter((row) => row.args[0] === "write" && row.args[2] === "SnackbarEnabled"),
@@ -2196,8 +2690,12 @@ test("Accessibility grant for the four open-started apps is written before the l
   // exact key that was written: a row under another client_type or indirect object cannot be mistaken for it.
   expect(grant.run).toContain("'kTCCServiceAccessibility','$bundle_id',0,2,4,1,X'$csreq_hex'")
   expect(grant.run).toContain("client_type=0 AND indirect_object_identifier='UNUSED';")
-  expect(grant.run).toContain('grant_a11y sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"')
-  expect(grant.run).toContain('grant_a11y sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"')
+  expect(grant.run).toContain(
+    'grant_a11y sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"',
+  )
+  expect(grant.run).toContain(
+    'grant_a11y sqlite3 -cmd ".timeout 10000" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"',
+  )
   // The same two variables gate it as gate the collector's own write, and they are read before anything is written.
   expect(grant.run).toContain('case "${RUNNER_ENVIRONMENT:-}:${GITHUB_ACTIONS:-}" in')
   expect(grant.run).toContain("github-hosted:true)")
@@ -2228,7 +2726,7 @@ test("a non-hosted run of the four open-started apps stops before writing the Ac
     fixture("csreq", `cat > /dev/null; printf 'csreq' > "$3"`)
     fixture("xxd", `od -An -tx1 "$2" | tr -d ' '`)
     fixture("sudo", `exec "$@"`)
-    fixture("sqlite3", `case "$2" in SELECT*) echo 2 ;; esac`)
+    fixture("sqlite3", `case "$4" in SELECT*) echo 2 ;; esac`)
     fixture("defaults", "")
     const run = spawnSync(
       "/bin/bash",
@@ -2279,7 +2777,7 @@ test.each(["granted", "unreadable", "other-app"] as const)(
       fixture("csreq", `cat > /dev/null; printf 'csreq' > "$3"`)
       fixture("xxd", `od -An -tx1 "$2" | tr -d ' '`)
       fixture("sudo", `exec "$@"`)
-      fixture("sqlite3", `case "$2" in SELECT*) ${scenario === "unreadable" ? "true" : "echo 2"} ;; esac`)
+      fixture("sqlite3", `case "$4" in SELECT*) ${scenario === "unreadable" ? "true" : "echo 2"} ;; esac`)
       fixture("defaults", "")
       const appId = scenario === "other-app" ? "iterm2" : "terminal-app"
       const run = spawnSync(
@@ -2312,13 +2810,13 @@ test.each(["granted", "unreadable", "other-app"] as const)(
       const system = "/Library/Application Support/com.apple.TCC/TCC.db"
       const user = `${directory}/Library/Application Support/com.apple.TCC/TCC.db`
       expect(calls).toContain(
-        `sudo sqlite3 ${system} INSERT OR REPLACE INTO access VALUES('kTCCServiceScreenCapture','com.example.term',0,2,4,1,X'${Buffer.from("csreq").toString("hex")}'`,
+        `sudo sqlite3 -cmd .timeout 10000 ${system} INSERT OR REPLACE INTO access VALUES('kTCCServiceScreenCapture','com.example.term',0,2,4,1,X'${Buffer.from("csreq").toString("hex")}'`,
       )
       if (scenario === "unreadable") {
         expect(run.stderr).toContain(`Screen Recording grant for com.example.term did not read back from ${system}`)
-        expect(calls).not.toContain(`sqlite3 ${user}`)
+        expect(calls).not.toContain(`sqlite3 -cmd .timeout 10000 ${user}`)
       } else {
-        expect(calls).toContain(`sqlite3 ${user} INSERT OR REPLACE`)
+        expect(calls).toContain(`sqlite3 -cmd .timeout 10000 ${user} INSERT OR REPLACE`)
         expect(calls).toContain("defaults write")
         expect(calls).toContain("/Applications/Term.app/Contents/MacOS/Term -date")
         // The access table takes 17 values. A row with 16 is refused by sqlite and set -e kills the
@@ -2376,7 +2874,7 @@ test.each([
       fixture("csreq", `cat > /dev/null; printf 'csreq' > "$3"`)
       fixture("xxd", `od -An -tx1 "$2" | tr -d ' '`)
       fixture("sudo", `exec "$@"`)
-      fixture("sqlite3", `case "$2" in SELECT*) ${readsBack ? "echo 2" : "true"} ;; esac`)
+      fixture("sqlite3", `case "$4" in SELECT*) ${readsBack ? "echo 2" : "true"} ;; esac`)
       const run = spawnSync(
         "/bin/bash",
         ["-c", grant.run.replaceAll("/usr/libexec/PlistBuddy", join(bin, "PlistBuddy"))],
@@ -2401,7 +2899,9 @@ test.each([
       const system = "/Library/Application Support/com.apple.TCC/TCC.db"
       const user = `${directory}/Library/Application Support/com.apple.TCC/TCC.db`
       const events = `'kTCCServiceAppleEvents','/opt/hca/hosted-compute-agent',1,2,4,1,NULL,NULL,0,'${bundleId}',X'${Buffer.from("csreq").toString("hex")}'`
-      expect(calls).toContain(`sudo sqlite3 ${system} INSERT OR REPLACE INTO access VALUES(${events}`)
+      expect(calls).toContain(
+        `sudo sqlite3 -cmd .timeout 10000 ${system} INSERT OR REPLACE INTO access VALUES(${events}`,
+      )
       const inserts = [...calls.matchAll(/INSERT OR REPLACE INTO access VALUES\(([^)]*)\)/gu)].map(
         (match) => (match[1] ?? "").split(",").length,
       )
@@ -2409,13 +2909,13 @@ test.each([
       expect(calls).not.toContain("kTCCServiceScreenCapture")
       if (readsBack) {
         expect(run.status, run.stderr).toBe(0)
-        expect(calls).toContain(`sqlite3 ${user} INSERT OR REPLACE INTO access VALUES(${events}`)
+        expect(calls).toContain(`sqlite3 -cmd .timeout 10000 ${user} INSERT OR REPLACE INTO access VALUES(${events}`)
       } else {
         expect(run.status).toBe(1)
         expect(run.stderr).toContain(
           `Automation grant for /opt/hca/hosted-compute-agent to ${bundleId} did not read back from ${system}`,
         )
-        expect(calls).not.toContain(`sqlite3 ${user}`)
+        expect(calls).not.toContain(`sqlite3 -cmd .timeout 10000 ${user}`)
       }
     } finally {
       rmSync(directory, { recursive: true, force: true })
@@ -2599,10 +3099,170 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
       /^\s*(?:nohup )?"\$\{APP_ARGV\[@\]\}"/mu,
     )
   }
-  expect(arms.get("terminal-app"), "terminal-app arm").not.toContain("term_features_launch_env")
-  for (const app of ["iterm2", "cmux"]) {
+  for (const app of ["terminal-app", "iterm2", "cmux"]) {
     expect(arms.get(app), `${app} arm`).toContain("term_features_launch_env")
   }
+  // Terminal.app hosted launcher (#34529 Piece 21 a): cold-starts with open --env ONLY on GitHub's throwaway
+  // runner, refuses already-running Terminal or open --env failure by name with no fallback, leaves kept Mac alone.
+  const termLaunch = macos.split("<<'HOSTED_TERMINAL_LAUNCH'\n")[1]!.split("\n          HOSTED_TERMINAL_LAUNCH")[0]!
+  const runHostedTerm = (opts: {
+    readonly hosted: boolean
+    readonly runId?: string
+    readonly runSetting?: string
+    readonly alreadyRunning?: boolean
+    readonly openFails?: boolean
+    readonly afterOpen?: ReadonlyArray<{
+      readonly status: number | null
+      readonly signal?: string
+      readonly error?: Error
+    }>
+  }) => {
+    const calls: Array<{ file: string; args: string[] }> = []
+    let censusCalled = false
+    let observedProfileEnv: string | undefined
+    let pgrepCount = 0
+    const retained = new Map<string, string>()
+    const declared = JSON.parse(readFileSync(join(root, "packages/admin/src/non-default-settings.json"), "utf8"))
+    const env: Record<string, string | undefined> = {
+      APP_ID: "terminal-app",
+      APP_BUNDLE: "/System/Applications/Utilities/Terminal.app",
+      COMMAND_PATH: "/runner/collect.command",
+      RUNNER_TEMP: "/runner",
+      ...(opts.hosted
+        ? { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" }
+        : { GITHUB_ACTIONS: "", RUNNER_ENVIRONMENT: "self-hosted" }),
+      ...(opts.runSetting ? { RUN_SETTING: opts.runSetting } : {}),
+      TERMINFO_LAUNCH_RUN_ID: opts.runId ?? MARKER,
+    }
+    runInNewContext(`(() => {${termLaunch}\n})()`, {
+      process: {
+        cwd: () => root,
+        env,
+      },
+      Bun: { sleepSync: () => {} },
+      console: { log: () => {} },
+      require: (id: string) => {
+        if (id === "node:fs")
+          return {
+            readFileSync: (p: string) => {
+              if (p.endsWith("/setting.json")) return JSON.stringify(declared["terminal-app-profile-basic"])
+              throw new Error(`Unexpected readFileSync: ${p}`)
+            },
+            writeFileSync: (p: string, v: string) => retained.set(p, v),
+          }
+        if (id === "node:path") return { join }
+        if (id === "node:child_process") {
+          return {
+            spawnSync: (file: string, args: string[]) => {
+              calls.push({ file, args })
+              if (file === "/usr/bin/pgrep") {
+                pgrepCount++
+                if (pgrepCount === 1)
+                  return { status: opts.alreadyRunning ? 0 : 1, stdout: "", stderr: "", signal: null }
+                return { stdout: "", stderr: "", signal: null, ...(opts.afterOpen?.[pgrepCount - 2] ?? { status: 0 }) }
+              }
+              if (file === "/usr/bin/open") {
+                return opts.openFails
+                  ? { status: 1, stdout: "", stderr: "open: unrecognized option '--env'", signal: null }
+                  : { status: 0, stdout: "", stderr: "", signal: null }
+              }
+              throw new Error(`Unexpected spawnSync: ${file}`)
+            },
+          }
+        }
+        if (id.endsWith("/terminal-app-receipt.ts")) {
+          return {
+            launchTerminalWindowCensus: () => {
+              censusCalled = true
+              observedProfileEnv = env.TERMINFO_TERMINAL_PROFILE
+              return {
+                terminalWindow: { provider: "terminal-app", windowId: 58, tty: "/dev/ttys004" },
+                beforeIds: [],
+                afterIds: [58],
+                newIds: [{ windowId: 58, tabCount: 1, tty: "/dev/ttys004" }],
+                initialProfile: "Clear Dark",
+                ...(observedProfileEnv
+                  ? {
+                      profileSetup: {
+                        requested: observedProfileEnv,
+                        before: "Clear Dark",
+                        after: observedProfileEnv,
+                        cols: 80,
+                        rows: 24,
+                        bounds: [100, 100, 750, 550],
+                      },
+                    }
+                  : {}),
+              }
+            },
+          }
+        }
+        throw new Error(`Unexpected require: ${id}`)
+      },
+    })
+    return { calls, censusCalled, observedProfileEnv, retained }
+  }
+  const hostedOk = runHostedTerm({ hosted: true })
+  expect(hostedOk.censusCalled).toBe(true)
+  expect(hostedOk.observedProfileEnv).toBeUndefined()
+  expect(JSON.parse(hostedOk.retained.get("/runner/measurement-artifacts/terminal-launch.json")!)).toMatchObject({
+    initialProfile: "Clear Dark",
+  })
+  expect(JSON.parse(hostedOk.retained.get("/runner/measurement-artifacts/terminal-launch.json")!)).not.toHaveProperty(
+    "profileSetup",
+  )
+  const hostedBasic = runHostedTerm({ hosted: true, runSetting: "terminal-app-profile-basic" })
+  expect(hostedBasic.censusCalled).toBe(true)
+  expect(hostedBasic.observedProfileEnv).toBe("Basic")
+  expect(JSON.parse(hostedBasic.retained.get("/runner/measurement-artifacts/terminal-launch.json")!)).toMatchObject({
+    initialProfile: "Clear Dark",
+    profileSetup: { requested: "Basic", before: "Clear Dark", after: "Basic", cols: 80, rows: 24 },
+  })
+  expect(() => runHostedTerm({ hosted: false, runId: "", runSetting: "terminal-app-profile-basic" })).toThrow(
+    /hosted GitHub macOS runners only; launch refused/u,
+  )
+  expect(hostedOk.calls.slice(0, 2)).toEqual([
+    { file: "/usr/bin/pgrep", args: ["-x", "Terminal"] },
+    {
+      file: "/usr/bin/open",
+      args: [
+        "-a",
+        "/System/Applications/Utilities/Terminal.app",
+        "--env",
+        `TERMINFO_TERM_FEATURES_LAUNCH=${MARKER}`,
+        "--env",
+        `TERMINFO_RUN_ID=${MARKER}`,
+      ],
+    },
+  ])
+  expect(() => runHostedTerm({ hosted: true, alreadyRunning: true })).toThrow(/already running/u)
+  expect(() => runHostedTerm({ hosted: true, openFails: true })).toThrow(/open --env failed.*no plain-open fallback/u)
+  expect(() => runHostedTerm({ hosted: true, runId: "" })).toThrow(/no receipt run id/u)
+  // A failing pgrep after open is named, although the next one would succeed; only "not there yet" is asked again.
+  for (const [bad, words] of [
+    [{ status: 2 }, /pgrep after open failed \(2\)/u],
+    [{ status: null, signal: "SIGTERM" }, /pgrep after open failed \(SIGTERM\)/u],
+    [{ status: null, error: new Error("ETIMEDOUT") }, /pgrep after open failed \(ETIMEDOUT\)/u],
+  ] as const)
+    expect(() => runHostedTerm({ hosted: true, afterOpen: [bad] })).toThrow(words)
+  const later = runHostedTerm({ hosted: true, afterOpen: [{ status: 1 }, { status: 1 }] })
+  expect(later.censusCalled).toBe(true)
+  expect(later.calls.filter(({ file }) => file === "/usr/bin/pgrep")).toHaveLength(4)
+  const keptMac = runHostedTerm({ hosted: false, runId: "" })
+  expect(keptMac.censusCalled).toBe(true)
+  expect(keptMac.calls).toEqual([])
+  // Bad case: if the marker is missing in our child shell, both rows stay open (unavailable), never a No.
+  const missingMarker = readTerminalChildEnvironment({}, MARKER, 12345, "/dev/ttys004")
+  expect(missingMarker.termFeatures.status).toBe("unavailable")
+  expect(missingMarker.programResumeToken.status).toBe("unavailable")
+  const presentMarker = readTerminalChildEnvironment(
+    { TERMINFO_TERM_FEATURES_LAUNCH: MARKER, TERMINFO_RUN_ID: MARKER },
+    MARKER,
+    12345,
+    "/dev/ttys004",
+  )
+  expect(presentMarker.termFeatures).toMatchObject({ status: "measured", present: false })
+  expect(presentMarker.programResumeToken).toMatchObject({ status: "measured", present: false })
   // iTerm2's launcher: pgrep immediately before its one open, which carries both variables; no plain open.
   const iterm = macos.split("<<'ITERM_STARTUP'\n")[1]!.split("\n          ITERM_STARTUP")[0]!
   const opens = iterm.match(/run\('open', '\/usr\/bin\/open', \[[^\]]*\]/gu) ?? []
@@ -2736,15 +3396,16 @@ test("the script does each thing only for the console tests that need it", () =>
   const script = readFileSync(join(root, "scripts/prepare-windows-console.ps1"), "utf8")
   expect(script).toMatch(/^[\n\x20-\x7e]*$/u)
   // PowerShell ends such a text only where its closing mark starts the line.
-  expect(script.match(/@'$/gmu)).toHaveLength(2)
-  expect(script.match(/^'@$/gmu)).toHaveLength(2)
-  const [before, emptying, switching] = [
-    script.slice(0, script.indexOf("\nif ($ConsoleClipboard) {")),
-    script.slice(
-      script.indexOf("\nif ($ConsoleClipboard) {"),
-      script.indexOf("\nif ($ConsoleInput -and $tests -ccontains 'sgr.blink') {"),
-    ),
-    script.slice(script.indexOf("\nif ($ConsoleInput -and $tests -ccontains 'sgr.blink') {")),
+  expect(script.match(/@'$/gmu)).toHaveLength(3)
+  expect(script.match(/^'@$/gmu)).toHaveLength(3)
+  const clipAt = script.indexOf("\nif ($ConsoleClipboard) {")
+  const blinkAt = script.indexOf("\nif ($ConsoleInput -and $tests -ccontains 'sgr.blink') {")
+  const fontAt = script.indexOf("\nif ($env:GITHUB_ACTIONS -ceq 'true'")
+  const [before, emptying, switching, fontSetup] = [
+    script.slice(0, clipAt),
+    script.slice(clipAt, blinkAt),
+    script.slice(blinkAt, fontAt),
+    script.slice(fontAt),
   ]
   expect(before).toContain("\nif ($App -cne 'conhost') { return }\n")
   expect(before).not.toContain("Win32")
@@ -2755,6 +3416,25 @@ test("the script does each thing only for the console tests that need it", () =>
   expect(switching).toContain("::Write(0x1043, 0, [IntPtr]1, 2)")
   expect(switching).not.toContain("EmptyClipboard")
   expect(switching).toContain("TERMINFO_ANIMATION_EFFECTS_FOUND=$(")
+  // Piece 74 Part B: JetBrains Mono 2.304 installs only on GitHub-hosted Windows runners for the single ligatures row.
+  expect(fontSetup).toContain("$env:RUNNER_ENVIRONMENT -ceq 'github-hosted'")
+  expect(fontSetup).toContain("@($tests).Count -eq 1 -and @($tests)[0] -ceq 'extensions.font-ligatures'")
+  expect(fontSetup).toContain("6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf")
+  expect(fontSetup).toContain("TERMINFO_LIGATURE_FONT_TTF=")
+  expect(fontSetup).toContain("TERMINFO_LIGATURE_FONT_SHA256=")
+  expect(fontSetup).toContain("$key $name before: $val")
+  expect(fontSetup).toContain("'not set'")
+  // Hardening (@dev/43): no silent registry reads and no unchecked WM_FONTCHANGE broadcast.
+  expect(script).not.toContain("SilentlyContinue")
+  expect(script).not.toContain("SendMessageTimeoutW")
+  expect(fontSetup).toContain("Get-ChildItem -Path 'HKCU:\\Console'")
+  expect(fontSetup).toContain("Get-ItemProperty -Path $key\n")
+  const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
+  const collect = (workflow.jobs["measure-windows"].steps as { id?: string; run?: string }[]).find(
+    (s) => s.id === "collect",
+  )!.run!
+  expect(collect).toContain("TERMINFO_LIGATURE_FONT_TTF")
+  expect(collect).toContain("TERMINFO_LIGATURE_FONT_SHA256")
 })
 
 test("WezTerm's zip is checked and hashed, but not handed over with every run", () => {
@@ -2794,7 +3474,9 @@ test("the hosted Mac job writes the app's Accessibility row before the app start
   expect(install?.run, "the install step writes the app's Accessibility row").toContain(
     "a11y_row=\"'kTCCServiceAccessibility','$bundle_id',0,2,4,1,X'$csreq_hex'",
   )
-  expect(install?.run).toContain('grant_a11y sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"')
+  expect(install?.run).toContain(
+    'grant_a11y sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"',
+  )
   expect(install?.run).toContain("did not read back from")
   // The order is the evidence: the row is written before the launch step, not after it (run 51663893989).
   const order = steps.map((step) => step.name ?? "")
@@ -2860,4 +3542,348 @@ test.each([
   const ran = spawnSync("bash", [command], { encoding: "utf8", env: {} })
   expect(ran.status, ran.stderr).toBe(0)
   expect(ran.stdout.trim()).toBe(seen)
+})
+
+/** Every name a Mac job writes into measurement-artifacts, however the step spells the folder. */
+function uploadedNames(workflow: string): string[] {
+  const names = new Set<string>()
+  const clean = (name: string) => name.replace(/["'`{}]/g, "")
+  for (const found of workflow.matchAll(/(?:\$OUT|\$\{OUT\}|measurement-artifacts)\/([\w.$*{}-]+(?:\/[\w.$*{}-]+)*)/g))
+    names.add(clean(found[1]!))
+  for (const found of workflow.matchAll(/\bjoin\(\s*(?:out|process\.env\.OUT)!?\s*,\s*(["'`][^"'`]+["'`])/g))
+    names.add(clean(found[1]!))
+  for (const found of workflow.matchAll(/\bout \+ "\/(?:" \+ (\w+) \+ ")?([\w.-]+)"/g))
+    names.add(found[1] ? "$" + found[1] + found[2] : found[2]!)
+  return [...names].sort()
+}
+
+// The whole folder goes to GitHub with every run. Twice a file got in that nobody meant to upload (#34529).
+test("a Mac job writes only files we mean to upload into measurement-artifacts", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")
+  const meant = JSON.parse(readFileSync(join(root, "scripts/mac-uploaded-files.json"), "utf8")) as string[]
+  expect(
+    uploadedNames(workflow).filter((name) => !meant.includes(name)),
+    "These would be uploaded to GitHub. Write them outside $OUT, or add them to scripts/mac-uploaded-files.json.",
+  ).toEqual([])
+  expect(uploadedNames('unzip x -d "$OUT/reference-fonts"; copyFileSync(a, join(out, "x.ttf"))')).toEqual([
+    "reference-fonts",
+    "x.ttf",
+  ])
+})
+
+// @failure iTerm2 debug-log pre-session deletes a pre-existing /tmp/debuglog.txt, ignores sender status/timeout,
+//   or lets the main run start with StartDebugLoggingAutomatically still set or in doubt (@dev/43 repair 1).
+// @consumer .github/workflows/macos-measurement.yml collect step -> iterm2-parser-log.ts --extract.
+test.each([
+  {
+    name: "pre-existing /tmp/debuglog.txt stops immediately without deleting it or touching defaults",
+    preExistingLog: true,
+    wantExit: 1,
+    wantLogSurvives: true,
+    wantSettingGone: true,
+    wantStderr: /already exists/u,
+  },
+  {
+    name: "non-zero sender status in .done fails and still removes setting + own log",
+    senderExit: 7,
+    wantExit: 1,
+    wantLogSurvives: false,
+    wantSettingGone: true,
+    wantStderr: /exited with status 7/u,
+  },
+  {
+    name: "sender timeout (no .done) fails and still removes setting + own log",
+    senderTimeout: true,
+    wantExit: 1,
+    wantLogSurvives: false,
+    wantSettingGone: true,
+    wantStderr: /timed out/u,
+  },
+  {
+    name: "setting still present on readback after delete fails and stops before main run",
+    stuckSetting: true,
+    wantExit: 1,
+    wantLogSurvives: false,
+    wantSettingGone: false,
+    wantStderr: /still set/u,
+  },
+  {
+    name: "ambiguous defaults readback (in doubt) fails and stops before main run",
+    ambiguousReadback: true,
+    wantExit: 1,
+    wantLogSurvives: false,
+    wantSettingGone: true,
+    wantStderr: /readback in doubt/u,
+  },
+  {
+    name: "clean pre-session extracts only fenced JSON, deletes own raw log, and clears setting",
+    wantExit: 0,
+    wantLogSurvives: false,
+    wantSettingGone: true,
+  },
+] as const)(
+  "iTerm2 debug-log workflow pre-session (@dev/43 repair 1): $name",
+  ({
+    preExistingLog = false,
+    senderExit = 0,
+    senderTimeout = false,
+    stuckSetting = false,
+    ambiguousReadback = false,
+    wantExit,
+    wantLogSurvives,
+    wantSettingGone,
+    wantStderr,
+  }) => {
+    const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+    const collect: string = workflow.jobs["measure-macos"].steps.find(
+      (step: { id?: string }) => step.id === "collect",
+    ).run
+    const startIdx = collect.indexOf('if [ "${#ITERM2_DEBUG_LOG_CMDS[@]}" -gt 0 ]; then')
+    const endIdx = collect.indexOf('if node - "$APP_BUNDLE"', startIdx)
+    expect(startIdx).toBeGreaterThan(-1)
+    expect(endIdx).toBeGreaterThan(startIdx)
+    const preBlock = collect.slice(startIdx, endIdx)
+
+    const dir = mkdtempSync(join(tmpdir(), "terminfo-iterm2-pre-"))
+    try {
+      const fakeBin = join(dir, "bin")
+      const outDir = join(dir, "out")
+      const appBundle = join(dir, "iTerm.app")
+      const debugLog = join(dir, "debuglog.txt")
+      const stateFile = join(dir, "setting.state")
+      mkdirSync(fakeBin, { recursive: true })
+      mkdirSync(outDir, { recursive: true })
+      mkdirSync(join(appBundle, "Contents", "MacOS"), { recursive: true })
+      writeFileSync(join(appBundle, "Contents", "MacOS", "iTerm2"), "fixture-binary")
+      if (preExistingLog) writeFileSync(debugLog, "PRE_EXISTING_PRIVATE_CONTENT")
+
+      // Fake macOS tools so the REAL workflow shell block runs unmodified except binary/tmp paths and sleep 1.
+      const writeExec = (name: string, body: string) => {
+        const p = join(fakeBin, name)
+        writeFileSync(p, `#!/bin/bash\n${body}\n`, { mode: 0o755 })
+      }
+      writeExec(
+        "defaults",
+        `
+if [ "$1" = "write" ] && [ "$3" = "StartDebugLoggingAutomatically" ]; then
+  echo "1" > "${stateFile}"
+  exit 0
+fi
+if [ "$1" = "write" ] && [ "$3" = "SUEnableAutomaticChecks" ]; then
+  [ "$5" = "false" ] && echo "0" > "${stateFile}.updates"
+  exit 0
+fi
+if [ "$1" = "read" ] && [ "$3" = "SUEnableAutomaticChecks" ]; then
+  cat "${stateFile}.updates"
+  exit
+fi
+if [ "$1" = "write" ]; then exit 0; fi
+if [ "$1" = "delete" ] && [ "$3" = "StartDebugLoggingAutomatically" ]; then
+  if [ "${stuckSetting ? "1" : "0"}" = "1" ]; then exit 0; fi
+  rm -f "${stateFile}"
+  exit 0
+fi
+if [ "$1" = "read" ] && [ "$3" = "StartDebugLoggingAutomatically" ]; then
+  if [ -f "${stateFile}" ]; then
+    cat "${stateFile}"
+    exit 0
+  fi
+  if [ "${ambiguousReadback ? "1" : "0"}" = "1" ]; then
+    echo "cfprefsd error" >&2
+    exit 1
+  fi
+  echo "The domain/default pair of (com.googlecode.iterm2, StartDebugLoggingAutomatically) does not exist" >&2
+  exit 1
+fi
+exit 0`,
+      )
+      writeExec("shasum", 'echo "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  $3"')
+      writeExec("pgrep", "exit 1")
+      writeExec("osascript", "exit 0")
+      writeExec(
+        "open",
+        `
+echo "iTerm2 version: 3.7.10" > "${debugLog}"
+if [ "${senderTimeout ? "1" : "0"}" = "1" ]; then
+  exit 0
+fi
+cat > "${outDir}/iterm2-debug-log-plan.json" <<'PLAN'
+{"nonce":"n1","logSwitch":"StartDebugLoggingAutomatically","known":{"body":"4;200;rgb:11/22/33","belPayload":"200;rgb:11/22/33","stPayload":"200;rgb:44/55/66","belEffect":true,"stEffect":true},"unknownSlot":{"body":"61111;u","belStart":"fs1","belEnd":"fe1","stStart":"fs2","stEnd":"fe2"},"startFence":"start-f","finalFence":"end-f","slots":[]}
+PLAN
+printf '%s\n' "${senderExit}" > "${outDir}/iterm2-debug-log-send.done"
+exit 0`,
+      )
+
+      const rewritten = preBlock
+        .replaceAll("/usr/bin/defaults", join(fakeBin, "defaults"))
+        .replaceAll("/usr/bin/open", join(fakeBin, "open"))
+        .replaceAll("/usr/bin/osascript", join(fakeBin, "osascript"))
+        .replaceAll("/usr/bin/pgrep", join(fakeBin, "pgrep"))
+        .replaceAll("shasum -a 256", `${join(fakeBin, "shasum")} -a 256`)
+        .replaceAll("/tmp/debuglog.txt", debugLog)
+        .replaceAll("sleep 1", "true")
+
+      const script = [
+        "set -euo pipefail",
+        `OUT=${JSON.stringify(outDir)}`,
+        `APP_BUNDLE=${JSON.stringify(appBundle)}`,
+        `BUN_DIR=${JSON.stringify(dirname(process.execPath))}`,
+        `NODE_DIR=${JSON.stringify(dirname(process.execPath))}`,
+        `COLLECTOR_BUN=${JSON.stringify(process.execPath)}`,
+        `GITHUB_WORKSPACE=${JSON.stringify(root)}`,
+        'TERM_FEATURES_RUN_ID="0123456789abcdef0123456789abcdef"',
+        'ITERM2_DEBUG_LOG_CMDS=("176;terminfo-test")',
+        rewritten,
+      ].join("\n")
+
+      const res = spawnSync("bash", ["-c", script], { encoding: "utf8" })
+      expect(res.status, res.stderr).toBe(wantExit)
+      if (wantStderr) expect(res.stderr).toMatch(wantStderr)
+      expect(existsSync(debugLog)).toBe(wantLogSurvives)
+      if (wantLogSurvives) {
+        expect(readFileSync(debugLog, "utf8")).toBe("PRE_EXISTING_PRIVATE_CONTENT")
+      }
+      expect(existsSync(stateFile)).toBe(!wantSettingGone)
+      if (wantExit === 0) {
+        expect(existsSync(join(outDir, "iterm2-parser-log.json"))).toBe(true)
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  },
+)
+
+// #34529 Piece 62: Warp's RUST_LOG=warp_terminal::model::ansi=debug switch is gated strictly on Warp runs
+// selecting a WARP_DEBUG_LOG_PROBES row, redirects Warp's stderr outside $OUT, and removes it on EXIT.
+test("macos-measurement.yml gates Warp ANSI debug logging strictly and keeps its raw stderr file outside $OUT", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-macos"].steps as { name?: string; run?: string }[]
+  const collect = steps.find(
+    (step) => step.name === "Launch, emit the receipt, and collect as the last mutating step",
+  )!.run!
+
+  const setupStart = collect.indexOf("# #34529 Piece 62: enable Warp's own ANSI debug log")
+  const setupEnd = collect.indexOf('cat > "$COMMAND_PATH" <<SCRIPT', setupStart)
+  expect(setupStart).toBeGreaterThan(-1)
+  expect(setupEnd).toBeGreaterThan(setupStart)
+  const setupBlock = collect.slice(setupStart, setupEnd)
+  // One EXIT trap for the whole step: a second would replace the one that fails a stopped run and prints its logs.
+  expect(collect.match(/^trap .*/gm)).toEqual(["trap '"])
+  const trapStart = collect.indexOf("trap '")
+  const trapBlock = collect.slice(trapStart, collect.indexOf("' EXIT", trapStart) + "' EXIT".length)
+
+  const dir = mkdtempSync(join(tmpdir(), "terminfo-warp-wf-test-"))
+  const outDir = join(dir, "out")
+  mkdirSync(outDir, { recursive: true })
+  try {
+    const runSetup = (appId: string, probeIds: string, ending = "collected=yes", exit = 0) => {
+      const script = [
+        "set -euo pipefail",
+        `cd ${JSON.stringify(root)}`,
+        `TMPDIR=${JSON.stringify(dir)}`,
+        `OUT=${JSON.stringify(outDir)}`,
+        trapBlock,
+        `APP_ID=${JSON.stringify(appId)}`,
+        `PROBE_IDS=${JSON.stringify(probeIds)}`,
+        setupBlock,
+        'printf "SWITCH=%s\\nDIR=%s\\nPATH=%s\\n" "$WARP_LOG_SWITCH" "$WARP_RAW_LOG_DIR" "$WARP_RAW_LOG_PATH"',
+        'if [ -n "$WARP_RAW_LOG_PATH" ]; then printf "secret-raw-log\\n" > "$WARP_RAW_LOG_PATH"; fi',
+        ending,
+      ].join("\n")
+      const res = spawnSync("bash", ["-c", script], { encoding: "utf8" })
+      expect(res.status, res.stderr).toBe(exit)
+      expect(res.stdout + res.stderr).not.toContain("secret-raw-log")
+      const fields = Object.fromEntries(
+        res.stdout
+          .trim()
+          .split("\n")
+          .map((line) => {
+            const idx = line.indexOf("=")
+            return [line.slice(0, idx), line.slice(idx + 1)]
+          }),
+      )
+      return { ...fields, stderr: res.stderr } as { SWITCH: string; DIR: string; PATH: string; stderr: string }
+    }
+
+    // Enabled for Warp with a Piece 62 row (or Piece 95 OSC 5522); raw path is outside $OUT and removed by the EXIT trap.
+    for (const id of ["extensions.osc133-c", "extensions.osc5522-clipboard"] as const) {
+      const enabled = runSetup("warp", JSON.stringify([id]))
+      expect(enabled.SWITCH, id).toBe("RUST_LOG=warp_terminal::model::ansi=debug")
+      expect(enabled.PATH, id).toMatch(/warp-stderr\.log$/)
+      expect(enabled.PATH.startsWith(outDir), id).toBe(false)
+      expect(existsSync(enabled.PATH), id).toBe(false)
+      expect(existsSync(enabled.DIR), id).toBe(false)
+    }
+
+    // A run that stops before it collected still fails, and leaves no raw log either.
+    const stopped = runSetup("warp", JSON.stringify(["extensions.osc133-c"]), "exit 0", 1)
+    expect(existsSync(stopped.PATH)).toBe(false)
+    expect(existsSync(stopped.DIR)).toBe(false)
+
+    // A log that can't be removed fails the step even after a finished collection, and its path is printed nowhere.
+    const left = runSetup(
+      "warp",
+      JSON.stringify(["extensions.osc133-c"]),
+      'touch "$WARP_RAW_LOG_DIR/other"; collected=yes',
+      1,
+    )
+    expect(left.stderr).toContain("The private debug log could not be removed")
+    expect(left.stderr).not.toContain(left.DIR)
+
+    // The log's place can't be set up: the step stops with fixed words, without the system's own message and its path.
+    const nowhere = spawnSync(
+      "bash",
+      [
+        "-c",
+        [
+          "set -euo pipefail",
+          `cd ${JSON.stringify(root)}`,
+          `TMPDIR=${JSON.stringify(join(dir, "missing"))}`,
+          "APP_ID=warp",
+          `PROBE_IDS='["extensions.osc133-c"]'`,
+          setupBlock,
+          "echo went-on",
+        ].join("\n"),
+      ],
+      { encoding: "utf8" },
+    )
+    expect([nowhere.status, nowhere.stdout, nowhere.stderr.trim()]).toEqual([
+      1,
+      "",
+      "The private debug log could not be set up",
+    ])
+
+    // Nor can the launcher print it: opening the file fails with fixed words too.
+    const opening = collect.slice(
+      collect.indexOf("let rawLogFd;"),
+      collect.indexOf("child = spawn(", collect.indexOf("let rawLogFd;")),
+    )
+    const refused = spawnSync(
+      "bun",
+      [
+        "--eval",
+        `const { openSync } = require("node:fs"); const warpRawLogPath = ${JSON.stringify(join(dir, "missing", "warp-stderr.log"))}; ${opening.slice(0, opening.lastIndexOf("try {"))}`,
+      ],
+      { encoding: "utf8" },
+    )
+    expect([refused.status, refused.stderr.trim()]).toEqual([1, "The private debug log could not be opened"])
+
+    // Disabled for Warp on OSC 7, unrelated rows, full suite, and other apps.
+    for (const [appId, ids] of [
+      ["warp", JSON.stringify(["extensions.osc7-cwd"])],
+      ["warp", JSON.stringify(["sgr.bold"])],
+      ["warp", "null"],
+      ["iterm2", JSON.stringify(["extensions.osc133-c"])],
+    ] as const) {
+      const disabled = runSetup(appId, ids)
+      expect(disabled.SWITCH, `${appId} ${ids}`).toBe("")
+      expect(disabled.PATH, `${appId} ${ids}`).toBe("")
+    }
+
+    // Verify HOSTED_WARP_START redirects stderr to rawLogFd (never inherit / $OUT/launcher.log) when enabled.
+    expect(collect).toContain('stdio: ["ignore", "ignore", rawLogFd]')
+    expect(collect).toContain('RUST_LOG: "warp_terminal::model::ansi=debug"')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

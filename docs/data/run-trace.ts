@@ -959,7 +959,6 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   if (r.includes("cjk locale") && r.includes("ambiguous width")) return "cjk-ambiguous-locale"
   if (r.includes("decrpm 2026 got no reply") && r.includes("showed no hold")) return "sync-output-no-reply-or-hold"
   if (r.includes("keeps no icon label apart from the title")) return "no-separate-icon-label"
-  if (r.includes("reset.method") || r.includes("no reset() method")) return "backend-api-only"
   if (r.includes("outside the text area") || r.includes("no progress display was observable")) {
     return "progress-outside-grid"
   }
@@ -1053,7 +1052,7 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
     if (r.includes("asks a person before answering a clipboard read")) return "lib-clipboard-asks-person"
     if (featureId.includes("osc52") || r.includes("clipboard")) {
       // Only xterm.js's write and read carry this reason (probe-defs appJobHandoff, library-app-rows.ts).
-      return r.includes("@xterm/headless 6.0.0 has no clipboard") ? "lib-no-clipboard-add-on" : "lib-no-clipboard"
+      return /@xterm\/headless (6\.0\.0 )?has no clipboard/u.test(r) ? "lib-no-clipboard-add-on" : "lib-no-clipboard"
     }
     if (r.includes("no way to tell")) return "lib-no-sign"
     if (

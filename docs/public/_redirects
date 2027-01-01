@@ -5,6 +5,9 @@
 # This page showed our own patched copy of ghostty-web, not the library as shipped (#48916)
 /terminals/headless-ghostty   /terminals/headless-ghostty-native   301
 
+# The terminal's full reset replaces the retired backend method page.
+/reset/backend-reset-method   /reset/ris-full-reset   301
+
 # The nine environment feature pages are not built (2.7.4); old links land on the device category page
 /device/env-term           /device   301
 /device/env-colorterm      /device   301

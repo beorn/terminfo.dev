@@ -11,6 +11,7 @@ import { createHash } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -35,6 +36,7 @@ import {
   refusedCaptureRows,
   writePreparedRun,
 } from "../packages/admin/corpus-placement.ts"
+import { placeCheckedRun, placeCheckedRuns } from "../packages/admin/placement-checks.ts"
 import { writeCollectedRun } from "../packages/admin/src/collected-run.ts"
 import { derivedSuiteManifest, probeSuiteSnapshot } from "../packages/admin/versions.ts"
 import { loadSelectedResults, projectResults } from "../docs/data/selected-results.ts"
@@ -212,6 +214,82 @@ test("persists and reloads exact bytes, idempotently, refusing conflicts", async
   await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(/different collected run/)
   expect(readFileSync(destination, "utf8")).toBe("different")
 })
+
+/** Two whole runs of one library: the first decides sgr.bold, the later one leaves it open. Neither is placed. */
+async function twoRuns() {
+  const first = await fixture("run-a", { decided: true })
+  const later = await fixture("run-b")
+  const archive = () => {
+    const content = join(mkdtempSync(join(tmpdir(), "terminfo-placement-")), "content")
+    dirs.push(dirname(content))
+    cpSync(first.content, content, { recursive: true })
+    copyFileSync(join(import.meta.dirname, "../content/terminals.json"), join(content, "terminals.json"))
+    writeFileSync(join(content, "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
+    writeFileSync(join(content, "reopened-cells.json"), JSON.stringify({ rows: [] }))
+    return content
+  }
+  const files = (content: string) =>
+    readdirSync(content, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+      .sort()
+      .map((path) => [path.slice(content.length), hash(readFileSync(path))])
+  // Without its required files, reading this archive throws.
+  return { a: first.source, b: later.source, manifest: first.manifest, archive, files, unreadable: first.content }
+}
+
+test("several runs placed together leave the files and counts they leave one by one", { timeout: 30_000 }, async () => {
+  const { a, b, manifest, archive, files } = await twoRuns()
+  const accepted = { count: 1, reason: "the later run left it open" }
+  const single = archive()
+  const reports = [
+    (await placeCheckedRun(a, manifest, single)).report,
+    (await placeCheckedRun(b, manifest, single, accepted)).report,
+  ]
+  expect(reports[1]!.downgrades).toEqual([{ featureId: "sgr.bold", was: "supported", now: "probe-todo" }])
+
+  const together = archive()
+  const batch = await placeCheckedRuns([a, b], manifest, together, { accept: new Map([[b, accepted]]) })
+  expect(batch.refused).toEqual([])
+  expect(batch.placements.map(({ report }) => report)).toEqual(reports)
+  expect(files(together)).toEqual(files(single))
+})
+
+test(
+  "one refused run of several writes nothing, and only skipRefused places the others",
+  { timeout: 30_000 },
+  async () => {
+    const { a, b, manifest, archive, files, unreadable } = await twoRuns()
+    const content = archive()
+    const empty = files(content)
+    // b alone would pass: it loses sgr.bold only against a, which is not in the archive yet either.
+    await expect(placeCheckedRuns([a, b], manifest, content)).rejects.toThrow(
+      /1 of 2 runs refused; nothing was written[\s\S]*run\.json: placing it would turn 1 decided cell[\s\S]*sgr\.bold supported -> probe-todo/,
+    )
+    // A run that fails a factual check stops the placement as well, before the archive is read.
+    const broken = join(dirname(b), "broken.json")
+    writeFileSync(broken, "{}")
+    await expect(placeCheckedRuns([a, broken], manifest, unreadable)).rejects.toThrow(
+      /1 of 2 runs refused[\s\S]*requires a current schema-4 record/,
+    )
+    // Two records under one run ID: the second would only fail once the first is written.
+    const twin = join(dirname(a), "twin.json")
+    writeFileSync(twin, `${readFileSync(a, "utf8")}\n`)
+    await expect(placeCheckedRuns([a, twin], manifest, content)).rejects.toThrow(/twin\.json: run run-a is given twice/)
+    expect(files(content)).toEqual(empty)
+
+    const { placements, refused } = await placeCheckedRuns([a, broken, b], manifest, content, { skipRefused: true })
+    expect(placements.map(({ prepared }) => prepared.source)).toEqual([a])
+    expect(refused.map(({ source }) => source)).toEqual([broken, b])
+    expect(files(content).map(([path]) => path)).toContain("/probes-libs/xtermjs-6.0.0-linux-run-a.json")
+    expect(files(content).map(([path]) => path)).not.toContain("/probes-libs/xtermjs-6.0.0-linux-run-b.json")
+
+    // A run that is stored already may be given again, alone or with others, as one by one.
+    const accept = new Map([[b, { count: 1, reason: "the later run left it open" }]])
+    const again = await placeCheckedRuns([a, b], manifest, content, { accept })
+    expect(again.placements.map(({ prepared }) => prepared.source)).toEqual([a, b])
+  },
+)
 
 // A projection must publish the exact run it admitted, even when evidence is read later.
 // Existing placement conflicts happen before projection; they cannot catch a subsequent file change.

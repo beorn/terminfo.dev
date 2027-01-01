@@ -29,13 +29,16 @@
  * measurement in this run. The collector must prove registration: an offset crop can compare only
  * part of a glyph and still pass a witness, so symmetry alone does not establish the right pixels.
  */
+import { DECIDED_ON } from "./deciding-calls.ts"
 import { sourceNow } from "./source-clock.ts"
 import type {
+  DecidedOn,
   CaptureCells,
   AssertionType,
   CapturePixelGeometry,
   CaptureRectangle,
   CaptureRenderingAxes,
+  CaptureRequest,
   CaptureScreenMode,
   PixelObservationFrame,
   ColourNoAttributeWitness,
@@ -50,6 +53,7 @@ import { frameDigests } from "./types.ts"
 import { declaredUntestableResult, replyFailure, utf8DecodingRefusal } from "./helpers.ts"
 import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
 import { attachRetainedPixels } from "./retained-pixels.ts"
+import { evaluateNearestErasedColor, evaluateNearestReverseVideo, solidFrameColor } from "./nearest-solid-color.ts"
 
 export type CellRegion = CaptureCells
 export type PixelGeometry = CapturePixelGeometry
@@ -89,6 +93,10 @@ export type RegionRead = (request: {
   /** The screen mode the probe's own write left set for this read (#34932, @cto 34932-reverse-seam-ruling-2325 item 4). */
   /** Read this frame under the mode calibration witnessed (#34932, #37701). */
   screenMode?: CaptureScreenMode
+  insetEdgeColumns?: CaptureRequest["insetEdgeColumns"]
+  noOtherWindow?: CaptureRequest["noOtherWindow"]
+  controlCells?: CellRegion
+  otherBackground?: CaptureRequest["otherBackground"]
 }) => Promise<RegionCapture>
 
 /**
@@ -100,7 +108,8 @@ export function collectorRegionRead(ctx: TermProbeSource): RegionRead | null {
   // A text arm hands the region readback its own cells adapter; every other arm reads pixels.
   const capture = ctx.cells ?? ctx.capture
   if (!capture) return null
-  return async ({ role, label, region, pixelGeometry, avoid, restoreAfterPaint, screenMode }) => {
+  return async ({ role, label, region, pixelGeometry, avoid, restoreAfterPaint, screenMode, ...rest }) => {
+    const { insetEdgeColumns, noOtherWindow, controlCells, otherBackground } = rest
     // A cells read has no paint to select, so asking it for a screen mode is a caller bug, never ignored.
     if (screenMode !== undefined && ctx.cells) {
       throw new Error(`${label}: a text-cells read cannot select the ${screenMode} screen mode`)
@@ -113,6 +122,10 @@ export function collectorRegionRead(ctx: TermProbeSource): RegionRead | null {
       ...(avoid ? { avoid } : {}),
       ...(restoreAfterPaint !== undefined ? { restoreAfterPaint } : {}),
       ...(screenMode !== undefined ? { screenMode } : {}),
+      ...(insetEdgeColumns && { insetEdgeColumns }),
+      ...(noOtherWindow && { noOtherWindow }),
+      ...(controlCells && { controlCells }),
+      ...(otherBackground && { otherBackground }),
     })
     // ONE accessor for both kinds: a pixel frame hands over its raw-pixel digests, a
     // text frame its cell digests. The comparison below never names a field, so it is one path.
@@ -147,6 +160,11 @@ export interface RegionReadback {
    * terminal in a calibrated alternate screen selects that mode's witnessed origin and paint.
    */
   stepScreenModes?: Partial<Record<"seed" | "target" | "expected" | "ignored", CaptureScreenMode>>
+  /**
+   * Per-step edge-column sentinel inset (#34529) for alternate-screen steps without a calibrated
+   * `screenMode` (e.g. `modes.altscreen-1047`).
+   */
+  stepInsetEdgeColumns?: Partial<Record<"seed" | "target" | "expected" | "ignored", true>>
   /** One visual signal and whether its qualified expected frame changes the seed. Omit for legacy decisions. */
   discriminator?:
     | { signal: string; expected: "change" | "no-change"; cellContents?: never }
@@ -158,6 +176,10 @@ export interface RegionReadback {
    * (33985). Every read of this decision carries it, so a read never paints its sentinel there.
    */
   avoid?: CellRegion
+  /** Cells every picture of this decision also digests, from the same shot as `region`. */
+  controlCells?: CellRegion
+  /** The background this row's own command may give the whole window. See the capture request. */
+  otherBackground?: CaptureRequest["otherBackground"]
   /**
    * Frames to recognise when the compared region equals neither the seed nor the expected frame: a labelled
    * alternative paint read in this same run. A match is a measured Unsupported that names what was seen.
@@ -170,6 +192,8 @@ export interface RegionReadback {
   cursorAfterEdit?: true
   /** The row the fixture parks the cursor on before each witness; excluded from every region. */
   cursorRow: number
+  /** Optional prefix inserted between `${id}: ` and each capture step label (e.g. "second image (blue)"). */
+  labelPrefix?: string
   /** Writes that paint the seed frame. */
   seed: string
   /** The sequence under test, applied on top of the seed frame. */
@@ -184,6 +208,18 @@ export interface RegionReadback {
    * preserved attribute also cleared. Absent when the row has no attribute to ignore.
    */
   ignored?: string
+  /**
+   * Same erase command WITHOUT a set background, run in the same run only when exact match hits a third distinct
+   * frame (#34529 Piece 33 rule b). Proves the command itself produces the default background when no background
+   * is set, while the set-background erased cells are strictly nearer to the set background than to default/seed.
+   */
+  erasedWithoutBg?: string
+  /**
+   * Turn reverse video on and back off in the same run, run only when exact match hits a third distinct frame
+   * (#34529 Piece 33 / Piece 46 Step 3). Proves DECSCNM off returns to the normal colour while DECSCNM on is
+   * one solid colour strictly nearer to the SGR 7 swapped reference than to normal.
+   */
+  reverseVideoOff?: string
   /** Independently authored full setup; the observed seed must match before any reset verdict. */
   setupReference?: string
   /**
@@ -332,19 +368,42 @@ function inconclusive(
   id: string,
   note: string,
   reason: "timeout" | "insufficient-evidence",
+  assertionType?: "screenshot" | "buffer_state",
+  citation?: { screenshotRef?: string; frames?: ObservationFrame[] },
+): MeasuredProbeCallbackResult
+function inconclusive(
+  id: string,
+  note: string,
+  reason: "timeout" | "insufficient-evidence",
+  assertionType: Exclude<AssertionType, "screenshot" | "buffer_state">,
+): MeasuredProbeCallbackResult
+function inconclusive(
+  id: string,
+  note: string,
+  reason: "timeout" | "insufficient-evidence",
   assertionType: AssertionType = "screenshot",
   citation?: { screenshotRef?: string; frames?: ObservationFrame[] },
 ): MeasuredProbeCallbackResult {
+  const screenshot = citation?.screenshotRef === undefined ? {} : { screenshotRef: citation.screenshotRef }
   return {
     pass: false,
-    observation: {
-      outcome: "inconclusive",
-      reason,
-      assertionType,
-      note,
-      ...(citation?.screenshotRef === undefined ? {} : { screenshotRef: citation.screenshotRef }),
-      ...(citation?.frames === undefined ? {} : { frames: citation.frames }),
-    },
+    observation:
+      assertionType === "screenshot" || assertionType === "buffer_state"
+        ? {
+            outcome: "inconclusive",
+            reason,
+            assertionType,
+            note,
+            ...screenshot,
+            ...(citation?.frames === undefined ? {} : { frames: citation.frames }),
+          }
+        : {
+            outcome: "inconclusive",
+            reason,
+            assertionType,
+            note,
+            ...screenshot,
+          },
   }
 }
 
@@ -943,9 +1002,12 @@ export function sentinelCellsInFrame(input: {
   grid: { rows: number; cols: number }
   regions: readonly CaptureCells[]
   avoid?: readonly CaptureCells[]
+  /** Columns to stay clear of on the left and right edges (1 on alternate screens, #34529). */
+  insetColumns?: number
 }): { a: { row: number; col: number }; b: { row: number; col: number }; tier: WitnessTier } {
   const { rgba, width, height, reading, cell, grid } = input
   const avoid = input.avoid ?? []
+  const insetColumns = input.insetColumns ?? 0
   const pixels = (x: number, y: number): number => framePackedPixel(rgba, width, height, x, y)
   const background = frameBackground(rgba, width, height)
   /**
@@ -969,6 +1031,8 @@ export function sentinelCellsInFrame(input: {
   const footprint = [...input.regions, ...avoid]
   const inGrid = (cellAt: { row: number; col: number }): boolean =>
     cellAt.row >= 1 && cellAt.col >= 1 && cellAt.row <= grid.rows && cellAt.col <= grid.cols
+  const inColumnBounds = (cellAt: { row: number; col: number }): boolean =>
+    cellAt.col > insetColumns && cellAt.col <= grid.cols - insetColumns
   const digested = (cellAt: { row: number; col: number }): boolean =>
     footprint.some(
       (region) =>
@@ -987,7 +1051,7 @@ export function sentinelCellsInFrame(input: {
   }
   /** Tier 1 and 2: blank, and on no digested region, and the same for the cell the space lands in. */
   const regionFree = (cellAt: { row: number; col: number }): boolean =>
-    inGrid(cellAt) && !digested(cellAt) && spaceClear(cellAt) && blank(cellAt.row, cellAt.col)
+    inGrid(cellAt) && inColumnBounds(cellAt) && !digested(cellAt) && spaceClear(cellAt) && blank(cellAt.row, cellAt.col)
   const first = input.regions[0]
   // The band every compared region occupies, plus the avoid band where it overlaps the regions' rows:
   // "above" and "below" are asked of the WHOLE footprint, not of the first region, or a second region
@@ -2384,7 +2448,8 @@ export interface SameRunCapture {
   geometrySource: PixelGeometrySource
   stability: unknown
   frames: ObservationFrame[]
-  measured: Array<{ name: string; capture: RegionCapture }>
+  /** Each phase's picture, with the exact text that painted it. */
+  measured: Array<{ name: string; capture: RegionCapture; sent: string }>
 }
 
 /**
@@ -2404,6 +2469,9 @@ export async function captureSameRunPhases(
   // Extra empty cell rows below the sample, so a style drawn just under the cell (a second underline line) stays
   // inside the crop (#45557, LIST-C sgr.underline.double).
   cropRowsBelow = 0,
+  // Optional follow-up phases appended in the same capture session only when the initial phases need an alternate
+  // control encoding (#34529 Piece 46 Step 3: semicolon 38;5;N foreground control when colon 38:5:N is ignored).
+  extraPhases?: (digest: (name: string) => string) => readonly SameRunPhase[],
 ): Promise<ProbeCallbackResult | null> {
   if (!ctx.capture || ctx.captureKind === "text-cells") return null
   const read = collectorRegionRead(ctx)
@@ -2450,9 +2518,10 @@ export async function captureSameRunPhases(
     const witnessNonce = Array.from(new Uint8Array(nonceBytes), (byte) => byte.toString(16).padStart(2, "0"))
       .join("")
       .slice(0, 24)
-    for (const [index, phase] of phases.entries()) {
+    const runPhase = async (phase: SameRunPhase, index: number): Promise<ProbeCallbackResult | null> => {
       const label = `${id}: ${phase.name}`
-      ctx.write(`\x1b[0m\x1b[2J\x1b[3;3H${phase.sequence}${phase.sample}\x1b[0m\x1b[2;1H\x1b[1;1H `)
+      const sent = `\x1b[0m\x1b[2J\x1b[3;3H${phase.sequence}${phase.sample}\x1b[0m\x1b[2;1H\x1b[1;1H `
+      ctx.write(sent)
       const baseline = await read({ role: "control", label: `${label} — baseline`, region: witnessCell, pixelGeometry })
       const options = {
         read,
@@ -2488,7 +2557,24 @@ export async function captureSameRunPhases(
       const capture = await read({ role: roleOf(phase), label, region, pixelGeometry })
       if (!capture.regionRectangle) throw new Error(`${label}: pixel capture omitted the measured sample rectangle`)
       frames.push(capture.frame)
-      measured.push({ name: phase.name, capture })
+      measured.push({ name: phase.name, capture, sent })
+      return null
+    }
+    for (const [index, phase] of phases.entries()) {
+      const failed = await runPhase(phase, index)
+      if (failed) return failed
+    }
+    const digest = (name: string) => {
+      const value = measured.find((entry) => entry.name === name)?.capture.regionDigest
+      if (value === undefined) throw new Error(`${id}: missing same-run ${name} sample`)
+      return value
+    }
+    if (extraPhases) {
+      const more = extraPhases(digest)
+      for (const [offset, phase] of more.entries()) {
+        const failed = await runPhase(phase, phases.length + offset)
+        if (failed) return failed
+      }
     }
     const compared: ComparedCrop[] = measured.map(({ name, capture }) => ({
       role: name,
@@ -2505,11 +2591,6 @@ export async function captureSameRunPhases(
       screenshotRef: measured.find(({ name }) => name === targetName)?.capture.frame.ref,
     })
     if (moved) return moved
-    const digest = (name: string) => {
-      const value = measured.find((entry) => entry.name === name)?.capture.regionDigest
-      if (value === undefined) throw new Error(`${id}: missing same-run ${name} sample`)
-      return value
-    }
     // 33982: when the compared frames were accepted as ONE grid move, the row says so. The frames
     // themselves already carry every compared origin, so a reader sees the move without the trace.
     const graded = decide(run, digest)
@@ -2652,6 +2733,8 @@ export async function captureRegionReadbackDecision(
       const measured = await capture({
         ...request,
         ...(restoreAfterPaint !== undefined ? { restoreAfterPaint } : {}),
+        ...(spec.controlCells && { controlCells: spec.controlCells }),
+        ...(spec.otherBackground && { otherBackground: spec.otherBackground }),
       })
       if (!witnessedReadback) return measured
       const frame = measured.frame
@@ -2711,6 +2794,7 @@ export async function captureRegionReadbackDecision(
   const pollMs = spec.pollMs ?? DEFAULT_POLL_MS
   /** The last witness baseline: where calibration put the witness cell, for the layout check. */
   let witnessBaseline: RegionCapture | undefined
+  const framePrefix = spec.labelPrefix ? `${id}: ${spec.labelPrefix}` : id
   const steps: Array<{
     role: ObservationFrame["role"]
     label: string
@@ -2724,18 +2808,18 @@ export async function captureRegionReadbackDecision(
     screenMode?: CaptureScreenMode
   }> = savedRendition
     ? [
-        { role: "control", label: `${id}: initial N`, writes: spec.expected, phase: "baseline" },
+        { role: "control", label: `${framePrefix}: initial N`, writes: spec.expected, phase: "baseline" },
         ...savedRendition.subsets.flatMap((subset) => [
           {
             role: "control" as const,
-            label: `${id}: N before ${subset.label}`,
+            label: `${framePrefix}: N before ${subset.label}`,
             writes: `\x1b8${spec.expected}`,
             phase: "before" as const,
             subset: subset.label,
           },
           {
             role: "control" as const,
-            label: `${id}: subset ${subset.label}`,
+            label: `${framePrefix}: subset ${subset.label}`,
             writes: `${subset.sequence}${spec.expected}`,
             rendition: subset.sequence,
             phase: "styled" as const,
@@ -2743,23 +2827,28 @@ export async function captureRegionReadbackDecision(
           },
           {
             role: "control" as const,
-            label: `${id}: N restored after ${subset.label}`,
+            label: `${framePrefix}: N restored after ${subset.label}`,
             writes: `\x1b8${spec.expected}`,
             phase: "restored" as const,
             subset: subset.label,
           },
         ]),
-        { role: "control", label: `${id}: N before full setup`, writes: `\x1b8${spec.expected}`, phase: "before" },
-        { role: "control", label: `${id}: repeated full setup`, writes: spec.seed, phase: "setup" },
         {
           role: "control",
-          label: `${id}: ${savedRendition.control.label}`,
+          label: `${framePrefix}: N before full setup`,
+          writes: `\x1b8${spec.expected}`,
+          phase: "before",
+        },
+        { role: "control", label: `${framePrefix}: repeated full setup`, writes: spec.seed, phase: "setup" },
+        {
+          role: "control",
+          label: `${framePrefix}: ${savedRendition.control.label}`,
           writes: `${savedRendition.control.sequence}${spec.expected}`,
           phase: "control",
         },
         {
           role: "target",
-          label: `${id}: reset target`,
+          label: `${framePrefix}: reset target`,
           writes: spec.edit,
           phase: "target",
           ...(spec.editScreenMode === undefined ? {} : { underEdit: true as const }),
@@ -2768,47 +2857,61 @@ export async function captureRegionReadbackDecision(
     : [
         {
           role: "control" as const,
-          label: `${id}: pre-edit seed`,
+          label: `${framePrefix}: pre-edit seed`,
           writes: spec.seed,
           ...(spec.stepScreenModes?.seed !== undefined ? { screenMode: spec.stepScreenModes.seed } : {}),
+          ...(spec.stepInsetEdgeColumns?.seed ? { insetEdgeColumns: true as const } : {}),
         },
         {
           role: "target" as const,
-          label: `${id}: post-sequence target`,
+          label: `${framePrefix}: post-sequence target`,
           writes: `${spec.seed}${spec.edit}`,
           ...(spec.editScreenMode === undefined ? {} : { underEdit: true as const }),
           ...(spec.stepScreenModes?.target !== undefined ? { screenMode: spec.stepScreenModes.target } : {}),
+          ...(spec.stepInsetEdgeColumns?.target ? { insetEdgeColumns: true as const } : {}),
         },
         {
           role: "control" as const,
-          label: `${id}: expected frame`,
+          label: `${framePrefix}: expected frame`,
           writes: spec.expected,
           ...(spec.stepScreenModes?.expected !== undefined ? { screenMode: spec.stepScreenModes.expected } : {}),
+          ...(spec.stepInsetEdgeColumns?.expected ? { insetEdgeColumns: true as const } : {}),
         },
         ...(spec.ignored === undefined
           ? []
           : [
               {
                 role: "control" as const,
-                label: `${id}: ignored-attribute frame`,
+                label: `${framePrefix}: ignored-attribute frame`,
                 writes: spec.ignored,
                 ...(spec.stepScreenModes?.ignored !== undefined ? { screenMode: spec.stepScreenModes.ignored } : {}),
+                ...(spec.stepInsetEdgeColumns?.ignored ? { insetEdgeColumns: true as const } : {}),
               },
             ]),
         ...(spec.setupReference === undefined
           ? []
-          : [{ role: "control" as const, label: `${id}: setup reference frame`, writes: spec.setupReference }]),
+          : [
+              { role: "control" as const, label: `${framePrefix}: setup reference frame`, writes: spec.setupReference },
+            ]),
         ...(spec.noAttribute === undefined
           ? []
-          : [{ role: "control" as const, label: `${id}: no-attribute frame`, writes: spec.noAttribute }]),
+          : [{ role: "control" as const, label: `${framePrefix}: no-attribute frame`, writes: spec.noAttribute }]),
         ...(spec.walkedAttribute === undefined
           ? []
-          : [{ role: "control" as const, label: `${id}: walked-attribute frame`, writes: spec.walkedAttribute.frame }]),
+          : [
+              {
+                role: "control" as const,
+                label: `${framePrefix}: walked-attribute frame`,
+                writes: spec.walkedAttribute.frame,
+              },
+            ]),
       ]
   const frames: ObservationFrame[] = []
   let targetScreenshotRef: string | undefined
   let cursorAfterEdit: { row: number; col: number } | null | undefined
   const digests: string[] = []
+  // Each digest's own picture and the exact text its step sent, in lockstep with it: what a verdict on it was read from.
+  const readings: DecidedOn[] = []
   // Each digest's own crop rectangle, pushed in lockstep with it: two digests mean the same cells
   // only when their rectangles match (29580).
   const cropRectangles: Array<CaptureRectangle | undefined> = []
@@ -2849,7 +2952,7 @@ export async function captureRegionReadbackDecision(
       async () => {
         const measured = await read({
           role: "control",
-          label: `${id}: capture stability 1`,
+          label: `${framePrefix}: capture stability 1`,
           region: spec.region,
           pixelGeometry: pixelGeometry,
         })
@@ -2859,7 +2962,7 @@ export async function captureRegionReadbackDecision(
       async () => {
         const measured = await read({
           role: "control",
-          label: `${id}: capture stability 2`,
+          label: `${framePrefix}: capture stability 2`,
           region: spec.region,
           pixelGeometry: pixelGeometry,
         })
@@ -2903,7 +3006,16 @@ export async function captureRegionReadbackDecision(
       if (witnessedReadback) ctx.write(`${sentinelWrite} `)
       // #34932 item 4 & #37701: every read of a non-primary step selects its declared screen mode.
       const screenMode = step.screenMode ?? (step.underEdit ? spec.editScreenMode : undefined)
-      const stepRead: RegionRead = screenMode === undefined ? read : (request) => read({ ...request, screenMode })
+      const insetEdgeColumns = step.insetEdgeColumns
+      const stepRead: RegionRead =
+        screenMode === undefined && insetEdgeColumns === undefined
+          ? read
+          : (request) =>
+              read({
+                ...request,
+                ...(screenMode !== undefined ? { screenMode } : {}),
+                ...(insetEdgeColumns !== undefined ? { insetEdgeColumns } : {}),
+              })
       const baseline = await stepRead({
         role: "control",
         label: `${step.label} — baseline`,
@@ -2960,6 +3072,7 @@ export async function captureRegionReadbackDecision(
         pixelGeometry: pixelGeometry,
       })
       digests.push(measured.regionDigest)
+      readings.push({ sent: stepWrites, read: measured.frame })
       cropRectangles.push(measured.regionRectangle)
       // The band reader reads exact colours out of `rendering.rgb`; a replayed frame supplies them from the
       // retained PNG it names (#39295).
@@ -3111,6 +3224,7 @@ export async function captureRegionReadbackDecision(
                     : `${id}: reset returns the crop to the independently separated expected subset ${expected}, after qualified subsets, restores and ${savedRendition.control.label}`
                 }${reduced ? `; ${reduced}` : ""}`,
                 observed: measured.regionDigest,
+                [DECIDED_ON]: { sent: stepWrites, read: measured.frame },
               },
             ],
           }
@@ -3124,6 +3238,7 @@ export async function captureRegionReadbackDecision(
     const seed = digests[0]
     const after = digests[1]
     const expected = digests[2]
+    const [, afterReading, expectedReading] = readings
     const ignored = spec.ignored === undefined ? undefined : digests[3]
     const referenceIndex = spec.ignored === undefined ? 3 : 4
     const setupReference = spec.setupReference === undefined ? undefined : digests[referenceIndex]
@@ -3205,6 +3320,20 @@ export async function captureRegionReadbackDecision(
     })
     if (cropRefusal) return cropRefusal
     if (setupReference !== undefined && seed !== setupReference) {
+      // #34529 Piece 46 Step 3: a terminal that walks ':0:' inside colon SGR 58:2::255:0:128 as SGR 0
+      // clears the preceding underline in seed (seed === ignored) while setupReference (58 before 4m)
+      // draws the exact plain underline (setupReference === expected != ignored). That still proves
+      // SGR 58 applied no underline colour, so the row has no setup to reset.
+      if (
+        spec.setupAbsentReason !== undefined &&
+        ctx.mux === undefined &&
+        ignored !== undefined &&
+        setupReference === expected &&
+        seed === ignored &&
+        expected !== ignored
+      ) {
+        return declaredUntestableResult(spec.setupAbsentReason, { capture: JSON.parse(observed) })
+      }
       const note = `${id}: the seed frame does not match the independent setup reference; required setup was not established (seed ${seed}, reference ${setupReference})`
       return review({
         ...inconclusive(id, note, "insufficient-evidence", assertionType, cite(frames.at(-1)?.ref, frames)),
@@ -3234,7 +3363,15 @@ export async function captureRegionReadbackDecision(
       const layoutClause =
         assertionType === "screenshot"
           ? ((await layoutCheckFor(ctx, `${id}: same cells`, witnessCell, witnessBaseline, timeoutMs, pollMs)?.()) ??
-            (await comparedRegionLayout(ctx, id, spec.region, witnessCell, cropRectangles[0], timeoutMs, pollMs)))
+            (await comparedRegionLayout(
+              ctx,
+              framePrefix,
+              spec.region,
+              witnessCell,
+              cropRectangles[0],
+              timeoutMs,
+              pollMs,
+            )))
           : undefined
       return review(
         inconclusive(
@@ -3274,6 +3411,7 @@ export async function captureRegionReadbackDecision(
             kind: "negative",
             expected: `${id}: the terminal paints SGR ${sequence} as something other than ${attribute} on the seed`,
             observed: expected,
+            ...(afterReading && { [DECIDED_ON]: afterReading }),
           },
         ],
       }
@@ -3313,6 +3451,7 @@ export async function captureRegionReadbackDecision(
               observed: expected,
               note: reason,
               witness,
+              ...(expectedReading && { [DECIDED_ON]: expectedReading }),
             },
           ],
         }
@@ -3365,7 +3504,7 @@ export async function captureRegionReadbackDecision(
         ctx.write(park)
         const alternate = await read({
           role: "control",
-          label: `${id}: ${alternative.label}`,
+          label: `${framePrefix}: ${alternative.label}`,
           region: spec.region,
           pixelGeometry: pixelGeometry,
         })
@@ -3388,6 +3527,7 @@ export async function captureRegionReadbackDecision(
               kind: "negative",
               expected: `${id}: cell-aligned region ${JSON.stringify(spec.region)} equals the same-run expected frame after ${JSON.stringify(spec.edit)}`,
               observed: `${after}, equal to the alternative paint "${alternative.label}"`,
+              ...(afterReading && { [DECIDED_ON]: afterReading }),
             },
           ],
         })
@@ -3439,6 +3579,7 @@ export async function captureRegionReadbackDecision(
               kind: pass ? "positive" : "negative",
               expected: `${id}: the underline band (crop rows ${band.rows.join(",")}) of cell-aligned region ${JSON.stringify(spec.region)} is exactly the same-run expected frame's ${band.expectedColour} after ${JSON.stringify(spec.edit)}`,
               observed: `band ${band.afterColour} (seed ${band.seedColour}); region ${after}`,
+              ...(afterReading && { [DECIDED_ON]: afterReading }),
             },
           ],
         })
@@ -3472,8 +3613,183 @@ export async function captureRegionReadbackDecision(
               kind: "negative",
               expected: `${id}: cell-aligned region ${JSON.stringify(spec.region)} equals the same-run expected frame's geometry and background after ${JSON.stringify(spec.edit)}, in the frame's own ink colour`,
               observed: `${after} at ink ${renderings[1]?.inkColour ?? "unrecorded"} (expected ink ${renderings[2]?.inkColour ?? "unrecorded"}; ink pixels ${renderings[1]?.inkCount ?? 0} vs ${renderings[2]?.inkCount ?? 0}, contrast ${renderings[1]?.contrast ?? 0} vs ${renderings[2]?.contrast ?? 0} of 255)`,
+              ...(afterReading && { [DECIDED_ON]: afterReading }),
             },
           ],
+        })
+      }
+      // #34529 Piece 33 rule b) and Piece 46 Step 3 (reverse video): solid-colour nearest-RGB check when exact
+      // digest comparison ends as a third distinct frame; never produces a No.
+      const nearestControlWrite = spec.erasedWithoutBg ?? spec.reverseVideoOff
+      if (assertionType === "screenshot" && nearestControlWrite !== undefined && ignored !== undefined) {
+        const isReverseVideo = spec.reverseVideoOff !== undefined && spec.erasedWithoutBg === undefined
+        const defaultStepLabel = `${framePrefix}: ${isReverseVideo ? "reverse video off" : "erased without set background"}`
+        const defaultStepIndex = steps.length
+        ctx.write(nearestControlWrite)
+        const sentinelWrite = `\x1b[${spec.sentinel.row};${spec.sentinel.col}H`
+        if (witnessedReadback) ctx.write(`${sentinelWrite} `)
+        const defaultBaseline = await read({
+          role: "control",
+          label: `${defaultStepLabel} — baseline`,
+          region: witnessCell,
+          pixelGeometry,
+        })
+        ctx.write(`${sentinelWrite}${witnessGlyph(defaultStepIndex)}`)
+        const defaultWitnessOpts = {
+          read,
+          now: () => sourceNow(ctx),
+          id,
+          label: defaultStepLabel,
+          witnessCell,
+          pixelGeometry,
+          geometrySource: spec.geometrySource,
+          baseline: defaultBaseline,
+          timeoutMs,
+          pollMs,
+          requireSameCrop: witnessedPixels,
+          assertionType,
+          layout: layoutCheckFor(ctx, defaultStepLabel, witnessCell, defaultBaseline, timeoutMs, pollMs, undefined),
+        }
+        const defaultWitness = await awaitPaintWitness(defaultWitnessOpts)
+        if (!witnessed(defaultWitness)) {
+          return review(
+            defaultWitness,
+            defaultWitness.observation?.reason === "timeout" ? "no freshness witness" : undefined,
+          )
+        }
+        if (witnessedReadback) {
+          const roundtripFrames = [defaultBaseline.frame, defaultWitness.witness.frame]
+          for (const [w, expectedDigest, lbl] of [
+            [" ", defaultBaseline.regionDigest, "space return"],
+            [witnessGlyph(defaultStepIndex), defaultWitness.witness.regionDigest, "glyph return"],
+          ] as const) {
+            ctx.write(`${sentinelWrite}${w}`)
+            const ret = await awaitPaintWitness({
+              ...defaultWitnessOpts,
+              label: `${defaultStepLabel} — ${lbl}`,
+              expectedDigest,
+              priorFrames: roundtripFrames,
+            })
+            if (!witnessed(ret)) {
+              return review(ret, ret.observation?.reason === "timeout" ? "no freshness witness" : undefined)
+            }
+            roundtripFrames.push(ret.witness.frame)
+          }
+          frames.push(...roundtripFrames)
+        } else {
+          frames.push(defaultWitness.witness.frame)
+        }
+        const defaultMeasured = await read({
+          role: "control",
+          label: defaultStepLabel,
+          region: spec.region,
+          pixelGeometry,
+        })
+        attachRetainedPixels(defaultMeasured.frame)
+        frames.push(defaultMeasured.frame)
+        const defaultCropOk =
+          seedCrop === undefined ||
+          (defaultMeasured.regionRectangle !== undefined && sameRectangle(defaultMeasured.regionRectangle, seedCrop))
+        const defaultMatchesDefaultBg = defaultCropOk && defaultMeasured.regionDigest === ignored
+        if (isReverseVideo) {
+          const reverseNearest = evaluateNearestReverseVideo({
+            afterAxes: renderings[1],
+            expectedAxes: renderings[2],
+            normalAxes: renderings[3],
+            seedAxes: renderings[0],
+            offAfterAxes: defaultMeasured.rendering,
+            offMatchesNormal: defaultMatchesDefaultBg,
+          })
+          const observedWithNearest = JSON.stringify({
+            ...JSON.parse(observed),
+            reverseVideoOff: defaultMeasured.regionDigest,
+            colorDecision: reverseNearest,
+          })
+          if (reverseNearest.ok) {
+            const note = `${id}: reverse video drew one solid colour ${reverseNearest.found.on}, strictly nearer (squared RGB) to the swapped colour ${reverseNearest.references.swapped} (${reverseNearest.distances.swapped}) than to the normal colour ${reverseNearest.references.normal} (${reverseNearest.distances.normal}), and turning mode 5 off returned ${reverseNearest.found.off}`
+            return {
+              pass: true,
+              criterionBranch: "nearest-solid-color",
+              tests: [{ id: discriminator ? discriminator.signal : "criterion", status: "supported", assertionRefs: [0] }],
+              response: observedWithNearest,
+              observation: {
+                outcome: "supported",
+                assertionType,
+                ...cite(targetScreenshotRef, frames),
+                note,
+              },
+              assertions: [
+                {
+                  assertionType,
+                  kind: "positive",
+                  expected: `${id}: mode 5 on draws one solid colour strictly nearer (squared RGB) to the swapped colour than to normal, and mode 5 off returns to normal`,
+                  observed: `decided=nearest on=${reverseNearest.found.on} off=${reverseNearest.found.off} swapped=${reverseNearest.references.swapped} normal=${reverseNearest.references.normal} distances=${JSON.stringify(reverseNearest.distances)} digests=[${after}, ${expected}, ${ignored}, ${defaultMeasured.regionDigest}]`,
+                  ...(afterReading && { [DECIDED_ON]: afterReading }),
+                },
+              ],
+            }
+          }
+          const openNote = `${id}: ${THIRD_DISTINCT_FRAME} nearest-colour reverse-video check did not pass (${reverseNearest.reason ?? "not nearest"}; on ${reverseNearest.found.on ?? "non-solid"}, off ${reverseNearest.found.off ?? "non-solid"}, swapped ${reverseNearest.references.swapped ?? "missing"}, normal ${reverseNearest.references.normal ?? "missing"})`
+          return review({
+            pass: false,
+            response: observedWithNearest,
+            observation: {
+              outcome: "inconclusive",
+              reason: "insufficient-evidence",
+              assertionType,
+              ...cite(targetScreenshotRef, frames),
+              note: openNote,
+            },
+          })
+        }
+        const erasedNearest = evaluateNearestErasedColor({
+          afterAxes: renderings[1],
+          expectedAxes: renderings[2],
+          defaultBackgroundAxes: renderings[3],
+          seedAxes: renderings[0],
+          defaultCommandAfterAxes: defaultMeasured.rendering,
+          defaultCommandMatchesDefaultBackground: defaultMatchesDefaultBg,
+        })
+        const observedWithNearest = JSON.stringify({
+          ...JSON.parse(observed),
+          erasedWithoutBg: defaultMeasured.regionDigest,
+          colorDecision: erasedNearest,
+        })
+        if (erasedNearest.ok) {
+          const note = `${id}: erased cells drew one solid colour ${erasedNearest.found}, strictly nearer (squared RGB) to the set background ${erasedNearest.references.setBackground} (${erasedNearest.distances.setBackground}) than to the default background ${erasedNearest.references.defaultBackground} (${erasedNearest.distances.defaultBackground}), and the same command without a set background gave ${erasedNearest.references.defaultCommandAfter}`
+          return review({
+            pass: true,
+            criterionBranch: "nearest-solid-color",
+            tests: [{ id: "criterion", status: "supported", assertionRefs: [0] }],
+            response: observedWithNearest,
+            observation: {
+              outcome: "supported",
+              assertionType,
+              ...cite(targetScreenshotRef, frames),
+              note,
+            },
+            assertions: [
+              {
+                assertionType,
+                kind: "positive",
+                expected: `${id}: erased cells have one solid colour strictly nearer (squared RGB) to the set background than to default background and seed, and the same command without a set background gives the default background`,
+                observed: `decided=nearest found=${erasedNearest.found} setBg=${erasedNearest.references.setBackground} defaultBg=${erasedNearest.references.defaultBackground} defaultEl=${erasedNearest.references.defaultCommandAfter} distances=${JSON.stringify(erasedNearest.distances)} digests=[${after}, ${expected}, ${ignored}, ${defaultMeasured.regionDigest}]`,
+                ...(afterReading && { [DECIDED_ON]: afterReading }),
+              },
+            ],
+          })
+        }
+        const openNote = `${id}: ${THIRD_DISTINCT_FRAME} nearest-colour erased-cell check did not pass (${erasedNearest.reason ?? "not nearest"}; found ${erasedNearest.found ?? "non-solid"}, setBg ${erasedNearest.references.setBackground ?? "missing"}, defaultBg ${erasedNearest.references.defaultBackground ?? "missing"}, defaultEl ${erasedNearest.references.defaultCommandAfter ?? "non-solid"})`
+        return review({
+          pass: false,
+          response: observedWithNearest,
+          observation: {
+            outcome: "inconclusive",
+            reason: "insufficient-evidence",
+            assertionType,
+            ...cite(targetScreenshotRef, frames),
+            note: openNote,
+          },
         })
       }
       // The three compared planes are pairwise distinct: the seed and the expected frame already
@@ -3511,6 +3827,22 @@ export async function captureRegionReadbackDecision(
         },
       })
     }
+    const exactResponse =
+      spec.erasedWithoutBg !== undefined && assertionType === "screenshot"
+        ? JSON.stringify({
+            ...JSON.parse(observed),
+            colorDecision: {
+              decidedBy: "exact",
+              found: solidFrameColor(renderings[1]) ?? renderings[1]?.background,
+              references: {
+                setBackground: solidFrameColor(renderings[2]) ?? renderings[2]?.background,
+                defaultBackground: solidFrameColor(renderings[3]) ?? renderings[3]?.background,
+                seedBackground: renderings[0]?.background,
+                seedInk: renderings[0]?.inkColour,
+              },
+            },
+          })
+        : observed
     return {
       pass: supported,
       ...(discriminator && {
@@ -3523,7 +3855,7 @@ export async function captureRegionReadbackDecision(
           },
         ],
       }),
-      response: observed,
+      response: exactResponse,
       observation: {
         outcome: supported ? "supported" : "unsupported",
         assertionType,
@@ -3548,6 +3880,7 @@ export async function captureRegionReadbackDecision(
           kind: supported ? "positive" : "negative",
           expected: `${id}${discriminator ? ` (${discriminator.signal}, expected ${discriminator.expected})` : ""}: cell-aligned region ${JSON.stringify(spec.region)} equals the same-run expected frame after ${JSON.stringify(spec.edit)}, behind a paint witness in cell ${spec.sentinel.row},${spec.sentinel.col}`,
           observed: after,
+          ...(afterReading && { [DECIDED_ON]: afterReading }),
         },
       ],
     }

@@ -21,6 +21,7 @@ import { constants as zlibConstants, gunzipSync, zstdCompressSync, zstdDecompres
 import type {
   CaptureLayoutGuard,
   CaptureLocated,
+  CapturePixelGeometry,
   CaptureRectangle,
   CaptureRenderingAxes,
   PixelCellCrop,
@@ -287,10 +288,62 @@ export async function encodeFramePng(frame: CapturedFrame, deadline: number): Pr
 }
 
 /** One captured frame's raw pixels, exactly the bytes the collector digests. */
+export interface RetainedFrameMeta {
+  readonly ref: string
+  readonly sourceRef?: string
+  readonly capturedAt: number
+}
+
 export interface CapturedFrame {
   width: number
   height: number
   rgba: Uint8Array
+  /** Content-addressed retention metadata when this frame has already been stored on disk (#34529 Piece 39). */
+  retained?: RetainedFrameMeta
+}
+
+/**
+ * Single owner for in-memory picture buffers that must be zeroed if anything throws before handoff or commit
+ * (#34529 Piece 78b). Register every buffer the moment it exists; `release()` transfers ownership on normal
+ * completion, and `wipe()` / `wipeIfHeld()` zero every tracked buffer idempotently.
+ */
+export class HeldMemoryBuffers {
+  private readonly buffers: Uint8Array[] = []
+  private readonly cleaners: Array<() => void> = []
+  private released = false
+
+  /** Track a byte buffer (Buffer or Uint8Array) to be zeroed unless released. Returns the same buffer. */
+  track<T extends Uint8Array>(buffer: T): T {
+    this.buffers.push(buffer)
+    return buffer
+  }
+
+  /** Register an upstream wipe callback (e.g. a deferred capture's own owner). */
+  onWipe(cleaner: () => void): void {
+    this.cleaners.push(cleaner)
+  }
+
+  /** Zero every tracked buffer and invoke every registered cleaner, idempotently. */
+  wipe(): void {
+    while (this.cleaners.length > 0) {
+      const cleaner = this.cleaners.pop()!
+      cleaner()
+    }
+    while (this.buffers.length > 0) {
+      const buffer = this.buffers.pop()!
+      buffer.fill(0)
+    }
+  }
+
+  /** Transfer ownership so a `finally` calling `wipeIfHeld()` leaves buffers intact. */
+  release(): void {
+    this.released = true
+  }
+
+  /** For `finally` blocks: zeroes everything unless `release()` was called. */
+  wipeIfHeld(): void {
+    if (!this.released) this.wipe()
+  }
 }
 
 /**
@@ -429,11 +482,15 @@ export interface CaptureSource {
   format: "xwd" | "png"
   width: number
   height: number
+  /** Epoch ms recorded right before screencapture started on a timed series (#34529). */
+  captureStartedAt?: number
   capturedAt: number
 }
 export interface NamedTextOrigin {
   origin: { x: number; y: number }
   basis: string
+  /** Calibrated text-area pixel geometry when known; enables read-only inside/outside text-area windowComparison. */
+  pixelGeometry?: Pick<CapturePixelGeometry, "textWidth" | "textHeight">
   /**
    * The settled name of the measurement behind `origin` (33982): `basis` is prose that names this
    * frame's own noise, so two frames of one read can never compare equal on it. Equality of THIS name
@@ -614,10 +671,12 @@ export async function convertCapture(input: ConvertCaptureInput): Promise<{ png:
     png = bytes
   }
   if (!png.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    rgba.fill(0)
     throw new Error(`Capture conversion did not produce PNG bytes for ${featureId}`)
   }
   const expected = width * height * 4
   if (rgba.length !== expected) {
+    rgba.fill(0)
     if (input.extent !== undefined) {
       const captured = await readExtent()
       if (captured.width !== width || captured.height !== height) {
@@ -754,6 +813,13 @@ function retainComparisonRegion(
   }
 }
 
+/** Non-destructive read of a retained region crop (e.g. for same-run font-shape verification, #34529). */
+export function getComparisonRegion(
+  key: string,
+): { readonly cells: string; readonly width: number; readonly height: number; readonly rgba: Uint8Array } | undefined {
+  return comparisonRegions.get(key)
+}
+
 /** Finish one acquired frame; currency and capture scheduling belong to the caller. */
 export async function finishCapture(input: {
   directory: string
@@ -806,7 +872,17 @@ export async function finishCapture(input: {
   let regionTrace: Record<string, unknown> = {}
   let cellCrop: PixelCellCrop | undefined
   let layoutGuard: CaptureLayoutGuard | undefined
-  let windowComparison: { against: string; changedPixels: number; totalPixels: number } | undefined
+  let windowComparison:
+    | {
+        against: string
+        changedPixels: number
+        totalPixels: number
+        textArea?: CaptureRectangle
+        changedInsideTextArea?: number
+        changedOutsideTextArea?: number
+        outsideChangedBounds?: CaptureRectangle
+      }
+    | undefined
   if (checkpoint.windowComparison !== undefined) {
     const windowKey = (frameRef: string) => JSON.stringify([directory, featureId, frameRef])
     const { against } = checkpoint.windowComparison
@@ -820,13 +896,90 @@ export async function finishCapture(input: {
           `Capture ${featureId} cannot compare ${width}x${height} with baseline ${against} at ${earlier.width}x${earlier.height}`,
         )
       }
-      const { changedPixels } = compareLayoutGuard(earlier, decoded, undefined)
-      windowComparison = { against, changedPixels, totalPixels: width * height }
+      const calibratedGeometry = typeof origin === "object" && origin !== null ? origin.pixelGeometry : undefined
+      const calibratedOrigin = typeof origin === "object" && origin !== null ? origin.origin : undefined
+      const textArea: CaptureRectangle | undefined =
+        calibratedOrigin !== undefined &&
+        calibratedGeometry !== undefined &&
+        Number.isSafeInteger(calibratedOrigin.x) &&
+        Number.isSafeInteger(calibratedOrigin.y) &&
+        Number.isSafeInteger(calibratedGeometry.textWidth) &&
+        Number.isSafeInteger(calibratedGeometry.textHeight) &&
+        calibratedOrigin.x >= 0 &&
+        calibratedOrigin.y >= 0 &&
+        calibratedGeometry.textWidth >= 1 &&
+        calibratedGeometry.textHeight >= 1 &&
+        calibratedOrigin.x + calibratedGeometry.textWidth <= width &&
+        calibratedOrigin.y + calibratedGeometry.textHeight <= height
+          ? {
+              x: calibratedOrigin.x,
+              y: calibratedOrigin.y,
+              width: calibratedGeometry.textWidth,
+              height: calibratedGeometry.textHeight,
+            }
+          : undefined
+      if (textArea === undefined) {
+        const { changedPixels } = compareLayoutGuard(earlier, decoded, undefined)
+        windowComparison = { against, changedPixels, totalPixels: width * height }
+      } else {
+        const x0 = textArea.x
+        const x1 = textArea.x + textArea.width
+        const y0 = textArea.y
+        const y1 = textArea.y + textArea.height
+        let changedInsideTextArea = 0
+        let changedOutsideTextArea = 0
+        let outMinX = Number.POSITIVE_INFINITY
+        let outMinY = Number.POSITIVE_INFINITY
+        let outMaxX = -1
+        let outMaxY = -1
+        const a = earlier.rgba
+        const b = decoded.rgba
+        for (let py = 0; py < height; py++) {
+          const inY = py >= y0 && py < y1
+          const rowOffset = py * width * 4
+          for (let px = 0; px < width; px++) {
+            const i = rowOffset + px * 4
+            if (a[i] === b[i] && a[i + 1] === b[i + 1] && a[i + 2] === b[i + 2] && a[i + 3] === b[i + 3]) {
+              continue
+            }
+            if (inY && px >= x0 && px < x1) {
+              changedInsideTextArea++
+            } else {
+              changedOutsideTextArea++
+              if (px < outMinX) outMinX = px
+              if (py < outMinY) outMinY = py
+              if (px > outMaxX) outMaxX = px
+              if (py > outMaxY) outMaxY = py
+            }
+          }
+        }
+        windowComparison = {
+          against,
+          changedPixels: changedInsideTextArea + changedOutsideTextArea,
+          totalPixels: width * height,
+          textArea,
+          changedInsideTextArea,
+          changedOutsideTextArea,
+          ...(changedOutsideTextArea > 0
+            ? {
+                outsideChangedBounds: {
+                  x: outMinX,
+                  y: outMinY,
+                  width: outMaxX - outMinX + 1,
+                  height: outMaxY - outMinY + 1,
+                },
+              }
+            : {}),
+        }
+      }
     }
   }
   const located = locate === undefined ? undefined : locateColour(decoded, locate.rgb)
   if (cells !== undefined && pixelGeometry !== undefined) {
-    const placement = typeof origin === "function" ? await origin({ frame: decoded, pixelGeometry }) : origin
+    const placement =
+      typeof origin === "function"
+        ? await origin({ frame: { ...decoded, retained: { ref, sourceRef, capturedAt } }, pixelGeometry })
+        : origin
     if (!placement || typeof placement.basis !== "string" || placement.basis.trim().length === 0 || !placement.origin) {
       throw new Error(`Capture ${featureId} lacks a named text-area origin`)
     }
@@ -872,6 +1025,14 @@ export async function finishCapture(input: {
     ]
     regionDigest = region.digest
     frameRendering = renderedAxes(region.rendering)
+    if (checkpoint.featureId === "extensions.font-ligatures") {
+      retainComparisonRegion(ref, {
+        cells: JSON.stringify(cells),
+        width: rectangle.width,
+        height: rectangle.height,
+        rgba: new Uint8Array(region.cropped),
+      })
+    }
     if (checkpoint.layoutGuard !== undefined) {
       const crop = {
         cells: JSON.stringify(cells),
@@ -973,6 +1134,7 @@ export async function finishCapture(input: {
       kind: "pixels",
       role,
       label,
+      ...(source.captureStartedAt !== undefined ? { captureStartedAt: source.captureStartedAt } : {}),
       capturedAt,
       ref,
       sourceRef,
@@ -1024,7 +1186,7 @@ export function locateChangedColour(
   after: CapturedFrame,
   rgb: readonly [number, number, number],
   sentinelMembers?: ReadonlySet<number>,
-): { regions: CaptureLocated[]; ignoredPixels: number } {
+): { regions: CaptureLocated[]; ignoredPixels: number; ignoredBounds?: CaptureRectangle } {
   if (before.width !== after.width || before.height !== after.height) {
     throw new Error(
       `Frame difference needs two frames of one window; got ${before.width}x${before.height} and ${after.width}x${after.height}`,
@@ -1036,6 +1198,10 @@ export function locateChangedColour(
   const { width, height } = after
   const carries = new Uint8Array(width * height)
   let ignoredPixels = 0
+  let ignoredMinX = Number.POSITIVE_INFINITY
+  let ignoredMinY = Number.POSITIVE_INFINITY
+  let ignoredMaxX = -1
+  let ignoredMaxY = -1
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const offset = (y * width + x) * 4
@@ -1053,6 +1219,10 @@ export function locateChangedColour(
           : r === rgb[0] && g === rgb[1] && b === rgb[2]
       if (!matches) {
         ignoredPixels++
+        if (x < ignoredMinX) ignoredMinX = x
+        if (y < ignoredMinY) ignoredMinY = y
+        if (x > ignoredMaxX) ignoredMaxX = x
+        if (y > ignoredMaxY) ignoredMaxY = y
         continue
       }
       carries[y * width + x] = 1
@@ -1102,7 +1272,20 @@ export function locateChangedColour(
       regions.push({ box: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }, pixels })
     }
   }
-  return { regions, ignoredPixels }
+  return {
+    regions,
+    ignoredPixels,
+    ...(ignoredPixels > 0
+      ? {
+          ignoredBounds: {
+            x: ignoredMinX,
+            y: ignoredMinY,
+            width: ignoredMaxX - ignoredMinX + 1,
+            height: ignoredMaxY - ignoredMinY + 1,
+          },
+        }
+      : {}),
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------

@@ -22,6 +22,7 @@ import {
   evenWithSettingNote,
   animationEffectsNote,
   hiddenScrollbarNote,
+  ligatureFontNote,
   secondProfileSentence,
   testedWithSentence,
 } from "../../data/non-default-setting"
@@ -282,6 +283,15 @@ const conditionNote = computed(() =>
     ? `${capitalizeFirst(settingQualifier.value)}.`
     : undefined,
 )
+const ligatureFontOf = computed(() => {
+  const ev = cellTrace.value?.cell.evidence as
+    | { configuredLigatureFont?: unknown; qualifiedLigatureFont?: unknown }
+    | undefined
+  if (typeof ev?.configuredLigatureFont === "string" && ev.configuredLigatureFont) return ev.configuredLigatureFont
+  if (typeof ev?.qualifiedLigatureFont === "string" && ev.qualifiedLigatureFont) return ev.qualifiedLigatureFont
+  return sourceRun.value?.subject.config
+})
+const ligatureFont = computed(() => ligatureFontNote(ligatureFontOf.value, sourceFeatureId.value ?? props.featureId))
 // #44175: a result a profile's run filled that is not Supported says in its card which setting it was tested with.
 // A card graded from its parts already says in its own words what asks first.
 const testedWith = computed(() =>
@@ -1184,6 +1194,7 @@ onBeforeUnmount(() => {
     <template v-else>
       <p v-if="profileNote" class="rc-profile">{{ secondProfileSentence(profileNote) }}</p>
       <p v-else-if="testedWith" class="rc-tested">{{ testedWith }}</p>
+      <p v-if="ligatureFont" class="rc-tested">{{ ligatureFont }}</p>
 
       <p v-if="carriedNote" class="rc-carried">{{ carriedNote }}</p>
 

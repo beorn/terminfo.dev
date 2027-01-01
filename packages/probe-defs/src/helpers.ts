@@ -16,6 +16,7 @@ import type {
 import type {
   AssertionType,
   CaptureLocated,
+  CaptureRequest,
   ObservationFrame,
   ObservationOutcome,
   ProbeDefinition,
@@ -31,6 +32,11 @@ import type {
 import { evidenceRuntimeIdentity } from "./runtime-identity.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
+import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
+import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
+import { MUX_SMOOTH_SCROLL_ROW, waitingForOuterLog, writeMuxOuterControls } from "./mux-outer-rows.ts"
+import { macSmoothScrollStreamResult } from "./mac-smooth-scroll-stream.ts"
+import { macSyncOutputStreamResult } from "./mac-sync-output-stream.ts"
 import { sourceNow } from "./source-clock.ts"
 
 /** Translate a screen row into the absolute buffer retained by the library source. */
@@ -251,16 +257,9 @@ export const ADAPTER_SOURCE_AUDITS = {
     // Historical cohort retained for existing API/reply and source-review consumers.
     "packages/ghostty/src/backend.ts": "560146d5f929f31a8f973f809d97f91cf0e23fd6",
   },
-  ghosttyCsiNrg: {
-    "packages/ghostty/src/index.ts": "f4b9d9f3e13cc515b23abc739cab21bf971e8585",
-    "packages/ghostty/src/backend.ts": "8203731b757c607354fd4ab41500bb39a4feda09",
-    "packages/ghostty/src/load-native.ts": "56f1eb8218a5d450635d8ab7ff0ec507eddd960c",
-    "vendor/ghostty-web/dist/ghostty-web.js": "dc4d7cab5e0629d17d352cf114a4ffee91aed890",
-  },
   // Read at Termless 0.15.1 (backend 46d2a075): getToasts, getProgress and getCwd return the loaded
   // ghostty-web terminal's own stores, and getUnhandledSequences derives its entries from the engine's
-  // "[ghostty-vt] warning(osc): …" diagnostics; the adapter registers no OSC handlers. Against ghosttyCsiNrg,
-  // backend.ts changes only the pushWarning specifier and getCursor().style null.
+  // "[ghostty-vt] warning(osc): …" diagnostics; the adapter registers no OSC handlers.
   ghosttyR0151: {
     "packages/ghostty/src/index.ts": "f4b9d9f3e13cc515b23abc739cab21bf971e8585",
     "packages/ghostty/src/backend.ts": "46d2a07575c8a35866a4621fd328133a5fad52da",
@@ -444,7 +443,8 @@ export const ADAPTER_SOURCE_AUDITS = {
  * Termless c7678e53, read 2026-12-29: Ghostty native and vt100 (Rust) start as shipped too, so what only the adapter adds
  * is gone (vt100: mouse reports, notifications, the current folder, the history); Kitty only words a refusal differently.
  */
-const ADAPTER_SOURCE_SUCCESSORS: Partial<Record<keyof typeof ADAPTER_SOURCE_AUDITS, Readonly<Record<string, string>>>> =
+type AdapterUpdates = Partial<Record<keyof typeof ADAPTER_SOURCE_AUDITS, Readonly<Record<string, string>>>>
+const ADAPTER_SOURCE_SUCCESSORS: readonly AdapterUpdates[] = [
   {
     xtermjsR0151: { "packages/xtermjs/src/backend.ts": "9b74928b1bf49050d74a11efb72205268631fc46" },
     vtermClipboardWrites: { "packages/vterm/src/backend.ts": "a2d8ba73693b7fe99e4959fc018df6ff3fc9c759" },
@@ -468,18 +468,99 @@ const ADAPTER_SOURCE_SUCCESSORS: Partial<Record<keyof typeof ADAPTER_SOURCE_AUDI
       "packages/wezterm/src/backend.ts": "d9f0672d0e1bb1771d9465f70d8098e82a948daa",
       "packages/wezterm/native/src/lib.rs": "67deaf12f63fd9bd937d5621f669d7a48b698e38",
     },
-  }
+  },
+  // Compare each complete build separately. A bridge from one build paired with another's
+  // backend is not an audited adapter. Key events now carry press/release, and Kitty forwards
+  // shifted capitals. Alacritty advertises the existing OSC report. Ghostty-web still refuses
+  // asShipped because the bundled runtime includes patches.
+  {
+    ghosttyR0151: { "packages/ghostty/src/backend.ts": "e4fc6ded987eecf2de2d7b2ff22dfcffc28a138c" },
+    ghosttyNativeVt110R0151: {
+      "packages/ghostty-native/src/backend.ts": "479973288aae3a120ccd2143b2aba2c5e8c382b6",
+    },
+    kitty0152: {
+      "packages/kitty/src/backend.ts": "43e56f69e3f103a1860be89c11d9608b082906cf",
+      "packages/kitty/build/bridge.py": "e618273129ddf3ab94df514d661ff0832b7b7690",
+    },
+    libvtermClipboardWrites: {
+      "packages/libvterm/src/backend.ts": "7655ac8ece18bd22b562b925deeca9f389e34018",
+      "src/terminal/key-mapping.ts": "3e7191aaab30aae1781526628f7be09b96a59ab1",
+    },
+    alacritty0150: {
+      "packages/alacritty/src/backend.ts": "3cf1381c6c99a7bbd021a950b2c1ce7410b85572",
+      "packages/alacritty/native/src/lib.rs": "cb69abceb921b5e8db24f474f8d9bd1600033cc4",
+    },
+    wezterm0150: {
+      "packages/wezterm/src/backend.ts": "c13768b31e5070ce781a2b69c00c06eb8e339478",
+      "packages/wezterm/native/src/lib.rs": "bf57a1ee66b72ae83b06435e881dd95af9de03e0",
+    },
+  },
+  // The as-shipped reset calls the library directly. Neither adapter changes its OSC readers.
+  {
+    xtermjsR0151: { "packages/xtermjs/src/backend.ts": "3b06d1a42071f62ef15d049f64a1e7eb3aa9b6fb" },
+    libvtermClipboardWrites: {
+      "packages/libvterm/src/backend.ts": "55e08dac73e495a7e4f742630a92296c3804c459",
+      "src/terminal/key-mapping.ts": "3e7191aaab30aae1781526628f7be09b96a59ab1",
+    },
+  },
+  // Reads DECSCUSR from xterm.js private modes. The host callbacks and OSC readers are unchanged.
+  { xtermjsR0151: { "packages/xtermjs/src/backend.ts": "c2207b6d8c15aceb3355fc5e7e732e394aaee878" } },
+  // xterm.js reports its public alternate buffer length alongside the active row count.
+  { xtermjsR0151: { "packages/xtermjs/src/backend.ts": "7e93aabda440843df0bce7175733f6d9c60b4e2f" } },
+  // Termless 60310992: xterm.js reads an underline's form and color in the cell's own row, with history in front too.
+  // libvterm, as shipped, hands a clipboard question to the app. The OSC readers of both are unchanged.
+  {
+    xtermjsR0151: { "packages/xtermjs/src/backend.ts": "ed0935673561f96d69f9b48cea17ad86cf840dcb" },
+    libvtermClipboardWrites: {
+      "packages/libvterm/src/backend.ts": "220820a3d396ec91bc14e44e1ca41d506421cab5",
+      "packages/libvterm/src/wasm-bindings.ts": "2581bb4a6896a1e798bc9b54083ac950f0d10db5",
+      "packages/libvterm/wasm/libvterm.js": "9040de781f32756bf07d0fef4df88991a09ced56",
+      "src/terminal/key-mapping.ts": "3e7191aaab30aae1781526628f7be09b96a59ab1",
+    },
+  },
+  // Termless 7c45fcd1: both name refused control sequences too, and Alacritty lists the events it sends.
+  {
+    alacritty0150: {
+      "packages/alacritty/src/backend.ts": "a68d293ca2516359b7582ac1225a4ffd20239fb3",
+      "packages/alacritty/native/src/lib.rs": "cfa0ff9a0e8acbc0a81db3774d3fad3a47f7ab05",
+    },
+    wezterm0150: {
+      "packages/wezterm/src/backend.ts": "c13768b31e5070ce781a2b69c00c06eb8e339478",
+      "packages/wezterm/native/src/lib.rs": "266a071740cf68ee46a6a3070fbcb7389fb908fd",
+    },
+  },
+  // Termless 5382c87d: Kitty's own window code answers OSC 7501.
+  {
+    kitty0152: {
+      "packages/kitty/src/backend.ts": "43e56f69e3f103a1860be89c11d9608b082906cf",
+      "packages/kitty/build/bridge.py": "acb2676d90dad3116aa986c688761616f8354bed",
+    },
+  },
+  // Termless d4705535: these report every command their library names only in its own log. Their other readers are unchanged.
+  {
+    ghosttyR0151: { "packages/ghostty/src/backend.ts": "7429bec98f58972ad747a2f1d18dea309aa39da0" },
+    xtermjsR0151: { "packages/xtermjs/src/backend.ts": "35e249ffddd8460aa55aeb64d2ab31663e3ecdcb" },
+    ghosttyNativeVt110R0151: {
+      "packages/ghostty-native/src/backend.ts": "71e015ec9c433ac7ddf9e52f87083d55e6e3e00e",
+    },
+  },
+]
 
 export function auditedAdapterSources(
   identity: LibProbeSource["runtimeIdentity"],
   engine: keyof typeof ADAPTER_SOURCE_AUDITS,
 ): boolean {
   const audited: Readonly<Record<string, string>> = ADAPTER_SOURCE_AUDITS[engine]
-  const successor = ADAPTER_SOURCE_SUCCESSORS[engine]
   const sources = evidenceRuntimeIdentity(identity)?.adapterSources
   const matches = (blobs: Readonly<Record<string, string>>) =>
     sources?.length === Object.keys(blobs).length && sources.every((source) => blobs[source.path] === source.blobOid)
-  return matches(audited) || (successor !== undefined && matches({ ...audited, ...successor }))
+  return (
+    matches(audited) ||
+    ADAPTER_SOURCE_SUCCESSORS.some((updates) => {
+      const successor = updates[engine]
+      return successor !== undefined && matches({ ...audited, ...successor })
+    })
+  )
 }
 
 /**
@@ -491,7 +572,7 @@ export function auditedLibvtermR1Sources(identity: LibProbeSource["runtimeIdenti
 }
 
 /**
- * The audited kitty 0.49.2 library: the engine version, the upstream commit the run read from the loaded binary
+ * The audited kitty library, 0.49.2 or 0.51.1: the engine version, the upstream commit the run read from the loaded binary
  * (KITTY_VCS_REV), and an audited adapter cohort. kitty-official is upstream's prebuilt archive with only
  * interpreter and runpath fixups, so its binary bytes move with every derivation edit while the engine does not;
  * the binary sha stays in the record and decides nothing (@cto bef7054c, the vt100-rust shape of 90d6183a).
@@ -508,8 +589,7 @@ export function auditedKittyIdentity(identity: LibProbeSource["runtimeIdentity"]
   }
   if (
     identity.engineVersion === "0.51.1" &&
-    identity.provenance.sourceCommit === "1dadc7931b7ccfa1b05d2fbe044e1c094e766862" &&
-    identity.loadedBinary.sha256 === "8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a"
+    identity.provenance.sourceCommit === "1dadc7931b7ccfa1b05d2fbe044e1c094e766862"
   ) {
     return (
       auditedAdapterSources(identity, "kitty0511") ||
@@ -650,6 +730,19 @@ export function cancelReplyFailure(result: ProbeCallbackResult): ProbeCallbackRe
 export function cleanupReading(result: ProbeCallbackResult, cleanup: string): ProbeCallbackResult {
   const carried = cancelReplyFailure({ ...result })
   return { ...carried, note: carried.note ? `${carried.note}; ${cleanup}` : cleanup }
+}
+
+/**
+ * A title test's reading when our own reset of the title was not read back. The same reader shows the reset and the
+ * tested title, so a title that "didn't change" may only mean that the reader stopped (iTerm2 3.7.10, run 823c87e6):
+ * Unsupported becomes no result. A title that did change was seen, so Supported stays and carries the note.
+ */
+export function titleResetUnseen(result: ProbeCallbackResult, cleanup: string, state: object): ProbeCallbackResult {
+  if (result.observation?.outcome !== "unsupported") return cleanupReading(result, cleanup)
+  return notTestedResult(
+    `Open: the title never went back to the one from before the test, so our reader may have stopped, and an unchanged title doesn't decide the result. ${cleanup}`,
+    state,
+  )
 }
 
 /** The reading a callback produced. Reaching a callback's return without one is a bug in its control flow. */
@@ -952,6 +1045,32 @@ export function reportsDecidedOutcome(result: ProbeCallbackResult): boolean {
 }
 
 /**
+ * The made-up command a library's own report must name too, in the form it reports the measured one: a report that names
+ * only commands from a list says nothing about support. None of these libraries reports a DCS or an ESC command.
+ */
+function madeUpBeside(backend: string, { kind, code }: UnhandledSequence) {
+  if (kind === "osc") return { feed: "\x1b]1234567;control\x07", kind, code: "1234567", label: "OSC 1234567" }
+  if (kind === "apc") return { feed: "\x1b_Zcontrol\x1b\\", kind, code: "Z", label: "APC Z" }
+  // These three name a mode and an SGR number each by a branch of its own.
+  if (["vt100", "vt100-rust", "vt220"].includes(backend)) {
+    if (/^\?\d+[hl]$/.test(code)) return { feed: "\x1b[?12345h", kind, code: "?12345h", label: "CSI ? 12345 h" }
+    if (/^[\d:;]+m$/.test(code)) return { feed: "\x1b[12345m", kind, code: "12345m", label: "SGR 12345" }
+  }
+  // Kitty and both Ghosttys leave the numbers out of what they name; the vt100 crate leaves out the space.
+  const unnumbered = ["kitty", "ghostty", "ghostty-native"].includes(backend)
+  if (code.startsWith("#")) {
+    return { feed: "\x1b[12345#Z", kind, code: unnumbered ? "#Z" : "#12345Z", label: "CSI 12345 # Z" }
+  }
+  if (unnumbered) return { feed: "\x1b[12345%p", kind, code: "%p", label: "CSI 12345 % p" }
+  return {
+    feed: "\x1b[12345 ~",
+    kind,
+    code: backend === "vt100-rust" ? "12345~" : " 12345~",
+    label: "CSI 12345 SP ~",
+  }
+}
+
+/**
  * Case 1 consumer (@cto 2026-11-05 07:25 appendix): a library's own unhandled report decides a STATE cell
  * Unsupported only when the same run proves both controls on the same reader — a handled sequence adds no
  * entry and its own reader shows it applied, then the target adds one or more entries all carrying its
@@ -970,7 +1089,7 @@ export function reportsDecidedOutcome(result: ProbeCallbackResult): boolean {
  */
 export function unhandledSequenceVerdict(
   ctx: LibProbeSource,
-  target: { readonly feed: string; readonly cleanup?: string } & (
+  target: { readonly feed: string; readonly cleanup?: string; readonly note?: string } & (
     | { readonly code: UnhandledSequence; readonly codes?: never }
     | { readonly codes: readonly UnhandledSequence[]; readonly code?: never }
   ),
@@ -985,8 +1104,9 @@ export function unhandledSequenceVerdict(
     /** Called only when the primary control's own entry proves the engine handles none of this path. */
     readonly arm: () => { readonly feed: string; readonly applied: () => boolean; readonly cleanup?: string }
   },
-  preFed?: readonly UnhandledSequence[],
+  preFed?: readonly UnhandledSequence[] | { readonly error: string },
 ): ProbeCallbackResult | undefined {
+  if (preFed && "error" in preFed) return notTestedResult(UNHANDLED_REPORT_THROWS, { ...evidence, error: preFed.error })
   const codes = target.code !== undefined ? [target.code] : target.codes
   const first = codes[0]
   if (first === undefined) return undefined
@@ -1010,7 +1130,12 @@ export function unhandledSequenceVerdict(
   const label = codes
     .map((code) => `${code.kind === "osc" ? "OSC" : /^[\d:;]+m$/.test(code.code) ? "SGR" : "CSI"} ${code.code}`)
     .join(", ")
-  const graded = (added: readonly UnhandledSequence[], controlFeed: string): ProbeCallbackResult | undefined => {
+  const graded = (
+    report: readonly UnhandledSequence[],
+    baseline: readonly UnhandledSequence[],
+    controlFeed: string,
+  ): ProbeCallbackResult | undefined => {
+    const added = report.slice(baseline.length)
     const matches =
       target.code !== undefined
         ? added.length > 0 && added.every((actual) => actual.kind === first.kind && actual.code === first.code)
@@ -1020,11 +1145,28 @@ export function unhandledSequenceVerdict(
             return actual !== undefined && actual.kind === code.kind && actual.code === code.code
           })
     if (!matches) return undefined
-    return parserStateResult(
-      false,
-      `${label}: the library's own report carries this exact code, with both same-run controls qualified`,
-      { evidence, unhandled: { control: controlFeed, target: target.code ?? target.codes, added } },
-      UNHANDLED_SEQUENCE_REASON,
+    const madeUp = madeUpBeside(ctx.backendName, first)
+    const beforeUnknown = readReport().length
+    if (reportFailed) return reportFailedResult()
+    ctx.feed(madeUp.feed)
+    const afterUnknown = readReport()
+    if (reportFailed) return reportFailedResult()
+    const unknown = afterUnknown[beforeUnknown]
+    if (afterUnknown.length !== beforeUnknown + 1 || unknown?.kind !== madeUp.kind || unknown.code !== madeUp.code) {
+      return notTestedResult(`The same parser did not report the made-up ${madeUp.label}`, {
+        ...evidence,
+        added,
+        afterUnknown,
+      })
+    }
+    return decidedOn(
+      { sent: target.feed, read: report },
+      parserStateResult(
+        false,
+        `${label}: the library's own report carries this exact code, with both same-run controls qualified`,
+        { evidence, unhandled: { control: controlFeed, target: target.code ?? target.codes, added, unknown } },
+        target.note ?? UNHANDLED_SEQUENCE_REASON,
+      ),
     )
   }
   if (preFed !== undefined) {
@@ -1042,7 +1184,7 @@ export function unhandledSequenceVerdict(
     feedCleanup(control.cleanup)
     if (reportFailed) return reportFailedResult()
     if (afterControl.length !== targetRead.length || !controlApplied) return undefined
-    return graded(targetRead.slice(preFed.length), control.feed)
+    return graded(targetRead, preFed, control.feed)
   }
   const before = readReport()
   if (reportFailed) return reportFailedResult()
@@ -1089,7 +1231,7 @@ export function unhandledSequenceVerdict(
     }
   })()
   if (reportFailed) return reportFailedResult()
-  return graded(afterTarget.slice(qualifying.baseline.length), qualifying.feed)
+  return graded(afterTarget, qualifying.baseline, qualifying.feed)
 }
 
 /**
@@ -1210,7 +1352,7 @@ export function ambiguousWidthUnder(locale: string | null | undefined): { expect
   if (!/\.utf-?8(@|$)/i.test(locale)) {
     return { untestable: `${locale} is not a UTF-8 locale, so wcwidth gives no width for this sample` }
   }
-  if (/^(ja|ko|zh)([_.@]|$)/i.test(locale)) {
+  if (/^(ja|ko|zh)([-_.@]|$)/i.test(locale)) {
     return { untestable: `${locale} is a CJK locale, where C libraries disagree on ambiguous width` }
   }
   return { expected: 1 }
@@ -1416,7 +1558,11 @@ export function decrpmStatus(ps: string | undefined): "set" | "reset" | "unknown
 export const GRAPHEME_MODE_NUMBER = 2027
 export const GRAPHEME_MODE_ON = "\x1b[?2027h"
 export const GRAPHEME_MODE_OFF = "\x1b[?2027l"
-export { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
+export { graphemeModeQualifier }
+
+/** An app's miss stands only when the try with the mode on missed too. */
+const GRAPHEME_MODE_TRY_UNREAD =
+  "The emoji doesn't join as delivered. The app knows mode 2027, but the try with it on could not be read."
 
 /** One attempt: a reading, or the reason the sample could not be measured at all. */
 export type GraphemeAttempt<T> = { readonly reading: T } | { readonly unmeasured: string }
@@ -1512,6 +1658,39 @@ export function measureUnderGraphemeMode<T>(
         decrpm,
         why: "the sample still did not join with mode 2027 on",
       }
+}
+
+/**
+ * The same rule on the app arm: `measure` runs as the app is delivered, and only a miss asks for mode 2027. Known and
+ * off, it is turned on for the whole measurement once more, controls included, and off again. Any other answer, or none,
+ * leaves the miss as it stands. (WezTerm answers 3, so its own Unicode switch inside a measurement never runs under this.)
+ */
+export function triedUnderGraphemeMode(
+  measure: (ctx: TermProbeSource) => Promise<ProbeCallbackResult>,
+): (ctx: TermProbeSource) => Promise<ProbeCallbackResult> {
+  return async (ctx) => {
+    const delivered = await measure(ctx)
+    if (delivered.observation?.outcome !== "unsupported") return delivered
+    if ((await queryDecrpm(ctx, GRAPHEME_MODE_NUMBER)) !== 2) return delivered
+    ctx.write(GRAPHEME_MODE_ON)
+    let withMode: ProbeCallbackResult
+    try {
+      withMode = await measure(ctx)
+    } finally {
+      ctx.write(GRAPHEME_MODE_OFF)
+    }
+    const readings = { default: delivered.response, withMode: withMode.response }
+    if (withMode.observation?.outcome === "unsupported") return delivered
+    if (withMode.observation === undefined || withMode.observation.outcome !== "supported")
+      return notTestedResult(GRAPHEME_MODE_TRY_UNREAD, readings)
+    const note = graphemeModeQualifier.text
+    return {
+      ...withMode,
+      note,
+      response: JSON.stringify(readings),
+      observation: { ...withMode.observation, note },
+    }
+  }
 }
 
 /**
@@ -1730,7 +1909,7 @@ export async function sgrReadbackDecision(
   sequence: string,
   readback: SgrReadback,
   setup?: { sequence: string; baseline: SgrReadback; readback: SgrReadback },
-  independentCapture?: () => Promise<ProbeCallbackResult | null>,
+  independentCapture?: () => ReturnType<SgrCapture>,
 ): Promise<ProbeCallbackResult | null> {
   const observed: Record<string, string> = {}
   const captureReadback = async (reply: Record<string, string>, phase: "setup" | "visual") => {
@@ -1776,7 +1955,10 @@ export async function sgrReadbackDecision(
             independentCapture
           ) {
             const captured = await captureReadback(observed, "setup")
-            if (captured) return captured
+            if (captured) {
+              const { effectSeen: _, ...picture } = captured
+              return picture
+            }
           }
           const colourSetup = sgrColourEncoding(setup.sequence)
           const target = `SGR ${sequence.slice(2, -1)}`
@@ -1819,12 +2001,44 @@ export async function sgrReadbackDecision(
       (result.notTested || result.observation?.outcome === "supported" || result.observation?.outcome === "unsupported")
     ) {
       const captured = await captureReadback(reply, "visual")
-      if (captured) return sgrCaptureReplyConflict(id, reply, result.observation?.outcome, captured) ?? captured
+      if (captured) {
+        const { effectSeen, ...picture } = captured
+        const conflict = sgrCaptureReplyConflict(id, reply, result.observation?.outcome, picture)
+        if (!conflict) return picture
+        if (!effectSeen || picture.observation?.outcome !== "unsupported") return conflict
+        const unreached = await keyMissesWindow(ctx)
+        return unreached ? withNote(conflict, unreached) : withNote(picture, CLAIM_WITHOUT_EFFECT)
+      }
     }
     return result
   } finally {
     ctx.write("\x1b[0m")
   }
+}
+
+/**
+ * A status answer may name a command that shows nothing (Ghostty 1.4.0 stores blinking and keeps the text
+ * still). Its pictures then decide No, if the same reading saw such an effect elsewhere in the run and a key pressed
+ * after the pictures arrived, so the window was in front with the focus (#34529).
+ */
+export const CLAIM_WITHOUT_EFFECT = "the status answer names this command, and a key reached the window"
+
+/** Why a key pressed now does not prove that the app's window has the focus; undefined when the key arrived. */
+export async function keyMissesWindow(ctx: TermProbeSource): Promise<string | undefined> {
+  const { input, readInput } = ctx
+  if (!input || !readInput) return "this run cannot press a key to prove the window's focus"
+  try {
+    const key = (await readInput(/^a$/, 1000, () => input.injectKey("a")))?.[0]
+    return key === "a" ? undefined : "a key pressed after the pictures did not arrive"
+  } catch (error) {
+    return `a key pressed after the pictures failed: ${String(error)}`
+  }
+}
+
+function withNote(result: ProbeCallbackResult, addition: string): ProbeCallbackResult {
+  const note = [result.note, addition].filter(Boolean).join("; ")
+  if (!result.observation) return { ...result, note }
+  return { ...result, note, observation: { ...result.observation, note } }
 }
 
 /** Outcomes that decide a row, as opposed to a reading that leaves it open. */
@@ -1835,7 +2049,7 @@ const SGR_DECIDED_OUTCOMES = new Set<ObservationOutcome>(["supported", "unsuppor
  * outcomes is a fact about the PROBE, not a tie to break. The capture is the paint row's deciding
  * assertion (a58ca2b5) and the report is retained beside it, so neither decides the row and the
  * result grades PROBE CONFLICT. Agreement, a report that names nothing, or a report that could not
- * be established leave the capture deciding, exactly as before.
+ * be established leave the capture deciding, exactly as before. {@link CLAIM_WITHOUT_EFFECT} is the one exception.
  */
 function sgrCaptureReplyConflict(
   id: string,
@@ -1998,8 +2212,12 @@ export type SgrCaptureFixture = Readonly<{ sequence: string; sample: string; row
  * A probe-owned pixel capture, for an attribute one control/target pair cannot show (sgr.blink, #31812).
  * Null says this run has no owned pixel capture, so the caller's existing capture path stays in force
  * (#39295: the same-run attribute arms fall back to the two-shot frames capture on a text-cells run).
+ * `effectSeen`: the same reading saw an effect of this kind in this run, which {@link CLAIM_WITHOUT_EFFECT} needs.
  */
-export type SgrCapture = (ctx: TermProbeSource, fixture: SgrCaptureFixture) => Promise<ProbeCallbackResult | null>
+export type SgrCapture = (
+  ctx: TermProbeSource,
+  fixture: SgrCaptureFixture,
+) => Promise<(ProbeCallbackResult & { effectSeen?: boolean }) | null>
 
 // These checked public types do not expose the null attribute. A matching engine version binds
 // the audit. The approved hidden/overline no-observable arms declare no way; other entries remain
@@ -2052,6 +2270,18 @@ const UNHANDLED_CSI_CELLS: ReadonlySet<string> = new Set([
  * exposed-but-uncalibrated observations retain their unresolved result.
  * sgr.underline-color-reset calls it directly for "59m" (@cto routes-32 section 1, 23:02 PST Nov 5 2026).
  */
+// Alacritty and native Ghostty record each unknown OSC code once. WezTerm and kitty rebuild the report from the whole log.
+// Take the baseline before the probe itself can send the target.
+export function reportBeforeTarget(ctx: LibProbeSource) {
+  if (!["alacritty", "ghostty-native", "wezterm", "kitty"].includes(ctx.backendName) || !ctx.getUnhandledSequences)
+    return undefined
+  try {
+    return ctx.getUnhandledSequences()
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
 export function withUnhandledSgrReport(
   id: string,
   sequence: string,
@@ -2059,6 +2289,8 @@ export function withUnhandledSgrReport(
   target?: Parameters<typeof unhandledSequenceVerdict>[1],
 ): (ctx: LibProbeSource) => ProbeCallbackResult {
   return (ctx) => {
+    // Alacritty names a code once, and the body sends it.
+    const before = ctx.backendName === "alacritty" ? reportBeforeTarget(ctx) : undefined
     const result = body(ctx)
     if (reportsDecidedOutcome(result)) return result
     if (target !== undefined && result.notTested?.reason !== "no-semantic-observable") return result
@@ -2072,6 +2304,8 @@ export function withUnhandledSgrReport(
         cleanup: "\x1b[0m",
       },
       { sequence, ...(result.response !== undefined && { body: result.response }) },
+      undefined,
+      before,
     )
     if (!reported && target === undefined) return result
     const selected = reported ?? result
@@ -2114,6 +2348,7 @@ export function sgrProbe(
       const targetInput = sequence + "X"
       ctx.feed(targetInput)
       const cell = ctx.getCell(0, 0)
+      const fromCell = (result: ProbeCallbackResult) => decidedOn({ sent: targetInput, read: cell }, result)
       if (cell.char === "X") {
         const noObservable = noObservableWhen?.(cell)
         if (noObservable) {
@@ -2138,7 +2373,7 @@ export function sgrProbe(
         const state = { ...cell, control, input: { target: targetInput, control: controlInput } }
         // A positive effect witnesses its own reader. A negative needs the same-run control,
         // and a nullable attribute is missing readback even when the control works (#32318).
-        if (measured) return parserStateResult(true, `${id}: attribute applied to the rendered X cell`, state)
+        if (measured) return fromCell(parserStateResult(true, `${id}: attribute applied to the rendered X cell`, state))
         if (check(cell) === null) {
           const field = id === "sgr.faint" ? "dim" : id.slice("sgr.".length)
           const prerequisite =
@@ -2219,11 +2454,13 @@ export function sgrProbe(
               styleControl.char === "D" &&
               styleControl.underline === false
             ) {
-              return parserStateResult(
-                false,
-                `${id}: the colon form left X plain with a qualified single underline control`,
-                styleState,
-                `${ctx.backendName}: ordinary SGR 4 sets the public underline flag; this colon form leaves it off and the cell has no style field`,
+              return fromCell(
+                parserStateResult(
+                  false,
+                  `${id}: the colon form left X plain with a qualified single underline control`,
+                  styleState,
+                  `${ctx.backendName}: ordinary SGR 4 sets the public underline flag; this colon form leaves it off and the cell has no style field`,
+                ),
               )
             }
             return notTestedResult(
@@ -2233,28 +2470,34 @@ export function sgrProbe(
               styleState,
             )
           }
-          return parserStateResult(
-            false,
-            `${id}: attribute applied to the rendered X cell with qualified single and ${style} underline style readers`,
-            styleState,
+          return fromCell(
+            parserStateResult(
+              false,
+              `${id}: attribute applied to the rendered X cell with qualified single and ${style} underline style readers`,
+              styleState,
+            ),
           )
         }
-        return parserStateResult(
-          false,
-          `${id}: attribute applied to the rendered X cell with a qualified bold reader`,
-          state,
+        return fromCell(
+          parserStateResult(
+            false,
+            `${id}: attribute applied to the rendered X cell with a qualified bold reader`,
+            state,
+          ),
         )
       }
-      return parserStateResult(
-        measured ? true : null,
-        `${id}: attribute applied to the rendered X cell`,
-        cell,
-        cell.char !== "X"
-          ? "No rendered X cell to evaluate"
-          : measured || sourceReviewReason !== undefined
-            ? undefined
-            : "Cell readback cannot distinguish unsupported styling from unreported attributes or collapsed styles, so it cannot decide a negative",
-        cell.char === "X" && !measured ? sourceReviewReason : undefined,
+      return fromCell(
+        parserStateResult(
+          measured ? true : null,
+          `${id}: attribute applied to the rendered X cell`,
+          cell,
+          cell.char !== "X"
+            ? "No rendered X cell to evaluate"
+            : measured || sourceReviewReason !== undefined
+              ? undefined
+              : "Cell readback cannot distinguish unsupported styling from unreported attributes or collapsed styles, so it cannot decide a negative",
+          cell.char === "X" && !measured ? sourceReviewReason : undefined,
+        ),
       )
     },
     async term(ctx) {
@@ -2264,7 +2507,7 @@ export function sgrProbe(
         const refusal = sgrCaptureTooSmall(ctx, "SGR fixture")
         if (refusal) return refusal
       }
-      const captureResult = async () => {
+      const captureResult = async (): ReturnType<SgrCapture> => {
         if (!ctx.capture) return null
         const sample = "AaBb 0123456789 - terminal text"
         try {
@@ -2297,7 +2540,10 @@ export function sgrProbe(
         if (decided) return decided
       }
       const captured = await captureResult()
-      if (captured) return captured
+      if (captured) {
+        const { effectSeen: _, ...picture } = captured
+        return picture
+      }
       ctx.write("\x1b[1;1H\x1b[2K") // clear line
       ctx.write(sequence + "X\x1b[0m")
       const pos = await ctx.queryCursorPosition()
@@ -2405,10 +2651,13 @@ export function cursorProbe(
       }
       ctx.feed(move)
       const final = ctx.getCursor()
-      return parserStateResult(
-        final.x === expected.col && final.y === expected.row,
-        `cursor row=${expected.row}, col=${expected.col} (0-based) after ${JSON.stringify(move)}`,
-        { origin, setup: setupPosition, final },
+      return decidedOn(
+        { sent: move, read: final },
+        parserStateResult(
+          final.x === expected.col && final.y === expected.row,
+          `cursor row=${expected.row}, col=${expected.col} (0-based) after ${JSON.stringify(move)}`,
+          { origin, setup: setupPosition, final },
+        ),
       )
     },
     async term(ctx) {
@@ -2490,6 +2739,7 @@ export function cursorProbe(
             kind: pass ? "positive" : "negative",
             expected: `cursor row=${expected.row + 1}, col=${expected.col + 1} after ${JSON.stringify(move)}`,
             observed: response,
+            [DECIDED_ON]: { sent: move, read: final },
           },
         ],
       }
@@ -2527,13 +2777,9 @@ export const SYNC_OUTPUT_PAINT_WAIT_MS = 2000
  * - after the final reset, the colour is gone and DECRPM reads Ps 2 (when snapshot === 2) or stays silent/Ps 2
  *   (when snapshot === null).
  *
- * When snapshot === null and the control paint worked and cleared, the paint after DECSET 2026 appeared immediately
- * (showing no hold), and the final restore succeeded, neither DECRPM nor the paint pair can distinguish an unsupported
- * mode from a hold shorter than capture latency; this arm returns an explained declared Untestable naming both refusals
- * instead of grading Unsupported on silence alone (34568). Every other failure (including all unresolved snapshot === 2
- * cases) stays open with its reason; this arm states no negative. The claim is the observed hold and release in this
- * sequence, not tear-free rendering or scroll cadence in general. The callback runs only on a disposable terminal, and
- * the painted cell is left blank.
+ * A direct app needs three matching visible paint pairs inside 100 ms to establish a missing hold, and a key that
+ * arrives afterwards if it reports the mode available ({@link CLAIM_WITHOUT_EFFECT}). A silent Screen session cannot distinguish a dropped marker from an outer app
+ * that ignores it. The callback runs only on a disposable terminal and leaves the painted cell blank.
  */
 async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs | null): Promise<ProbeCallbackResult> {
   const open = (reason: string, evidence?: object): ProbeCallbackResult => ({
@@ -2564,6 +2810,7 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
           ? `no measured width (calibrated text width ${String(raster?.textWidth)} px over cell width ${String(raster?.cellWidth)} px)`
           : undefined
   if (missing !== undefined || !capture || !sentinel || cols === undefined) {
+    if (snapshot === 4) return decrpmResult(snapshot, 2026)
     return open(`synchronized-output rendered hold unmeasured: this run offers ${missing}, so the hold cannot be read`)
   }
   const cell = { row: 1, col: cols }
@@ -2578,13 +2825,29 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     phase: string
     ref: string
     requestedMs: number
+    capturedMs: number
     returnedMs: number
     located: CaptureLocated | null
+    windowComparison?: Extract<ObservationFrame, { kind?: "pixels" }>["windowComparison"]
   }[] = []
-  const evidence = { snapshot, cell, rgb: sentinel.rgb, form: sentinel.form, writes, reads }
+  const evidence: {
+    snapshot: DecrpmPs | null
+    cell: { row: number; col: number }
+    rgb: readonly [number, number, number]
+    form: typeof sentinel.form
+    controlLatencyMs?: number
+    controlLatencyBasis?: "capturedAt" | "returnedMs"
+    writes: typeof writes
+    reads: typeof reads
+  } = { snapshot, cell, rgb: sentinel.rgb, form: sentinel.form, writes, reads }
+  const direct = !ctx.mux && !ctx.insideMultiplexer
+  const seriesCapture = ctx.captureSeries
+  const allowEarlyPaintNo = direct || Boolean(seriesCapture)
+  const claimed = allowEarlyPaintNo && snapshot === 2
+  let checkEarlyPaint = allowEarlyPaintNo && (snapshot === null || snapshot === 0)
   type Read = { frame: ObservationFrame; requestedMs: number; returnedMs: number; located: CaptureLocated | null }
   type HoldMeasure =
-    | { kind: "held"; held: Read; control: Read; controlAt: number; heldAt: number }
+    | { kind: "held"; held: Read; control: Read; controlAt: number; heldAt: number; latency: number }
     | { kind: "not-held"; held: Read; control: Read; controlAt: number; heldAt: number }
     | { kind: "unresolved"; reason: string }
   const write = (phase: string, bytes: string) => {
@@ -2593,23 +2856,39 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     ctx.write(bytes)
     return atMs
   }
-  const read = async (phase: string): Promise<Read | string> => {
+  const read = async (phase: string, windowComparison?: { against?: string }): Promise<Read | string> => {
     const requestedMs = elapsed()
     const frame = await capture({
       role: phase === "held" ? "target" : "control",
       label: `synchronized-output ${phase}`,
       locate: { rgb: sentinel.rgb },
+      ...(windowComparison === undefined ? {} : { windowComparison }),
+      ...(checkEarlyPaint && ctx.captureDuringSettle && (phase === "held" || phase === "control") && { settleMs: 0 }),
     })
     const returnedMs = elapsed()
     if (frame.located === undefined) return `the capture arm returned no located field for the ${phase} frame`
     frames.push(frame)
-    reads.push({ phase, ref: frame.ref, requestedMs, returnedMs, located: frame.located })
+    const pixelWindowComparison = frame.kind === "text-cells" ? undefined : frame.windowComparison
+    reads.push({
+      phase,
+      ref: frame.ref,
+      requestedMs,
+      capturedMs: frame.capturedAt - start,
+      returnedMs,
+      located: frame.located,
+      ...(pixelWindowComparison === undefined ? {} : { windowComparison: pixelWindowComparison }),
+    })
     return { frame, requestedMs, returnedMs, located: frame.located }
   }
   // Read until the colour is present (or absent), within SYNC_OUTPUT_PAINT_WAIT_MS of `since`.
-  const until = async (phase: string, present: boolean, since: number): Promise<Read | string> => {
+  const until = async (
+    phase: string,
+    present: boolean,
+    since: number,
+    windowComparison?: { against?: string },
+  ): Promise<Read | string> => {
     for (;;) {
-      const r = await read(phase)
+      const r = await read(phase, windowComparison)
       if (typeof r === "string" || (r.located !== null) === present) return r
       if (elapsed() - since >= SYNC_OUTPUT_PAINT_WAIT_MS) {
         return `the ${phase} frame did not ${present ? "show" : "clear"} the sentinel within ${SYNC_OUTPUT_PAINT_WAIT_MS} ms`
@@ -2617,11 +2896,242 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     }
   }
   const whole = (r: Read) => frameDigests(r.frame).whole
+  let seriesFailed = false
   let measured: HoldMeasure
+  const earlyPaintMs: number[] = []
+  const capturedAfter = (r: Read, at: number) => r.frame.capturedAt - start - at
+  const heldMatchesCleared = (held: Read, cleared: Read): boolean => {
+    const cmp = held.frame.kind === "text-cells" ? undefined : held.frame.windowComparison
+    const textAreaChecked =
+      cmp !== undefined &&
+      cmp.against === cleared.frame.ref &&
+      cmp.textArea !== undefined &&
+      cmp.changedInsideTextArea !== undefined
+    return textAreaChecked ? cmp.changedInsideTextArea! === 0 : whole(held) === whole(cleared)
+  }
   // A blinking cursor would make two frames of one unchanged screen differ.
   write("hide cursor", "\x1b[?25l")
   try {
-    measured = await (async (): Promise<HoldMeasure> => {
+    const measureSeries = async (runSeries: NonNullable<TermProbeSource["captureSeries"]>): Promise<HoldMeasure> => {
+      const takeSeries = async (
+        steps: readonly {
+          phase: string
+          writePhase?: string
+          write?: string
+          offsetMs: number
+          request: CaptureRequest
+        }[],
+      ): Promise<Read[] | string> => {
+        let taken: ObservationFrame[]
+        try {
+          taken = await runSeries(
+            steps.map(({ offsetMs, write: stepWrite, request }) => ({
+              offsetMs,
+              ...(stepWrite !== undefined ? { write: stepWrite } : {}),
+              request,
+            })),
+          )
+        } catch (error) {
+          seriesFailed = true
+          return error instanceof Error ? error.message : String(error)
+        }
+        const returnedMs = elapsed()
+        if (taken.length !== steps.length) {
+          seriesFailed = true
+          return `the series capture returned ${taken.length} frames; expected ${steps.length}`
+        }
+        const out: Read[] = []
+        for (let i = 0; i < steps.length; i++) {
+          const step = steps[i]!
+          const frame = taken[i]!
+          if (frame.located === undefined)
+            return `the capture arm returned no located field for the ${step.phase} frame`
+          if (frame.captureStartedAt === undefined) {
+            return `the series capture returned no captureStartedAt timestamp for the ${step.phase} frame`
+          }
+          if (frame.capturedAt < frame.captureStartedAt) {
+            return `the ${step.phase} frame ended before it started`
+          }
+          const requestedMs = frame.captureStartedAt - start
+          if (i > 0 && frame.captureStartedAt < taken[i - 1]!.capturedAt) {
+            return `the ${step.phase} frame started before the previous series frame ended`
+          }
+          if (step.write !== undefined) {
+            writes.push({ phase: step.writePhase ?? step.phase, atMs: requestedMs, bytes: step.write })
+          }
+          frames.push(frame)
+          const pixelWindowComparison = frame.kind === "text-cells" ? undefined : frame.windowComparison
+          reads.push({
+            phase: step.phase,
+            ref: frame.ref,
+            requestedMs,
+            capturedMs: frame.capturedAt - start,
+            returnedMs,
+            located: frame.located,
+            ...(pixelWindowComparison === undefined ? {} : { windowComparison: pixelWindowComparison }),
+          })
+          out.push({ frame, requestedMs, returnedMs, located: frame.located })
+        }
+        return out
+      }
+
+      // Control arm: all pictures of the arm in one series (window check before, baseline, write paint + two control
+      // pictures, write blank + two cleared pictures, window check after). The first control showing the sentinel and
+      // the first cleared frame without it decide; neither showing/clearing stays open.
+      const controlArm = await takeSeries([
+        {
+          phase: "baseline",
+          offsetMs: 0,
+          request: { role: "control", label: "synchronized-output baseline", locate: { rgb: sentinel.rgb } },
+        },
+        {
+          phase: "control",
+          writePhase: "control",
+          write: paint,
+          offsetMs: 0,
+          request: { role: "control", label: "synchronized-output control", locate: { rgb: sentinel.rgb } },
+        },
+        {
+          phase: "control",
+          offsetMs: 0,
+          request: { role: "control", label: "synchronized-output control", locate: { rgb: sentinel.rgb } },
+        },
+        {
+          phase: "control cleared",
+          writePhase: "control clear",
+          write: blank,
+          offsetMs: 0,
+          request: {
+            role: "control",
+            label: "synchronized-output control cleared",
+            locate: { rgb: sentinel.rgb },
+            windowComparison: {},
+          },
+        },
+        {
+          phase: "control cleared",
+          offsetMs: 0,
+          request: {
+            role: "control",
+            label: "synchronized-output control cleared",
+            locate: { rgb: sentinel.rgb },
+            windowComparison: {},
+          },
+        },
+      ])
+      if (typeof controlArm === "string") return { kind: "unresolved", reason: controlArm }
+      const [baseline, control1, control2, cleared1, cleared2] = controlArm as [Read, Read, Read, Read, Read]
+      if (baseline.located !== null) {
+        return { kind: "unresolved", reason: "the sentinel colour was already on screen before any paint" }
+      }
+      const control = control1.located !== null ? control1 : control2.located !== null ? control2 : undefined
+      if (!control) {
+        return { kind: "unresolved", reason: "neither control frame showed the sentinel" }
+      }
+      const cleared = cleared1.located === null ? cleared1 : cleared2.located === null ? cleared2 : undefined
+      if (!cleared) {
+        return { kind: "unresolved", reason: "neither control cleared frame cleared the sentinel" }
+      }
+      if (whole(cleared) === undefined) {
+        return { kind: "unresolved", reason: "the cleared baseline frame carries no whole-frame digest" }
+      }
+      const controlAt = control1.requestedMs
+      const controlCapturedMs = capturedAfter(control, controlAt)
+      const controlReturnedMs = control.returnedMs - controlAt
+      const useCapturedAt =
+        control.frame.capturedAt >= start + controlAt &&
+        control.frame.capturedAt <= start + control.returnedMs &&
+        controlCapturedMs >= 0
+      const latency = useCapturedAt ? controlCapturedMs : controlReturnedMs
+      evidence.controlLatencyMs = latency
+      evidence.controlLatencyBasis = useCapturedAt ? "capturedAt" : "returnedMs"
+
+      // Held arm: all pictures of the arm in one series (window check before, mode on + paint, two held pictures
+      // with the second starting strictly after control latency, mode off + two released pictures, window check after).
+      // The held pair stays fixed at two (no third, no waiting); the first released picture showing the sentinel decides.
+      const heldArm = await takeSeries([
+        {
+          phase: "held",
+          writePhase: "held",
+          write: `\x1b[?2026h${paint}`,
+          offsetMs: 0,
+          request: {
+            role: "target",
+            label: "synchronized-output held",
+            locate: { rgb: sentinel.rgb },
+            windowComparison: { against: cleared.frame.ref },
+          },
+        },
+        {
+          phase: "held",
+          offsetMs: latency + 5,
+          request: {
+            role: "target",
+            label: "synchronized-output held",
+            locate: { rgb: sentinel.rgb },
+            windowComparison: { against: cleared.frame.ref },
+          },
+        },
+        {
+          phase: "released",
+          writePhase: "release",
+          write: "\x1b[?2026l",
+          offsetMs: 0,
+          request: {
+            role: "control",
+            label: "synchronized-output released",
+            locate: { rgb: sentinel.rgb },
+          },
+        },
+        {
+          phase: "released",
+          offsetMs: 0,
+          request: {
+            role: "control",
+            label: "synchronized-output released",
+            locate: { rgb: sentinel.rgb },
+          },
+        },
+      ])
+      if (typeof heldArm === "string") return { kind: "unresolved", reason: heldArm }
+      const [held1, held2, released1, released2] = heldArm as [Read, Read, Read, Read]
+      const heldAt = held1.requestedMs
+      if (held1.located !== null) {
+        if (checkEarlyPaint && !sameFrame(cleared.frame, baseline.frame)) {
+          return { kind: "unresolved", reason: "the control did not return to its blank baseline" }
+        }
+        return { kind: "not-held", held: held1, control, controlAt, heldAt }
+      }
+      if (!heldMatchesCleared(held1, cleared)) {
+        return { kind: "unresolved", reason: "a held frame differs from the cleared baseline" }
+      }
+      if (held2.located !== null) {
+        return {
+          kind: "unresolved",
+          reason: `the second held picture ended ${capturedAfter(held2, heldAt)} ms after DECSET 2026 and already showed the paint`,
+        }
+      }
+      if (!heldMatchesCleared(held2, cleared)) {
+        return { kind: "unresolved", reason: "a held frame differs from the cleared baseline" }
+      }
+      if (held2.requestedMs - heldAt <= latency) {
+        return {
+          kind: "unresolved",
+          reason: `the second held picture started ${held2.requestedMs - heldAt} ms after DECSET 2026, not strictly after the ${latency} ms control latency`,
+        }
+      }
+      const released = released1.located !== null ? released1 : released2.located !== null ? released2 : undefined
+      if (!released) {
+        return { kind: "unresolved", reason: "neither released frame showed the sentinel after DECRST 2026" }
+      }
+      if (JSON.stringify(released.located) !== JSON.stringify(control.located)) {
+        return { kind: "unresolved", reason: "the released paint does not have the control's footprint" }
+      }
+      return { kind: "held", held: held2, control, controlAt, heldAt, latency }
+    }
+
+    const measure = async (): Promise<HoldMeasure> => {
+      if (seriesCapture) return measureSeries(seriesCapture)
       const baseline = await read("baseline")
       if (typeof baseline === "string") return { kind: "unresolved", reason: baseline }
       if (baseline.located !== null) {
@@ -2631,25 +3141,41 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
       const control = await until("control", true, controlAt)
       if (typeof control === "string") return { kind: "unresolved", reason: control }
       const clearedAt = write("control clear", blank)
-      const cleared = await until("control cleared", false, clearedAt)
+      const cleared = await until("control cleared", false, clearedAt, {})
       if (typeof cleared === "string") return { kind: "unresolved", reason: cleared }
       if (whole(cleared) === undefined) {
         return { kind: "unresolved", reason: "the cleared baseline frame carries no whole-frame digest" }
       }
       // The held phase lasts until a frame is requested strictly later after its write than the control took to
       // appear: a frame requested exactly at that latency does not meet the criterion, so the loop takes another
-      // (34938, @cto 2026-11-18).
-      const latency = control.returnedMs - controlAt
+      // (34938, @cto 2026-11-18). All three platform adapters (darwin, linux, windows) record `capturedAt`
+      // immediately after the picture is made (before post-capture restore/convert), so when `capturedAt` falls
+      // within `[start + requestedMs, start + returnedMs]` we use write-to-picture latency; otherwise we keep
+      // `returnedMs - controlAt` (#34529 Piece 17b).
+      const controlCapturedMs = capturedAfter(control, controlAt)
+      const controlReturnedMs = control.returnedMs - controlAt
+      const useCapturedAt =
+        control.frame.capturedAt >= start + control.requestedMs &&
+        control.frame.capturedAt <= start + control.returnedMs &&
+        controlCapturedMs >= 0
+      const latency = useCapturedAt ? controlCapturedMs : controlReturnedMs
+      evidence.controlLatencyMs = latency
+      evidence.controlLatencyBasis = useCapturedAt ? "capturedAt" : "returnedMs"
       const heldAt = write("held", `\x1b[?2026h${paint}`)
       let held: Read
       let count = 0
       do {
-        const r = await read("held")
+        const r = await read("held", { against: cleared.frame.ref })
         if (typeof r === "string") return { kind: "unresolved", reason: r }
         held = r
         count++
-        if (held.located !== null) return { kind: "not-held", held, control, controlAt, heldAt }
-        if (whole(held) !== whole(cleared)) {
+        if (held.located !== null) {
+          if (checkEarlyPaint && !sameFrame(cleared.frame, baseline.frame)) {
+            return { kind: "unresolved", reason: "the control did not return to its blank baseline" }
+          }
+          return { kind: "not-held", held, control, controlAt, heldAt }
+        }
+        if (!heldMatchesCleared(held, cleared)) {
           return { kind: "unresolved", reason: "a held frame differs from the cleared baseline" }
         }
       } while (count < 2 || held.requestedMs - heldAt <= latency)
@@ -2659,21 +3185,55 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
       if (JSON.stringify(released.located) !== JSON.stringify(control.located)) {
         return { kind: "unresolved", reason: "the released paint does not have the control's footprint" }
       }
-      return { kind: "held", held, control, controlAt, heldAt }
-    })()
+      return { kind: "held", held, control, controlAt, heldAt, latency }
+    }
+    measured = await measure()
+    // An app that reports the mode is first read with ordinary pictures. They come too late for a missing hold, because
+    // an app may let go by itself; only then are the pictures taken without waiting.
+    let mayBeLate = claimed && (!seriesCapture || Boolean(ctx.captureDuringSettle))
+    while ((checkEarlyPaint || claimed) && measured.kind === "not-held") {
+      const { held, heldAt, control, controlAt } = measured
+      const timely = (r: Read, at: number) =>
+        r.requestedMs >= at &&
+        r.frame.capturedAt >= start + r.requestedMs &&
+        r.frame.capturedAt <= start + r.returnedMs &&
+        capturedAfter(r, at) <= 100
+      const early =
+        timely(held, heldAt) &&
+        timely(control, controlAt) &&
+        sameFrame(held.frame, control.frame) &&
+        JSON.stringify(held.located) === JSON.stringify(control.located)
+      if (!early && !mayBeLate) break
+      mayBeLate = false
+      checkEarlyPaint = true
+      if (early) earlyPaintMs.push(capturedAfter(held, heldAt))
+      if (earlyPaintMs.length === 3) break
+      write("clear before repeat", `\x1b[?2026l${blank}`)
+      measured = await measure()
+    }
   } finally {
     write("restore", `${blank}\x1b[?2026l\x1b[?25h`)
   }
   const restoredAt = elapsed()
   const afterRestore = await queryDecrpm(ctx, 2026)
-  const restored = await until("restored", false, restoredAt)
+  const restored = seriesFailed ? undefined : await until("restored", false, restoredAt)
   const response = { ...evidence, afterRestore }
+  if (seriesFailed && measured.kind === "unresolved") {
+    return open(`synchronized-output rendered hold unresolved: ${measured.reason}`, response)
+  }
+  if (snapshot === 4) {
+    if (afterRestore !== snapshot) return open("The mode 2026 reply changed after reset", response)
+    if (measured.kind === "held") {
+      return open("The picture shows a hold but the terminal reports mode 2026 permanently reset", response)
+    }
+    return { ...decrpmResult(snapshot, 2026), response: JSON.stringify(response) }
+  }
   if (measured.kind === "unresolved") {
     return open(`synchronized-output rendered hold unresolved: ${measured.reason}`, response)
   }
-  if (measured.kind === "not-held" && (snapshot !== null || ctx.mux !== "screen")) {
+  if (measured.kind === "not-held" && earlyPaintMs.length !== 3) {
     return open(
-      `synchronized-output rendered hold unresolved: the held paint appeared ${measured.held.requestedMs - measured.heldAt} ms after DECSET 2026`,
+      `The picture ${capturedAfter(measured.held, measured.heldAt)} ms after DECSET 2026 showed the paint. Three matching controls within 100 ms ${claimed ? "" : "and an unrecognized or unavailable mode "}are required to rule out a hold.`,
       response,
     )
   }
@@ -2685,23 +3245,45 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     )
   }
   if (typeof restored === "string") return open(`synchronized-output restoration unproven: ${restored}`, response)
-  if (measured.kind === "not-held") {
-    const controlMs = measured.control.returnedMs - measured.controlAt
-    const heldMs = measured.held.requestedMs - measured.heldAt
-    const muxNote = ctx.mux
-      ? ` (and under ${ctx.mux}, an unheld paint cannot separate mux drop from outer-terminal behaviour)`
-      : ""
-    return declaredUntestableResult(
-      `Untestable (no way to tell): DECRPM 2026 got no reply, and the same-run paint pair showed no hold ` +
-        `(no-set control painted ${controlMs} ms after its write; paint after DECSET 2026 appeared ${heldMs} ms after its write); ` +
-        `silence and an unheld paint cannot prove synchronized output is unsupported${muxNote}`,
-      response,
+  if (measured.kind === "not-held" || earlyPaintMs.length > 0) {
+    if (
+      earlyPaintMs.length !== 3 ||
+      measured.kind !== "not-held" ||
+      afterRestore !== snapshot ||
+      reads.some((reading, i) => i > 0 && reading.capturedMs <= reads[i - 1]!.capturedMs)
     )
+      return open("The repeated holds, picture times or mode replies disagreed", response)
+    const unreached = claimed ? await keyMissesWindow(ctx) : undefined
+    if (unreached) return open(`The paint was not held, but the status answer names mode 2026; ${unreached}`, response)
+    const note =
+      `Before release, the paint matched the ordinary paint after ${earlyPaintMs.join(", ")} ms in three trials.` +
+      (claimed ? ` Yet ${CLAIM_WITHOUT_EFFECT}.` : "")
+    const observed = JSON.stringify(response)
+    return {
+      pass: false,
+      note,
+      response: observed,
+      observation: {
+        outcome: "unsupported",
+        assertionType: "screenshot",
+        note,
+        frames,
+        screenshotRef: measured.held.frame.ref,
+      },
+      assertions: [
+        {
+          assertionType: "screenshot",
+          kind: "negative",
+          expected: "The new paint stays hidden until release",
+          observed,
+        },
+      ],
+    }
   }
-  const { held, control, controlAt, heldAt } = measured
+  const { held, heldAt, latency } = measured
   const decrpmClause = snapshot === null ? " (no DECRPM 2026 reply; decided by same-run paint pair)" : ""
   const note =
-    `synchronized-output rendered hold observed${decrpmClause}: the no-set control painted ${control.returnedMs - controlAt} ms after its write, ` +
+    `synchronized-output rendered hold observed${decrpmClause}: the no-set control painted ${latency} ms after its write, ` +
     `the held paint stayed off screen for ${held.requestedMs - heldAt} ms, and DECRST 2026 released it with the control's footprint; ` +
     "tearing and scroll cadence unmeasured"
   const observed = JSON.stringify(response)
@@ -2744,11 +3326,8 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
  *   footprint;
  * - restored: DECRPM 2026 reads Ps 2 and the colour is gone.
  *
- * Supported needs all of it. A paint that shows while the hold was live — a floor shorter than the declared timeout,
- * or the chosen cadence at which the same-run control already shows a plain paint — is the arm's one negative. A
- * paint that shows when the floor is at or past the declared timeout, and no cadence was chosen, stays open with
- * both numbers, because that frame cannot tell a flush from a hold. Every marker write is timestamped in the
- * evidence, so what the grade relied on stays re-readable (@cto 739d3e63 item 2).
+ * This arm is used when the terminal reports mode 2026 available. Paint seen before release leaves that
+ * disagreement open even when the control shows an ordinary paint at the same cadence.
  */
 async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Promise<ProbeCallbackResult> {
   const open = (reason: string, evidence?: object): ProbeCallbackResult => ({
@@ -2869,29 +3448,19 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     })
     return { requestedMs, returnedMs, located: frame.located, whole, changedPixels, settleMs: extra?.settleMs, frame }
   }
-  type Measured =
-    | {
-        kind: "held"
-        /**
-         * #39407: the last held (target) read, which a supported observation cites as its screenshot. The no-set
-         * control frame is role "control", and the run-parser refuses a control frame as a screenshot primary.
-         */
-        heldRef: string
-        control: Read
-        controlAt: number
-        heldMs: number
-        floorMs: number
-        /** #39364: the wait at which the control's paint showed, reused by both held reads. */
-        controlSettleMs: number | undefined
-      }
-    | {
-        kind: "early"
-        seenAfterMs: number
-        floorMs: number
-        ref: string
-        /** #39364: set when the negative rests on the same-cadence control, not on a floor comparison. */
-        adapterCadenceMs?: number
-      }
+  type Measured = {
+    /**
+     * #39407: the last held (target) read, which a supported observation cites as its screenshot. The no-set
+     * control frame is role "control", and the run-parser refuses a control frame as a screenshot primary.
+     */
+    heldRef: string
+    control: Read
+    controlAt: number
+    heldMs: number
+    floorMs: number
+    /** #39364: the wait at which the control's paint showed, reused by both held reads. */
+    controlSettleMs: number | undefined
+  }
   // #33204 (@cto 14ecc7a0 item B): where the run's adapter writes a request's duringSettle bytes, the
   // marker and the paint travel with the READ, and the adapter writes them at the start of its own
   // settle - so the frame is taken at least the settle after the write, by construction. Where it
@@ -3013,32 +3582,7 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
       heldRef = held.frame.ref
       heldMs = held.returnedMs - heldAt
       if (held.located !== null) {
-        const seenAfterMs = held.requestedMs - heldAt
-        if (adapterWrites) {
-          // #39364 (@cto 08997476): the control showed a plain paint at this SAME wait, so a held paint showing
-          // here is not "the terminal had not drawn yet" - the marker deferred nothing at this cadence, inside a
-          // declared flush window the frame provably lands in.
-          if (controlSettleMs !== undefined) {
-            return { kind: "early", seenAfterMs, floorMs, ref: held.frame.ref, adapterCadenceMs: controlSettleMs }
-          }
-          // The paint landed before a read that began no earlier than the settle after the adapter's own
-          // write; this frame cannot say when the terminal released it, so the row stays open with its
-          // numbers. Stating a negative needs a same-run terminal that HOLDS (@cto 14ecc7a0).
-          return (
-            `synchronized-output held window unresolved at this cadence: the paint after DECSET 2026 showed on a read ` +
-            `requested ${seenAfterMs} ms after the adapter wrote it inside its ${String(settleMs)} ms settle against the ` +
-            `declared ${flushMs} ms flush timeout, so this frame cannot place the paint inside the window; a negative ` +
-            `needs a same-run terminal whose paint stays off screen`
-          )
-        }
-        if (floorMs >= flushMs) {
-          return (
-            `synchronized-output held window unreadable at this cadence: the paint after DECSET 2026 showed on a read ` +
-            `requested ${seenAfterMs} ms after the marker, but one capture costs ${floorMs} ms in this run against the ` +
-            `declared ${flushMs} ms flush timeout, so the frame cannot be placed inside the window`
-          )
-        }
-        return { kind: "early", seenAfterMs, floorMs, ref: held.frame.ref }
+        return "the paint appeared before release but the terminal reports mode 2026 available"
       }
       if (held.whole === undefined) return "a held frame carries no whole-frame digest"
       if (held.whole !== cleared.whole) return "a held frame differs from the cleared baseline"
@@ -3061,43 +3605,12 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     if (JSON.stringify(released.located) !== JSON.stringify(control.located)) {
       return "the released paint does not have the control's footprint"
     }
-    return { kind: "held", heldRef, control, controlAt, heldMs, floorMs, controlSettleMs }
+    return { heldRef, control, controlAt, heldMs, floorMs, controlSettleMs }
   })().finally(() => write("restore", `${blank}${endMarker}\x1b[?25h`))
   const afterRestore = await queryDecrpm(ctx, 2026)
   const response = { ...evidence, afterRestore }
   const restored = await read("restored")
   if (typeof measured === "string") return open(`synchronized-output held window unresolved: ${measured}`, response)
-  if (measured.kind === "early") {
-    // The one negative. Where the adapter honours a per-request wait (#39364), it rests on a same-run control
-    // that showed a PLAIN paint at exactly this cadence, so the held paint behaved like an unheld one. Elsewhere
-    // it rests on this run's floor being inside the declared window: the read started while the hold was live and
-    // the paint was still on screen. Stating anything stronger would be a claim the frame cannot carry.
-    const note =
-      measured.adapterCadenceMs === undefined
-        ? `synchronized-output not held: the paint appeared ${measured.seenAfterMs} ms after DECSET 2026 on a read whose ` +
-          `own acquisition began inside the declared ${flushMs} ms flush timeout (this run's capture floor ` +
-          `${measured.floorMs} ms)`
-        : `synchronized-output not held: the paint after DECSET 2026 showed on the first held read taken at the same ` +
-          `${String(measured.adapterCadenceMs)} ms capture settle where the no-set control's paint is already on screen ` +
-          `(that control read took ${measured.floorMs} ms), so the marker deferred no paint inside the declared ` +
-          `${flushMs} ms flush timeout`
-    const observed = JSON.stringify(response)
-    return {
-      pass: false,
-      response: observed,
-      note,
-      observation: { outcome: "unsupported", assertionType: "screenshot", note, frames, screenshotRef: measured.ref },
-      assertions: [
-        {
-          assertionType: "screenshot",
-          kind: "negative",
-          expected:
-            "the paint written after DECSET 2026 stays off screen while a read that starts inside the declared flush timeout can see the screen",
-          observed,
-        },
-      ],
-    }
-  }
   if (afterRestore !== 2) {
     return open(
       `synchronized-output restoration unproven: DECRPM 2026 read ${String(afterRestore)} after the reset`,
@@ -3160,6 +3673,311 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
   }
 }
 
+/**
+ * Apps and multiplexers that name mode 4 in their status answer, and whose own source was read for it (@cpo/term
+ * 086872f5, 7422e370). Only here do equal times make a No; any other version is open until somebody has read it.
+ */
+const SCROLL_MODE_READ: readonly { app: string; version: string; read: string }[] = [
+  {
+    app: "ghostty",
+    version: "1.4.0",
+    read: "v1.4.0 src/terminal/modes.zig:367 stores and reports slow_scroll, and nothing acts on it",
+  },
+  {
+    app: "herdr",
+    version: "0.9.5",
+    read: "v0.9.5 vendor/libghostty-vt/src/terminal/modes.zig:292 and stream_terminal.zig:1504-1516, 1563-1648 store and report slow_scroll, and nothing acts on it",
+  },
+  {
+    app: "cmux",
+    version: "0.65.2",
+    read: "v0.65.2 pins ghostty cb1ef7091cde, whose src/terminal/modes.zig:247 stores and reports slow_scroll, and nothing in it or in cmux acts on it",
+  },
+]
+
+const scrollModeSourceRead = (ctx: TermProbeSource): string | undefined =>
+  SCROLL_MODE_READ.find(({ app, version }) => app === ctx.backendName && version === ctx.backendVersion)?.read
+
+/** Lines in one write for the time measurement, and how much longer they must take with the mode on. */
+const PACE_LINES = 400
+const PACE = { slower: 2, same: 1.5, leastMs: 20 }
+
+/**
+ * Smooth scrolling without a pause between the lines (#34529, xterm 414): with mode 4 on it draws every line of a scroll
+ * by itself, too fast for a picture in between, and without it many lines in one jump. So the same long scroll takes
+ * longer with the mode on. Three pairs, each timed until the cursor question written after the lines is answered.
+ */
+async function scrollPace(ctx: TermProbeSource, off: string, on: string) {
+  const pairs: { off: number; on: number }[] = []
+  const time = async (mode: string) => {
+    ctx.write(mode)
+    if (!(await ctx.queryCursorPosition())) return undefined
+    const sent = sourceNow(ctx)
+    ctx.write("line\r\n".repeat(PACE_LINES))
+    return (await ctx.queryCursorPosition()) ? sourceNow(ctx) - sent : undefined
+  }
+  for (let pair = 0; pair < 3; pair++) {
+    const jump = await time(off)
+    const paced = await time(on)
+    if (jump === undefined || paced === undefined) return { pairs, verdict: "unclear" as const }
+    pairs.push({ off: jump, on: paced })
+  }
+  const slower = pairs.every((pair) => pair.on >= PACE.slower * pair.off && pair.on - pair.off >= PACE.leastMs)
+  const same = pairs.every((pair) => pair.on < PACE.same * pair.off || pair.on - pair.off < PACE.leastMs)
+  return { pairs, verdict: slower ? ("slower" as const) : same ? ("same" as const) : ("unclear" as const) }
+}
+
+/** Follow the same painted cell through a paced control and three pairs of nine-line scrolls. */
+async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): Promise<ProbeCallbackResult> {
+  const capture = ctx.capture
+  const sentinel = ctx.captureGeometry?.sentinel
+  const raster = ctx.captureGeometry?.geometry
+  const frames: ObservationFrame[] = []
+  const samples: { label: string; ref: string; afterMs: number; y?: number }[] = []
+  let afterSet: DecrpmPs | null | undefined
+  let sawMotion = false
+  let focus: string | undefined
+  let pace: Awaited<ReturnType<typeof scrollPace>> | undefined
+  const evidence = () => JSON.stringify({ snapshot, afterSet, focus, ...(pace && { pace }), samples })
+  // Late or missing pictures cannot invalidate a permanent refusal. Even a single
+  // intermediate position during a nine-line scroll, or a changed reply, contradicts it.
+  const unresolved = (reason: string): ProbeCallbackResult => {
+    if (snapshot === 4 && !sawMotion && (afterSet === undefined || afterSet === snapshot)) {
+      return { ...decrpmResult(snapshot, 4), response: evidence() }
+    }
+    return {
+      pass: false,
+      note: reason,
+      response: evidence(),
+      tests: [{ id: "criterion", status: "probe-todo", reason }],
+    }
+  }
+  if (ctx.outerCommandLog === true && (ctx.mux || ctx.insideMultiplexer)) {
+    const off = "\x1b[?4l"
+    const on = "\x1b[?4h"
+    try {
+      ctx.write(on)
+      afterSet = await queryDecrpm(ctx, 4)
+      pace = await scrollPace(ctx, off, on)
+      ctx.write(on)
+      const fence = await ctx.queryCursorPosition()
+      writeMuxOuterControls(ctx)
+      const { pairs, verdict } = pace
+      const times = pairs.map((pair) => `${pair.on} ms on, ${pair.off} ms off`).join("; ")
+      if (verdict === "slower") {
+        const note = "With the mode on, the text moves one line at a time."
+        const observed = evidence()
+        return {
+          pass: true,
+          note: `${note} ${PACE_LINES} lines took ${times}`,
+          response: observed,
+          observation: { outcome: "supported", assertionType: "query_reply", note },
+          assertions: [
+            {
+              assertionType: "query_reply",
+              kind: "positive",
+              expected: `${PACE_LINES} lines take at least twice as long with mode 4 on, in all three pairs`,
+              observed,
+            },
+          ],
+        }
+      }
+      const claimed = [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3)
+      const documented = claimed ? scrollModeSourceRead(ctx) : undefined
+      return waitingForOuterLog(MUX_SMOOTH_SCROLL_ROW, {
+        snapshot,
+        afterSet,
+        claimed,
+        ...(documented && { documented }),
+        pace,
+        fence,
+      })
+    } finally {
+      ctx.write(off)
+    }
+  }
+  if (!capture || ctx.captureKind === "text-cells" || !sentinel || !raster || ctx.mux || ctx.insideMultiplexer) {
+    return unresolved("Measuring scroll cadence needs calibrated pictures of the app's own window")
+  }
+  const rows = raster.textHeight / raster.cellHeight
+  if (!Number.isSafeInteger(rows) || rows < 10 || !(raster.cellHeight > 0))
+    return unresolved("No room to follow nine lines of scrolling")
+  const paint = `\x1b[2J\x1b[${rows};1H${CALIBRATION_SOLID_PAINT[sentinel.form]}\x1b[0m\r`
+  let validTimes = true
+  const shot = async (label: string, role: "control" | "target", sent?: number) => {
+    const requested = sourceNow(ctx)
+    const frame = await capture({
+      label,
+      role,
+      locate: { rgb: sentinel.rgb },
+      ...(ctx.captureDuringSettle && { settleMs: 60 }),
+    })
+    const afterMs = frame.capturedAt - (sent ?? requested)
+    validTimes &&=
+      Number.isFinite(afterMs) &&
+      requested >= (sent ?? requested) &&
+      frame.capturedAt >= requested &&
+      frame.capturedAt <= sourceNow(ctx) &&
+      (frames.length === 0 || frame.capturedAt > frames[frames.length - 1]!.capturedAt)
+    frames.push(frame)
+    samples.push({ label, ref: frame.ref, afterMs, y: frame.located?.box.y })
+    return { frame, afterMs }
+  }
+  const off = "\x1b[?4l"
+  const on = "\x1b[?4h"
+  try {
+    ctx.write(`\x1b[?25l\x1b[0m${off}\x1b[2J`)
+    if ((await shot("blank", "control")).frame.located !== null)
+      return unresolved("The marker colour was already visible or could not be located")
+    ctx.write(paint)
+    const first = (await shot("marker at bottom", "control")).frame.located
+    if (!first || first.pixels <= 0) return unresolved("The painted marker did not appear")
+    const distance = (frame: ObservationFrame) => {
+      const mark = frame.located
+      if (
+        !mark ||
+        mark.pixels !== first.pixels ||
+        mark.box.x !== first.box.x ||
+        mark.box.width !== first.box.width ||
+        mark.box.height !== first.box.height
+      )
+        return NaN
+      return (first.box.y - mark.box.y) / raster.cellHeight
+    }
+    for (const [lines, expected] of [
+      [3, 3],
+      [6, 9],
+    ] as const) {
+      ctx.write("\n".repeat(lines))
+      if (distance((await shot(`paced control at ${expected} lines`, "control")).frame) !== expected) {
+        return unresolved(`The paced control did not show the marker ${expected} lines up`)
+      }
+    }
+    const motion: boolean[] = []
+    for (let trial = 1; trial <= 3; trial++) {
+      for (const enabled of [false, true]) {
+        const label = `trial ${trial}, mode ${enabled ? "on" : "off"}`
+        ctx.write(enabled ? on : off)
+        if (trial === 1 && enabled) afterSet = await queryDecrpm(ctx, 4)
+        ctx.write(paint)
+        if (distance((await shot(`${label}: bottom`, "control")).frame) !== 0)
+          return unresolved(`${label}: the marker did not return to the bottom`)
+        const sent = sourceNow(ctx)
+        ctx.write("\n".repeat(9))
+        let previous = 0
+        let intermediate = false
+        for (;;) {
+          const { frame, afterMs } = await shot(`${label}: scroll`, enabled ? "target" : "control", sent)
+          const moved = distance(frame)
+          if (validTimes && moved > 0 && moved < 9) sawMotion = true
+          if (!validTimes || !Number.isFinite(moved) || moved < previous || moved > 9 || afterMs > 2000) {
+            return unresolved(`${label}: the marker or picture time was inconsistent`)
+          }
+          if (moved === 9) {
+            if (!intermediate && afterMs > 250)
+              return unresolved(`${label}: the full jump was visible only after ${afterMs} ms`)
+            break
+          }
+          if (!enabled || moved === 0)
+            return unresolved(`${label}: the scroll did not show a clear jump or progression`)
+          intermediate = true
+          previous = moved
+        }
+        if (enabled) motion.push(intermediate)
+      }
+    }
+    const smooth = motion.every(Boolean)
+    if (snapshot === 4 || afterSet === 4) {
+      return unresolved("The pictures or replies disagree with the permanently reset report for mode 4")
+    }
+    if (!smooth && motion.some(Boolean)) return unresolved("The pictures disagree about smooth scrolling")
+    const claimed = !smooth && [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3)
+    const unreached = smooth ? undefined : await keyMissesWindow(ctx)
+    if (!smooth) focus = unreached ?? "a key reached the window"
+    if (claimed && unreached) return unresolved(`The text jumped, but the status answer names mode 4; ${unreached}`)
+    if (claimed) {
+      pace = await scrollPace(ctx, off, on)
+      const { pairs, verdict } = pace
+      const times = pairs.map((pair) => `${pair.on} ms on, ${pair.off} ms off`).join("; ")
+      // A No against the app's own claim needs someone who has read its documentation (@cpo/term, Dec 30).
+      const documented = verdict === "same" && scrollModeSourceRead(ctx)
+      if (documented) {
+        const note = `The text jumped, and ${PACE_LINES} lines took about as long with the mode on (${times}). The app names mode 4 without acting on it.`
+        const observed = JSON.stringify({ ...JSON.parse(evidence()), documented })
+        return {
+          pass: false,
+          note,
+          response: observed,
+          observation: {
+            outcome: "unsupported",
+            assertionType: "screenshot",
+            frames,
+            screenshotRef: frames.find((frame) => frame.role === "target")?.ref,
+            note,
+          },
+          assertions: [
+            {
+              assertionType: "screenshot",
+              kind: "negative",
+              expected: "Only mode 4 shows intermediate motion, or takes longer for a long scroll",
+              observed,
+            },
+          ],
+        }
+      }
+      if (verdict !== "slower") {
+        const found =
+          verdict === "same" ? "took about as long with the mode on" : "didn't settle whether the mode works"
+        return unresolved(
+          `The text jumped, but the status answer names mode 4, and the time for ${PACE_LINES} lines ${found} (${times})`,
+        )
+      }
+      const note = "With the mode on, the text moves one line at a time."
+      const observed = evidence()
+      return {
+        pass: true,
+        note: `${note} ${PACE_LINES} lines took ${times}`,
+        response: observed,
+        observation: { outcome: "supported", assertionType: "query_reply", note },
+        assertions: [
+          {
+            assertionType: "query_reply",
+            kind: "positive",
+            expected: `${PACE_LINES} lines take at least twice as long with mode 4 on, in all three pairs`,
+            observed,
+          },
+        ],
+      }
+    }
+    const note = smooth
+      ? "Only with mode 4 on did all three scrolls show intermediate positions."
+      : "The text jumped, with the mode on just as without it. All nine lines moved within 250 ms in all three pairs."
+    const observed = evidence()
+    return {
+      pass: smooth,
+      note,
+      response: observed,
+      observation: {
+        outcome: smooth ? "supported" : "unsupported",
+        assertionType: "screenshot",
+        frames,
+        screenshotRef: frames.find((frame) => frame.role === "target")?.ref,
+        note,
+      },
+      assertions: [
+        {
+          assertionType: "screenshot",
+          kind: smooth ? "positive" : "negative",
+          expected: "Only mode 4 shows intermediate motion while scrolling nine lines",
+          observed,
+        },
+      ],
+    }
+  } finally {
+    ctx.write(`${snapshot === 1 || snapshot === 3 ? on : off}\x1b[0m\x1b[2J\x1b[H\x1b[?25h`)
+  }
+}
+
 const MODE_EFFECT_GAPS: Readonly<Partial<Record<number, string>>> = {
   4: "Timed captures of scroll cadence in smooth and jump modes remain unmeasured.",
   2031: "An unsolicited scheme-change report (CSI ? 997 ; Ps n) after a light or dark theme switch remains unmeasured.",
@@ -3190,7 +4008,13 @@ async function colorSchemeAbsence(ctx: TermProbeSource, ps: 0, state: object): P
     // The observation keeps this row's sentence (the card's words) while the assertion keeps the sentinel's own measured
     // text, so a reader can see both what was decided and when the answer came.
     const marked = silent.observation
-    return { ...silent, response, note, ...(marked === undefined ? {} : { observation: { ...marked, note } }) }
+    // The mode's 0 and this silence decide together, so the check names neither question as the deciding one (#48558).
+    return decidedOn(undefined, {
+      ...silent,
+      response,
+      note,
+      ...(marked === undefined ? {} : { observation: { ...marked, note } }),
+    })
   }
   return notTestedResult(
     scheme.match
@@ -3198,6 +4022,149 @@ async function colorSchemeAbsence(ctx: TermProbeSource, ps: 0, state: object): P
       : "No usable answer to the color scheme question after mode 2031 came back not recognized",
     seen,
   )
+}
+
+/** How long an unsolicited color scheme report may take after the switch (ms). */
+const COLOR_SCHEME_REPORT_MS = 2000
+
+/**
+ * Mode 2031 on its effect (#34529): the desktop switches between light and dark, twice with the mode on, and once
+ * before and once after that with it off. Yes needs both reports with the right value and none while the mode was off.
+ * No needs a terminal that saw each switch — either its own answer to `CSI ? 996 n` followed all four switches, or the
+ * background of plain cells in the text area alternated cleanly (`dark1 === dark2`, `light1 === light2`,
+ * `dark1 !== light1`) — and still reported nothing. Changing only the window frame proves nothing and stays open.
+ * A multiplexer is told of the switch by the terminal around it. An answer that came after its own answer to the end
+ * marker is that terminal's, so it doesn't show that the multiplexer saw the switch (@cpo/term, Dec 30).
+ */
+async function colorSchemeSwitch(
+  ctx: TermProbeSource,
+  state: object,
+  switchTo: NonNullable<TermProbeSource["switchColorScheme"]>,
+  readInjected: NonNullable<TermProbeSource["readInjected"]>,
+): Promise<ProbeCallbackResult> {
+  const value = (raw: string) => /\x1b\[\?997;([12])n/.exec(raw)?.[1]
+  const pixelGeometry = ctx.captureGeometry?.geometry
+  const canCaptureTextArea =
+    ctx.capture !== undefined && ctx.captureKind !== "text-cells" && pixelGeometry !== undefined
+  const sampleCells = canCaptureTextArea ? { top: 2, left: 2, bottom: 3, right: 5 } : undefined
+  if (canCaptureTextArea) {
+    ctx.write("\x1b[0m\x1b[?25l\x1b[2J\x1b[H")
+  }
+  const turn = async (phase: string, scheme: "light" | "dark") => {
+    const report = await readInjected(COLOR_SCHEME_REPLY, COLOR_SCHEME_REPORT_MS, () => switchTo(scheme))
+    const answer = await ctx.queryWithSentinelOutcome(COLOR_SCHEME_QUERY, COLOR_SCHEME_REPLY)
+    const handedOn = ctx.insideMultiplexer && answer.match !== null && answer.sentinel !== undefined
+    let textBackground: string | undefined
+    let regionDigest: string | undefined
+    let wholeDigest: string | undefined
+    let frameRef: string | undefined
+    if (sampleCells && pixelGeometry && ctx.capture) {
+      const frame = await ctx.capture({
+        role: "control",
+        label: `modes.color-scheme-reporting: ${phase} (${scheme})`,
+        cells: sampleCells,
+        pixelGeometry,
+      })
+      if (frame.kind === "pixels") {
+        textBackground = frame.rendering?.background
+        regionDigest = frame.regionDigest
+        wholeDigest = frameDigests(frame).whole
+        frameRef = frame.ref
+      }
+    }
+    return {
+      scheme,
+      expected: scheme === "dark" ? "1" : "2",
+      report: report.raw,
+      answer: value(answer.raw),
+      ...(handedOn && { answeredBy: "the terminal around the multiplexer" }),
+      ...(textBackground !== undefined ? { textBackground } : {}),
+      ...(regionDigest !== undefined ? { regionDigest } : {}),
+      ...(wholeDigest !== undefined ? { wholeDigest } : {}),
+      ...(frameRef !== undefined ? { frameRef } : {}),
+    }
+  }
+  let off: Awaited<ReturnType<typeof turn>>
+  const on: Awaited<ReturnType<typeof turn>>[] = []
+  let offAgain: Awaited<ReturnType<typeof turn>>
+  try {
+    off = await turn("off-before", "dark")
+    try {
+      ctx.write("\x1b[?2031h")
+      on.push(await turn("on-light", "light"), await turn("on-dark", "dark"))
+    } finally {
+      ctx.write("\x1b[?2031l")
+    }
+    offAgain = await turn("off-after", "light")
+  } finally {
+    if (canCaptureTextArea) ctx.write("\x1b[?25h")
+  }
+  const outer = ctx.insideMultiplexer ? ctx.outerColorSchemeSetting : undefined
+  const seen = { ...state, ...(outer && { outerTerminalSetting: outer }), off, on, offAgain }
+  const response = JSON.stringify(seen)
+  const quietOff = seen.off.report === "" && seen.offAgain.report === ""
+  const reported = seen.on.every((step) => value(step.report) === step.expected)
+  const silent = seen.on.every((step) => step.report === "")
+  const noticedBy996 = [seen.off, ...seen.on, seen.offAgain].every(
+    (step) => step.answer === step.expected && step.answeredBy === undefined,
+  )
+  const darkBg1 = seen.off.textBackground
+  const lightBg1 = seen.on[0]?.textBackground
+  const darkBg2 = seen.on[1]?.textBackground
+  const lightBg2 = seen.offAgain.textBackground
+  const noticedByTextArea =
+    darkBg1 !== undefined &&
+    lightBg1 !== undefined &&
+    darkBg1 === darkBg2 &&
+    lightBg1 === lightBg2 &&
+    darkBg1 !== lightBg1
+  const textAreaFixed = darkBg1 !== undefined && darkBg1 === lightBg1 && darkBg1 === darkBg2 && darkBg1 === lightBg2
+  const wholeWindowChanged =
+    seen.off.wholeDigest !== undefined &&
+    [seen.on[0]?.wholeDigest, seen.on[1]?.wholeDigest, seen.offAgain.wholeDigest].some(
+      (digest) => digest !== undefined && digest !== seen.off.wholeDigest,
+    )
+  const noticed = noticedBy996 || noticedByTextArea
+  if (!quietOff || !(reported || (silent && noticed))) {
+    return notTestedResult(
+      !quietOff
+        ? "The terminal sent something at a light or dark switch while mode 2031 was off"
+        : silent && textAreaFixed && wholeWindowChanged
+          ? "The app keeps its text colors when macOS switches"
+          : silent
+            ? "No report after a light or dark switch, and neither CSI ? 996 n nor the text-area background showed that the terminal saw the switch"
+            : "The reports after a light or dark switch don't match the switches",
+      seen,
+    )
+  }
+  const note = reported
+    ? ctx.insideMultiplexer
+      ? "The multiplexer tells the program when the terminal around it switches between light and dark."
+      : "Reports each switch between light and dark while mode 2031 is on, and none while it is off"
+    : noticedBy996
+      ? "Sees the switch between light and dark, but sends no report while mode 2031 is on"
+      : "Changes its text-area background between light and dark, but sends no report while mode 2031 is on"
+  return {
+    pass: reported,
+    response,
+    note,
+    observation: {
+      outcome: reported ? "supported" : "unsupported",
+      assertionType: "query_reply",
+      note,
+      // No frames here: a stored result judged by replies may not carry them, and one refused row costs the whole run
+      // (cmux, run 52933218059). Each switch names its picture in the response, and the run keeps every picture.
+    },
+    assertions: [
+      {
+        assertionType: "query_reply",
+        kind: reported ? "positive" : "negative",
+        expected:
+          "CSI ? 997 ; 2 n after the switch to light and CSI ? 997 ; 1 n after the switch to dark, only with the mode on",
+        observed: response,
+      },
+    ],
+  }
 }
 
 /**
@@ -3213,12 +4180,31 @@ export function decrpmModeProbe(
   return {
     id,
     ...(verifySet ? { termNeedsDisposable: true as const } : { termWrites: "query" as const }),
-    termAssertionType: "query_reply",
+    termAssertionType: verifySet && (modeNum === 4 || modeNum === 2026) ? "screenshot" : "query_reply",
     lib: termlessFn && zeroReplyUndecided(termlessFn),
     async term(ctx) {
       if (!verifySet) return decrpmResult(await queryDecrpm(ctx, modeNum), modeNum)
+      if (modeNum === 4 && ctx.macSmoothScrollStream && !ctx.mux && !ctx.insideMultiplexer) {
+        const snapOutcome = await ctx.queryWithSentinelOutcome("\x1b[?4$p", decrpmReplyPattern(4, "private"))
+        const snapshot = decrpmPs(snapOutcome.match?.[1])
+        const snapshotEndAnswered = snapOutcome.reason === "reply" || snapOutcome.reason === "sentinel"
+        return macSmoothScrollStreamResult(ctx, snapshot, snapshotEndAnswered, scrollModeSourceRead(ctx))
+      }
+      if (modeNum === 2026 && (ctx.macSyncOutputStream || ctx.windowsSyncOutputStream) && !ctx.mux && !ctx.insideMultiplexer) {
+        const snapOutcome = await ctx.queryWithSentinelOutcome("\x1b[?2026$p", decrpmReplyPattern(2026, "private"))
+        const snapshot = decrpmPs(snapOutcome.match?.[1])
+        const snapshotEndAnswered = snapOutcome.reason === "reply" || snapOutcome.reason === "sentinel"
+        if (snapshot === 4) {
+          return { ...decrpmResult(snapshot, modeNum), response: JSON.stringify({ snapshot, snapshotEndAnswered }) }
+        }
+        return macSyncOutputStreamResult(ctx, snapshot, snapshotEndAnswered)
+      }
       const snapshot = await queryDecrpm(ctx, modeNum)
+      if (modeNum === 4) return scrollCadence(ctx, snapshot)
       if (modeNum === 2026) {
+        if (snapshot === 4 && (ctx.mux || ctx.insideMultiplexer || !ctx.syncOutputRenderedHold)) {
+          return { ...decrpmResult(snapshot, modeNum), response: JSON.stringify({ snapshot }) }
+        }
         if (snapshot === 2 && ctx.syncOutputFlushMs !== undefined) {
           return syncOutputHeldWindow(ctx, ctx.syncOutputFlushMs)
         }
@@ -3245,6 +4231,17 @@ export function decrpmModeProbe(
         snapshot,
         ...(snapshot === 2 ? { afterSet: ps } : {}),
       }
+      // On hosted macOS (`switchColorSchemeAlways`), always switch regardless of what the app answered to DECRPM 2031
+      // (including Ps 0 + silence on CSI ? 996 n and no DECRPM reply). On Linux (`switchColorSchemeAlways` absent),
+      // keep existing DECRPM-gated behavior unchanged (#34529).
+      if (
+        modeNum === 2031 &&
+        ctx.switchColorScheme &&
+        ctx.readInjected &&
+        (ctx.switchColorSchemeAlways || (snapshot === 2 && ps === 1))
+      ) {
+        return colorSchemeSwitch(ctx, state, ctx.switchColorScheme, ctx.readInjected)
+      }
       // "Mode not recognized" (Ps 0) never decides alone for the color scheme reporting extension: its own second
       // question decides with it (#44175, @cpo/term 895a76bf, @cto 301a89be).
       if (modeNum === 2031 && ps === 0) return colorSchemeAbsence(ctx, ps, state)
@@ -3257,27 +4254,7 @@ export function decrpmModeProbe(
         }
       }
       const effectGap = MODE_EFFECT_GAPS[modeNum]
-      if (effectGap) {
-        if (ps === 4) {
-          const response = JSON.stringify(state)
-          const note = `DECRPM mode ${modeNum} reported permanently reset: the terminal states this mode cannot be enabled`
-          return {
-            pass: false,
-            response,
-            note,
-            observation: { outcome: "unsupported", assertionType: "query_reply", note },
-            assertions: [
-              {
-                assertionType: "query_reply",
-                kind: "negative",
-                expected: `DECRPM mode ${modeNum} not permanently reset`,
-                observed: response,
-              },
-            ],
-          }
-        }
-        return notTestedResult(effectGap, state)
-      }
+      if (effectGap) return ps === 4 ? noEffectRoute(ps, modeNum, effectGap) : notTestedResult(effectGap, state)
       const response = JSON.stringify(state)
       const supported = ps === 1 || ps === 3
       const reading = decrpmReading(ps)
@@ -3416,9 +4393,11 @@ export function headlessDecrpmArm(
   return (ctx) => {
     // Retain the existing reader's same-path DA1 control where the collector has proved delivery.
     // Transport responsiveness does not replace this criterion's own DECRPM reply.
-    const capture = () =>
-      ctx.queryWithSentinelOutcome?.(`\x1b[?${modeNum}$p`, decrpmReplyPattern(modeNum)).raw ??
+    const ask = () =>
+      ctx.queryWithSentinelOutcome?.(`\x1b[?${modeNum}$p`, decrpmReplyPattern(modeNum)) ??
       ctx.feedCapture(`\x1b[?${modeNum}$p`)
+    const text = (answer: ReturnType<typeof ask>) => (typeof answer === "string" ? answer : answer.raw)
+    const capture = () => text(ask())
     if (args[2]?.requireReadback === true && modeName !== undefined) {
       // The strict overload requires a mode key; the name is display-only, never an engine selector.
       const key = modeName
@@ -3438,7 +4417,12 @@ export function headlessDecrpmArm(
         const setPs = decrpmPs(decrpmReplyPattern(modeNum).exec(setReply)?.[1])
         const resetPs = decrpmPs(decrpmReplyPattern(modeNum).exec(resetReply)?.[1])
         if (modeNum === 2026 || modeNum === 1007) {
-          if (modeNum === 2026 && ctx.backendName === "alacritty") return modeStateReadback(ctx, modeNum, key, state)
+          if (
+            modeNum === 2026 &&
+            (ctx.backendName === "alacritty" ||
+              ((ctx.backendName === "libvterm" || ctx.backendName === "wezterm") && (setPs !== 1 || resetPs !== 2)))
+          )
+            return modeStateReadback(ctx, modeNum, key, state)
           const facet = modeNum === 2026 ? "buffered output hold and release" : "wheel-to-cursor-key translation"
           const note = `Mode ${modeNum} returned ${setPs ?? "no reply"} after set and ${resetPs ?? "no reply"} after reset. The ${facet} remains unmeasured.`
           return setPs === 1 && resetPs === 2
@@ -3591,7 +4575,8 @@ export function headlessDecrpmArm(
     // query they do not have, and the order no longer changes the reading. Reading first still keeps the
     // context independent of how any engine treats an unknown query.
     const mode = modeName === undefined ? undefined : ctx.getMode(modeName)
-    const reply = capture()
+    const answer = ask()
+    const reply = text(answer)
     const state = modeName === undefined ? { reply } : { reply, mode }
     ctx.feed(`\x1b[?${modeNum}l`)
     const ps = decrpmPs(decrpmReplyPattern(modeNum).exec(reply)?.[1])
@@ -3603,13 +4588,13 @@ export function headlessDecrpmArm(
         "Open: our test received no usable reply to the mode query (DECRPM), and this run has no qualified control for that reply, so it cannot tell whether the mode works.",
       )
     }
-    return { ...decrpmResult(ps, modeNum), response: JSON.stringify(state) }
+    return decidedOn({ read: answer }, { ...decrpmResult(ps, modeNum), response: JSON.stringify(state) })
   }
 }
 
 /** The opted-in state criterion applies only after the existing DECRPM reader found no reply. */
 function modeStateReadback(ctx: LibProbeSource, number: number, key: string, prior: object): ProbeCallbackResult {
-  if (number === 2026 && ctx.backendName === "alacritty") {
+  if (number === 2026) {
     const expected = "synchronized output defers X until reset; ordinary and unknown-mode writes appear immediately"
     try {
       ctx.feed("\x1b[?2026l\x1b[1;1H\x1b[2KA")
@@ -3623,16 +4608,31 @@ function modeStateReadback(ctx: LibProbeSource, number: number, key: string, pri
       const unknown = ctx.getCell(0, 2).char
       const qualified =
         ordinary === "A" && isBlank(initial) && after === "X" && unknown === "Y" && (isBlank(during) || during === "X")
+      const observed = { prior, ordinary, initial, during, after, unknown }
+      if (qualified && during === "X" && ctx.backendName === "wezterm") {
+        // tattoy-wezterm-term's terminalstate/mod.rs leaves both commands to the mux.
+        if (ctx.runtimeIdentity?.engineVersion !== "0.1.0-fork.5")
+          return notTestedResult(
+            "X appeared before release. Check which component handles mode 2026 in this version.",
+            observed,
+          )
+        return declaredUntestableResult(
+          "X appeared in the grid before release. WezTerm’s multiplexer holds the output before it reaches this library.",
+          observed,
+        )
+      }
       return parserStateResult(
         qualified ? isBlank(during) : null,
         expected,
-        { prior, ordinary, initial, during, after, unknown },
-        qualified
-          ? "buffered effect measured; rendered tearing unmeasured"
-          : "ordinary output, reset or unknown-mode control did not qualify",
+        observed,
+        !qualified
+          ? "The ordinary write, release or unknown-mode control failed"
+          : isBlank(during)
+            ? "The library held X until release. This checks its grid only."
+            : "X appeared in the library grid before release. The app may still defer painting.",
       )
     } finally {
-      ctx.feed("\x1b[?2026l")
+      ctx.feed("\x1b[?9999l\x1b[?2026l")
     }
   }
   const otherKey =
@@ -3759,7 +4759,8 @@ export function recognizedNotTestedResult(detail: string, state: object): NotTes
 
 /**
  * A context with no route to a mode's effect (#38772). When the terminal said it knows the mode (Ps 1, 2 or 3),
- * the cell is a recognized PROBE TODO, never Supported; otherwise it stays the open probe it was.
+ * the cell is a recognized PROBE TODO, never Supported; otherwise it stays the open probe it was. "Always off" (Ps 4)
+ * decides nothing here either: iTerm2 3.7.10 says it of a mode it can do (#45888, @cto b265a4eb).
  */
 export function noEffectRoute(
   ps: DecrpmPs | null,
@@ -3771,6 +4772,11 @@ export function noEffectRoute(
     const reading =
       query === "DECRPM" ? decrpmEffectNote(ps, modeNum) : `${query} mode ${modeNum} returned ${decrpmReading(ps)}`
     return recognizedNotTestedResult(`${reading}, and ${missing}`, { decrpm: decrpmReading(ps) })
+  }
+  if (ps === 4) {
+    return notTestedResult(`The terminal says mode ${modeNum} is always off, and nothing tried it: ${missing}`, {
+      decrpm: ps,
+    })
   }
   return methodUnavailable(`${decrpmEffectNote(ps, modeNum)}; ${missing}`)
 }
@@ -3942,9 +4948,10 @@ function gateNotHonoured(response: string, held: number, phase: string, sweep: {
 /**
  * The DECCOLM decision (#31381, @cto cee6d003, 9e841266). The measured sweep decides: unchanged width
  * with ?40 held is Unsupported whatever DECRPM reads. Refusing Ps 0/4 readings remain in the note.
- * A silent `18 t` decides by width; an answering `18 t` disagreement is a named FAILURE.
+ * A silent `18 t` decides by width; an answering `18 t` disagreement is a named FAILURE. `set` is the command that
+ * sets the mode: a width that stays after it decides No by itself, while a Yes needs every sweep.
  */
-export function cellWidthTransition(reads: CellWidthTransitionReads): ProbeCallbackResult {
+export function cellWidthTransition(reads: CellWidthTransitionReads, set?: string): ProbeCallbackResult {
   const response = JSON.stringify(reads)
   const unmeasured = [reads.initial, reads.gateBefore, reads.enabled, reads.restored, reads.gateAfter].find(
     (sweep) => sweep.kind === "unmeasured",
@@ -4021,6 +5028,8 @@ export function cellWidthTransition(reads: CellWidthTransitionReads): ProbeCallb
         kind: moved ? "positive" : "negative",
         expected: `DECCOLM changes measured columns ${initial} -> ${target} -> ${initial} with ?40 honoured`,
         observed: response,
+        ...(set !== undefined &&
+          reads.enabled.width === initial && { [DECIDED_ON]: { sent: set, read: reads.enabled.cursor } }),
       },
       ...(moved
         ? [
@@ -4111,6 +5120,38 @@ export const POINTER_NOT_QUALIFIED = "pointer posts wait for this context's host
  */
 export const POSITION_UNANSWERED = "The terminal didn't answer the position question, so nothing was pressed"
 
+/** Ends the whole run: something this run switched on may still be on, so no later test could be trusted. */
+export function restoreRefused(reason: string, cause?: unknown): Error {
+  return Object.assign(new Error(reason, { cause }), { name: "MutationRestoreRefused" })
+}
+
+export const isRestoreRefused = (error: unknown): boolean =>
+  error instanceof Error && error.name === "MutationRestoreRefused"
+
+/**
+ * The exact geometry access guard `createTermProbeSource` runs in live collection (#34529 Piece 98): any callback
+ * that reads `ctx.rows` or `ctx.cols` without `termNeedsGeometry: true` (or without measured geometry) throws
+ * `UndeclaredTerminalGeometry`. Shared by live collection and test sources so fakes refuse what live runs refuse.
+ */
+export function withGuardedTerminalGeometry<T extends object>(
+  source: T,
+  probe: Pick<ProbeDefinition, "id" | "termNeedsGeometry">,
+  geometry?: { readonly rows: number; readonly cols: number },
+): T & { readonly rows: number; readonly cols: number } {
+  const size = () => {
+    if (probe.termNeedsGeometry !== true || !geometry) {
+      const error = new Error(`App callback ${probe.id} accessed undeclared or unavailable terminal geometry`)
+      error.name = "UndeclaredTerminalGeometry"
+      throw error
+    }
+    return geometry
+  }
+  return Object.defineProperties(source, {
+    cols: { configurable: true, enumerable: true, get: () => size().cols },
+    rows: { configurable: true, enumerable: true, get: () => size().rows },
+  }) as T & { readonly rows: number; readonly cols: number }
+}
+
 /**
  * A library or multiplexer result the operator declared Untestable (Nov 4 16:55 PST: no library can show it; D160 on
  * #32762: a multiplexer only emits text cells and shapes no glyphs). The calling probe writes its reason once, in its
@@ -4197,50 +5238,6 @@ export const SOURCE_ONLY_NEGATIVE_REVIEW_BRANCHES: ReadonlySet<string> = new Set
   SOURCE_NEGATIVE_REVIEW,
   REPLY_PATH_AUDIT_REVIEW,
 ])
-
-/**
- * Historical libvterm profiles without a retained-history reader, keyed as in ADAPTER_SOURCE_AUDITS.
- * Reader-bearing builds use the measured history criterion, rather than inheriting this absence review.
- * Each key names the review's own source citation (31386/32220).
- */
-const LIBVTERM_HISTORY_ARTIFACTS = {
-  libvterm3b7c0232: {
-    engineVersion: "0.3.3",
-    adapterVersion: "0.10.2",
-    wasmSha256: "3b7c02322357c00adb8addea05240d1d348d901cf6d6300c10401eb62b945fe0",
-  },
-  libvterm: {
-    engineVersion: "0.3.3",
-    adapterVersion: "0.10.2",
-    wasmSha256: "3d67045bb43c5e4081c70dc58088af8f735416c20df2d7843d765e5aad8ef62a",
-  },
-  libvterm712298af: {
-    engineVersion: "0.3.3",
-    adapterVersion: "0.10.2",
-    wasmSha256: "712298aff45c7c53a22dc028b13cb58dae1e984199b520bbbc0475ae64d83159",
-  },
-} as const satisfies Partial<
-  Record<keyof typeof ADAPTER_SOURCE_AUDITS, { engineVersion: string; adapterVersion: string; wasmSha256: string }>
->
-
-/** Exact source/API audit; an embedding application's history is a different subject. */
-export function libvtermHistoryReview(ctx: LibProbeSource): ProbeCallbackResult | undefined {
-  const identity = evidenceRuntimeIdentity(ctx.runtimeIdentity)
-  if (!identity || identity.kind !== "js" || identity.runtimeFormat !== "wasm") return undefined
-  const cohort = (["libvterm3b7c0232", "libvterm712298af", "libvterm"] as const).find((key) =>
-    auditedAdapterSources(ctx.runtimeIdentity, key),
-  )
-  if (cohort === undefined) return undefined
-  const artifact = LIBVTERM_HISTORY_ARTIFACTS[cohort]
-  if (identity.engineVersion !== artifact.engineVersion || identity.adapterVersion !== artifact.adapterVersion) {
-    return undefined
-  }
-  // No source review decides this cell any more (#32246): the adapter offers no history reader, so it stays PROBE TODO.
-  return notTestedResult(`libvterm v${artifact.engineVersion} adapter exposes no retained scrollback history count`, {
-    engineVersion: identity.engineVersion,
-    adapterVersion: identity.adapterVersion,
-  })
-}
 
 /** The collector's test row for a capture that reached an engine callback its adapter does not reproduce. */
 export const HARNESS_INCOMPLETE_TEST = "harness"
@@ -4372,7 +5369,8 @@ export function sentinelNegativeResult(
       ? "no reply at control; no grace wait"
       : `no reply through the ${String(sentinel.graceMs)} ms window`
   const observed = `${cpr ? "CPR brackets" : "DA1"} answered at +${String(sentinel.atMs)}ms; ${silence}`
-  return fencedSilenceResult(raw, observed, expected, observed)
+  // The query that got no answer sent itself: the sentinel's own reading is its one call.
+  return decidedOn({ read: sentinel }, fencedSilenceResult(raw, observed, expected, observed))
 }
 
 /**

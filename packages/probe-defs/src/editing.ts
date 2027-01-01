@@ -6,7 +6,14 @@ import type {
   TerminalQueryOutcome,
 } from "./types.ts"
 import { frameDigests } from "./types.ts"
-import { withMuxOuterUnreadableRow } from "./mux-outer-rows.ts"
+import {
+  MUX_CHECKSUM_MADE_UP,
+  MUX_CHECKSUM_ROW,
+  muxChecksumGrade,
+  waitingForOuterLog,
+  withMuxOuterUnreadableRow,
+  writeMuxOuterControls,
+} from "./mux-outer-rows.ts"
 import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
 import {
   beginCaptureLifecycle,
@@ -18,7 +25,9 @@ import {
 import {
   activeScreenRow,
   fencedSilenceResult,
+  isFencedSilence,
   noSetupResult,
+  notTestedResult,
   parserStateResult,
   probe,
   replyFailure,
@@ -101,6 +110,16 @@ export function silentChecksumRequest(
   const observed = `request ${String(request)} drew no checksum reply and no answer to the DA1 written with it; a DA1 asked alone answered just before and just after it`
   return fencedSilenceResult(response, observed, DECRQCRA_REPLY_EXPECTED, observed)
 }
+
+/** A terminal that answered request 1 can send checksums: its silence on request 2 leaves nothing to compare. */
+function silenceOnRequest(request: number, silence: ProbeCallbackResult): ProbeCallbackResult {
+  if (request === 1 || !isFencedSilence(silence.observation)) return silence
+  return {
+    ...(silence.response !== undefined && { response: silence.response }),
+    ...replyFailure("request 1 got its checksum and request 2 got no answer, so there are no two checksums to compare"),
+  }
+}
+
 const DECRQCRA_EXPECTED =
   "the same 1x5 rectangle's 16-bit checksum changes by 1 in the convention the terminal reports: +1 with the positive-checksum extension, or 65535 when the DEC-compatible default negates the sum"
 
@@ -447,6 +466,14 @@ export const editingReadbackRows: readonly RegionReadbackRow[] = [
     sentinel: { row: 4, col: 1 },
     seedNote: "SL seed was not measured",
     controlNote: "SL's unchanged columns are not part of this row's claim",
+    // Zellij 0.46.1 overlooks the space in CSI 2 SP @ and runs CSI 2 @ (grid.rs, final byte "@").
+    instead: {
+      label: "characters were inserted instead of moving the text to the left",
+      cells: [
+        [" ", " ", "A", "B", "C", "D", "E", "F", "G"],
+        ["J", "K", "L", "M", "N", "O", "P", "Q", "R"],
+      ],
+    },
     reset: "",
   },
   {
@@ -688,6 +715,7 @@ export const editingReadbackRows: readonly RegionReadbackRow[] = [
 const DECSACE_EXPECTED =
   "DECSACE rectangle extent confines DECCARA to the 2x2 block; stream extent reaches the rest of the reading-order span"
 const DECSACE_PAINT = "\x1b[0m\x1b[2J\x1b[H\x1b[1;1Habcdefgh\x1b[2;1Hijklmnop"
+const DECSACE_INVERSE_CONTROL = DECSACE_PAINT + "\x1b[1;1H\x1b[7mabcdefgh\x1b[2;1Hijklmnop\x1b[0m"
 const DECSACE_DEC_CARA = "\x1b[1;2;2;3;7$r" // top 1, left 2, bottom 2, right 3; reverse video
 const decsaceFrame = (ctx: LibProbeSource) => {
   const screenTop = activeScreenRow(ctx, 0)
@@ -708,9 +736,7 @@ const editingProbeDefinitions: ProbeDefinition[] = [
   // the control that proves the setting was honoured rather than ignored. When the two frames agree it
   // is never a pass, and the pair says why (#30702): both frames on the stream pattern measure DECSACE
   // 2 ignored, both on the rectangle pattern measure the stream extent ignored, and either is a measured
-  // negative, not an inconclusive. No inverse cell in either frame means DECCARA itself was not
-  // honoured, so the extent has no observable (PROBE TODO); any other pair, agreeing or differing, is
-  // inconclusive by name.
+  // negative. Two plain frames only establish a missing prerequisite if SGR 7 inverts the same cells.
   {
     ...probe(
       "editing.decsace",
@@ -755,12 +781,21 @@ const editingProbeDefinitions: ProbeDefinition[] = [
             )
           }
           if (!rectPattern.includes("#")) {
-            return parserStateResult(
+            const gap = parserStateResult(
               null,
               DECSACE_EXPECTED,
               { rect, stream },
               undefined,
               "DECCARA not honoured, extent unobservable",
+            )
+            ctx.feed(DECSACE_INVERSE_CONTROL)
+            const control = decsaceFrame(ctx)
+            const inverse = decsaceExtentPattern(control)
+            if (!charsKept(control) || inverse !== "########|########") return gap
+            return noSetupResult(
+              gap,
+              "Untestable (no setup): DECCARA left the text unchanged with both extents. SGR 7 inverted the same cells, so there was no attribute change for DECSACE to control.",
+              { ...patterns, inverse },
             )
           }
           return parserStateResult(
@@ -853,7 +888,12 @@ const editingProbeDefinitions: ProbeDefinition[] = [
           // qualify it. On a terminal that ignores DECSACE, a blinking cursor alone moves the
           // compared-cell digest.
           beginCaptureLifecycle(ctx)
-          ctx.write(DECSACE_PAINT)
+          // #34529 Piece 46 Step 3.5: Terminal.app 2.15 ignores '$' in DECCARA (`CSI 1;2;2;3;7 $ r`) and parses it
+          // as DECSTBM `CSI 1;2 r`, setting a 1..2 scroll region and homing the cursor to (1,1). Resetting the scroll
+          // region (`CSI r`) and parking the cursor at the same cell outside the 2x8 crop before every read keeps
+          // seed, rectangle, and stream in identical layout state without altering any cell SGR attributes.
+          const resetAndPark = `${SCROLL_REGION_RESET}${ctx.rows >= 3 ? "\x1b[3;1H" : "\x1b[2;8H"}`
+          ctx.write(DECSACE_PAINT + resetAndPark)
           const stabilityFrames: ObservationFrame[] = []
           const stabilityRead = async (label: string) => {
             const frame = await capture({ role: "control", label, cells, pixelGeometry: reported.geometry })
@@ -875,14 +915,14 @@ const editingProbeDefinitions: ProbeDefinition[] = [
           if (seedRefusal) return seedRefusal
           if (instability) return instability
           const seed = seedCapture.frame
-          ctx.write(DECSACE_PAINT + "\x1b[2*x" + DECSACE_DEC_CARA)
+          ctx.write(DECSACE_PAINT + "\x1b[2*x" + DECSACE_DEC_CARA + resetAndPark)
           const rectangle = await capture({
             role: "target",
             label: "editing.decsace: DECSACE 2 rectangle frame",
             cells,
             pixelGeometry: reported.geometry,
           })
-          ctx.write(DECSACE_PAINT + "\x1b[0*x" + DECSACE_DEC_CARA)
+          ctx.write(DECSACE_PAINT + "\x1b[0*x" + DECSACE_DEC_CARA + resetAndPark)
           // The stream frame is the control: the same DECCARA under the other extent. Equal frames mean
           // this adapter cannot separate the extents, so the row is inconclusive BY NAME, never a pass.
           const stream = await capture({
@@ -919,7 +959,7 @@ const editingProbeDefinitions: ProbeDefinition[] = [
           })
           if (cropRefusal) return cropRefusal
           if (measured[0] === measured[1] && measured[0] === measured[2]) {
-            ctx.write(DECSACE_PAINT + "\x1b[1;1H\x1b[7mabcdefgh\x1b[2;1Hijklmnop\x1b[0m")
+            ctx.write(DECSACE_INVERSE_CONTROL)
             const visibilityControl = await capture({
               role: "control",
               label: "editing.decsace: SGR inverse visibility control",
@@ -1074,7 +1114,7 @@ const editingProbeDefinitions: ProbeDefinition[] = [
           )
           if (silent) {
             // 34664 (@cto d0b31f18): the window decides only when the control asked just before it answered alone.
-            if (loneDa1Answer(before)) return silent
+            if (loneDa1Answer(before)) return silenceOnRequest(reads.length + 1, silent)
             const response = JSON.stringify({
               request: reads.length + 1,
               sent: `${DECRQCRA_REQUEST}\x1b[c`,
@@ -1085,7 +1125,7 @@ const editingProbeDefinitions: ProbeDefinition[] = [
           }
           if (reply.raw.length === 0) {
             const after = await ctx.queryOutcome(DA1_ALONE, DA1_ALONE_REPLY, DECRQCRA_DA1_ALONE_TIMEOUT_MS)
-            return silentChecksumRequest(reads.length + 1, before, after)
+            return silenceOnRequest(reads.length + 1, silentChecksumRequest(reads.length + 1, before, after))
           }
           return {
             pass: false,
@@ -1112,6 +1152,64 @@ const editingProbeDefinitions: ProbeDefinition[] = [
   },
 ]
 
-export const editingProbes: ProbeDefinition[] = editingProbeDefinitions.map(
-  withMuxOuterUnreadableRow("editing.decrqcra", DECRQCRA_REQUEST),
-)
+/**
+ * DECRQCRA in Screen or tmux with Kitty's raw bytes file (#34529 Piece 50 step 4):
+ * - If a framed checksum reply arrives with request id 1, run the edit + second request and grade Yes/checksum directly.
+ * - If no checksum reply arrives (with DA1 sentinel answered cleanly), send the made-up request, ask the cursor
+ *   position behind our command (CSI 6 n), write the printed + title controls, and let the outer raw-bytes reader decide.
+ */
+function checksumThroughMux(definition: ProbeDefinition): ProbeDefinition {
+  const term = definition.term
+  if (definition.id !== "editing.decrqcra" || typeof term !== "function") return definition
+  return {
+    ...definition,
+    term: async (ctx) => {
+      if (ctx.outerCommandLog !== true || (ctx.mux !== "screen" && ctx.mux !== "tmux")) return term(ctx)
+      ctx.write(`\x1b[0m\x1b[2J\x1b[H${DECRQCRA_SEED}\x1b[1;1H`)
+      const reply = await ctx.queryWithSentinelOutcome(MUX_CHECKSUM_ROW.write, /\x1bP1!~[0-9A-Fa-f]{4}\x1b\\/)
+      if (reply.match) {
+        const firstFrame = reply.match[0] ?? ""
+        const da1At = sentinelAnswer(reply.raw)?.start ?? -1
+        const unorderedLate = da1At !== -1 && reply.raw.indexOf(firstFrame) > da1At && !reply.sentinel
+        if (!unorderedLate) {
+          ctx.write(`${DECRQCRA_EDIT}\x1b[1;1H`)
+          const secondReply = await ctx.queryWithSentinelOutcome(MUX_CHECKSUM_ROW.write, /\x1bP1!~[0-9A-Fa-f]{4}\x1b\\/)
+          const secondFrame = secondReply.match?.[0] ?? ""
+          const da1At2 = sentinelAnswer(secondReply.raw)?.start ?? -1
+          const unorderedLate2 = da1At2 !== -1 && secondReply.raw.indexOf(secondFrame) > da1At2 && !secondReply.sentinel
+          if (secondReply.match && !unorderedLate2) {
+            const lateNote = reply.sentinel || secondReply.sentinel ? REPLY_AFTER_SENTINEL_NOTE : undefined
+            return checksumResult(firstFrame, secondFrame, lateNote)
+          }
+          return {
+            pass: false,
+            response: JSON.stringify({ first: firstFrame, second: secondReply.raw }),
+            note: "Request 1 got a checksum reply, but request 2 got no complete checksum reply.",
+            observation: { outcome: "inconclusive", assertionType: "query_reply", reason: "no-response" },
+          }
+        }
+      }
+      if (!sentinelNegativeResult(reply.raw, reply.sentinel, "Complete checksum reply")) {
+        return notTestedResult(
+          "No complete checksum answer came back and the end marker stayed unanswered",
+          { mux: ctx.mux, reply: reply.raw },
+        )
+      }
+      ctx.write(MUX_CHECKSUM_MADE_UP)
+      const fence = await ctx.queryCursorPosition()
+      writeMuxOuterControls(ctx)
+      return waitingForOuterLog(MUX_CHECKSUM_ROW, {
+        mux: ctx.mux,
+        reply: reply.raw,
+        sentinelAnswered: true,
+        checksumAnswered: false,
+        fence,
+      })
+    },
+    outerCommands: { branch: MUX_CHECKSUM_ROW.branch, grade: muxChecksumGrade },
+  }
+}
+
+export const editingProbes: ProbeDefinition[] = editingProbeDefinitions
+  .map(withMuxOuterUnreadableRow("editing.decrqcra", DECRQCRA_REQUEST))
+  .map(checksumThroughMux)

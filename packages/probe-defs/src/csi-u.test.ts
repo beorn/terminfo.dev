@@ -12,7 +12,9 @@ import type { TermProbeSource } from "./types.ts"
 const read = ALL_PROBES.find((entry) => entry.id === "input.csi-u")?.term
 if (!read) throw new Error("input.csi-u has no term arm")
 
-function harness(...reports: (string | undefined)[]) {
+/** Ctrl+I arrives as a tab before any command, then as each report in turn. */
+function harness(...after: (string | undefined)[]) {
+  const reports = ["\x09", ...after]
   const writes: string[] = []
   let calls = 0
   const ctx = {

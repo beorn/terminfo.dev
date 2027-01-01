@@ -1,0 +1,268 @@
+/**
+ * Two readings a Windows terminal offers where a test alone finds nothing (#34529):
+ *
+ * - The classic console's parser writes a trace event for each sequence, "OK" when it handled it and "FAIL" when it had
+ *   nothing to call. The run's collector traces only that console, on a machine that is thrown away afterwards.
+ * - A window on Windows has one title and no icon name, so the title is all that OSC 0 and OSC 1 can set there.
+ */
+import { decidedOn } from "./deciding-calls.ts"
+import { notTestedResult, parserStateResult, replyFailure, reportsDecidedOutcome } from "./helpers.ts"
+import { settledTitle } from "./title-settle.ts"
+import type { ParserTraceReading, ProbeCallbackResult, ProbeDefinition, TermProbeSource } from "./types.ts"
+
+/** Why the title is all there is to read, as Microsoft documents a window. It goes into the result's record. */
+export const ONE_WINDOW_TITLE =
+  "A window name is a text string that identifies a window for the user; a main window displays it in its title bar " +
+  "(https://learn.microsoft.com/en-us/windows/win32/winmsg/about-windows#window-name)"
+
+const LIFECYCLE = ["A", "B", "C", "D;0"]
+
+/** The commands the console's trace can decide, without OSC's own start and end. A group row needs all of its own. */
+export const TRACED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
+  "extensions.osc133-a": ["133;A"],
+  "extensions.osc133-b": ["133;B"],
+  "extensions.osc133-c": ["133;C"],
+  "extensions.osc133-d": ["133;D;0"],
+  "extensions.osc133-p": ["133;P"],
+  "extensions.semantic-prompts": LIFECYCLE.map((mark) => `133;${mark}`),
+  "extensions.osc633-a": ["633;A"],
+  "extensions.osc633-b": ["633;B"],
+  "extensions.osc633-c": ["633;C"],
+  "extensions.osc633-d": ["633;D;0"],
+  "extensions.osc633-e": ["633;E;ls -la;nonce123"],
+  "extensions.osc633-p": ["633;P;Cwd=/tmp"],
+  "extensions.osc-633-vscode": LIFECYCLE.map((mark) => `633;${mark}`),
+  "extensions.osc7-cwd": ["7;file://localhost/terminfo-cwd"],
+  "extensions.osc8": ["8;;https://example.com/terminfo-osc8"],
+  "extensions.osc1-icon": ["1;terminfo-icon-name"],
+  "extensions.osc22-pointer": ["22;pointer"],
+  "extensions.osc52-read": ["52;c;?"],
+  // Kitty OSC 5522 MIME-list query (base64 "."): asks only for available MIME types, writes nothing to the clipboard.
+  "extensions.osc5522-clipboard": ["5522;type=read;Lg=="],
+  "extensions.osc111-reset-bg": ["111"],
+  "extensions.osc176-app-id": ["176;terminfo-test"],
+  "extensions.osc440-audio": ["440;bell.wav"],
+  "extensions.osc555-flash": ["555"],
+  "extensions.osc666-termprop": ["666;test-prop=value"],
+  "extensions.osc777-notify": ["777;notify;terminfo-title;terminfo-body"],
+  "extensions.osc3008-context": ["3008;start=terminfo-probe;type=command"],
+  "extensions.notifications": ["9;terminfo-notification"],
+  "extensions.osc9-progress": ["9;4;0"],
+}
+
+/** The macOS editor rows decided from VS Code's and Cursor's own parser log (#34529). */
+export const EDITOR_LOG_TRACED_PROBES: readonly string[] = [
+  "extensions.osc22-pointer",
+  "extensions.osc176-app-id",
+  "extensions.osc440-audio",
+  "extensions.osc555-flash",
+  "extensions.osc666-termprop",
+  "extensions.osc777-notify",
+  "extensions.osc3008-context",
+]
+
+export const NOT_HANDLED = "The console itself reports this command as not handled."
+export const EDITOR_LOG_NOT_HANDLED = "The editor's own log lists the command as unknown."
+export const ITERM2_LOG_NOT_HANDLED = "iTerm2's own debug log lists the command as not supported."
+export const WARP_LOG_SWITCH = "RUST_LOG=warp_terminal::model::ansi=debug"
+export const WARP_LOG_NOT_HANDLED = `Warp's own debug log (${WARP_LOG_SWITCH}) lists the command as unhandled.`
+export const WARP_SEMANTIC_PROMPTS_NOT_HANDLED = `Warp reads the marks for the prompt, but not the ones for a command's output. Read from Warp's own debug log (${WARP_LOG_SWITCH}).`
+
+/** The macOS iTerm2 rows decided from iTerm2's own debug log (#34529 Piece 45 points 3 & 9b). */
+export const ITERM2_DEBUG_LOG_PROBES: readonly string[] = [
+  "extensions.osc176-app-id",
+  "extensions.osc440-audio",
+  "extensions.osc666-termprop",
+  "extensions.osc777-notify",
+  "extensions.osc3008-context",
+]
+
+/**
+ * The macOS Warp rows observed through Warp's own ANSI debug log (`RUST_LOG=warp_terminal::model::ansi=debug`,
+ * #34529 Piece 62). Excludes `extensions.osc7-cwd` because Warp's `osc_dispatch` has a `b"7"` arm of its own
+ * (`crates/warp_terminal/src/model/ansi/mod.rs:845-858`). `extensions.osc133-a`, `extensions.osc133-b`, and
+ * `extensions.osc133-p` stay Open when Warp logs `Received prompt marker` while recording what the log says.
+ */
+export const WARP_DEBUG_LOG_PROBES: readonly string[] = [
+  "extensions.osc133-a",
+  "extensions.osc133-b",
+  "extensions.osc133-c",
+  "extensions.osc133-d",
+  "extensions.osc133-p",
+  "extensions.semantic-prompts",
+  "extensions.osc633-a",
+  "extensions.osc633-b",
+  "extensions.osc633-c",
+  "extensions.osc633-d",
+  "extensions.osc633-e",
+  "extensions.osc633-p",
+  "extensions.osc-633-vscode",
+  "extensions.osc440-audio",
+  "extensions.osc555-flash",
+  "extensions.osc5522-clipboard",
+]
+
+/**
+ * Only a FAIL decides, and only as Unsupported: OK says that the parser called something, not that anything follows.
+ * Programs end a command with BEL or with ESC \, so both forms are needed, and they have to agree.
+ */
+export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResult {
+  const open = (reason: string) => notTestedResult(`Open: ${reason}`, reading)
+  if ("unavailable" in reading) return open(reading.unavailable)
+  const { source, cardNote, known, unknown, commands } = reading
+  const subject = source ?? "the console"
+  const record = source ? `${source}'s own log` : "the console's trace"
+  const both = (command: (typeof commands)[number], verdict: "OK" | "FAIL") =>
+    command.bel === verdict && command.st === verdict
+  if (!both(known, "OK") || !known.effect) {
+    return open(`${record} doesn't show its known command ${known.body} as handled and in effect`)
+  }
+  if (!both(unknown, "FAIL")) {
+    return open(`${record} doesn't report a made-up command as not handled, so it can't decide this one`)
+  }
+  if (commands.length === 0) return open(`${subject} was sent no command of this row`)
+  for (const { body, bel, st } of commands) {
+    if (!bel || !st) return open(`${record} lacks OSC ${body}`)
+    if (bel !== st) return open(`${record} says ${bel} for OSC ${body} with BEL and ${st} with ESC \\`)
+    if (bel === "OK") return open(`${subject} handles OSC ${body}, which doesn't show that it has an effect`)
+  }
+  const expected = source
+    ? `${source}'s own log does not list the command as unknown`
+    : "The console's parser reports the command as handled"
+  return parserStateResult(false, expected, reading, cardNote ?? NOT_HANDLED)
+}
+
+const TITLE_A = "terminfo-title-a"
+const TITLE_B = "terminfo-title-b"
+
+/** OSC 2 sets title A, a made-up command leaves it, then OSC 0 or OSC 1 sends B. The window title is read each time. */
+async function oneTitleResult(
+  ctx: TermProbeSource,
+  read: NonNullable<TermProbeSource["readTitle"]>,
+  selector: 0 | 1,
+): Promise<ProbeCallbackResult> {
+  const before = await read()
+  const send = async (text: string, expected: string, previous: string) => {
+    ctx.write(text)
+    return (await settledTitle(read, expected, previous, ctx.titleRereads ?? 20)).value
+  }
+  const seen = { basis: ctx.oneWindowTitle, before, control: "", unknown: "", title: "", restored: "" }
+  // Graded after the title is put back, so the record says that too.
+  let result: () => ProbeCallbackResult
+  try {
+    seen.control = await send(`\x1b]2;${TITLE_A}\x07`, TITLE_A, before)
+    if (seen.control === TITLE_A) {
+      seen.unknown = await send("\x1b]7999;terminfo-title-unknown\x07", "terminfo-title-unknown", TITLE_A)
+    }
+    if (seen.control !== TITLE_A || seen.unknown !== TITLE_A) {
+      result = () =>
+        replyFailure("The window title failed its controls: OSC 2 has to set it and a made-up command to leave it")
+    } else {
+      seen.title = await send(`\x1b]${selector};${TITLE_B}\x07`, TITLE_B, TITLE_A)
+      if (seen.title !== TITLE_A && seen.title !== TITLE_B) {
+        result = () => replyFailure(`OSC ${selector} changed the window title to an unexpected value`)
+      } else if (selector === 0) {
+        result = () =>
+          parserStateResult(
+            seen.title === TITLE_B,
+            "OSC 0 sets the window title",
+            seen,
+            "Windows has one title per window and no icon name.",
+          )
+      } else if (seen.title === TITLE_B) {
+        result = () =>
+          parserStateResult(
+            false,
+            "OSC 1 leaves the window title alone",
+            seen,
+            "The command changes the window title instead.",
+          )
+      } else {
+        result = () =>
+          notTestedResult("Open: OSC 1 left the window title alone, and Windows keeps no icon name to read", seen)
+      }
+    }
+  } finally {
+    seen.restored = await send(`\x1b]2;${before}\x07`, before, seen.title || TITLE_A)
+  }
+  return seen.restored === before
+    ? result()
+    : notTestedResult(`Open: the window title was not put back: ${JSON.stringify(seen)}`, seen)
+}
+
+/** Ends the collector's message when a picture's background isn't the calibrated one, as after OSC 11 in a console. */
+export const BACKGROUND_NOT_CALIBRATED = "differs from calibrated background anchor"
+
+/** An Open of ours keeps its own reason and stored answer; what the console's log said follows as a second sentence. */
+function keepOwnOpenWithTrace(own: ProbeCallbackResult, traced: ProbeCallbackResult): ProbeCallbackResult {
+  const ownReason = own.note ?? own.tests?.find((t) => t.status === "probe-todo")?.reason ?? own.notTested?.noObservable
+  const traceReason = (traced.note ?? traced.notTested?.noObservable ?? "").replace(/^Open:\s*/, "")
+  if (!ownReason) return traced
+  if (!traceReason) return own
+  const sentence = (text: string) => `${text[0]!.toUpperCase()}${text.slice(1).replace(/\.$/, "")}.`
+  const note = `${sentence(ownReason)} ${sentence(traceReason)}`
+  return {
+    ...own,
+    // A row that stays Open keeps both: the log's reading and, under "own", what our test read itself.
+    ...(traced.response !== undefined &&
+      (own.response === undefined
+        ? { response: traced.response }
+        : own.notTested && {
+            response: JSON.stringify({ ...(JSON.parse(traced.response) as object), own: own.response }),
+          })),
+    note,
+    ...(own.tests && {
+      tests: own.tests.map((test) => (test.status === "probe-todo" ? { ...test, reason: note } : test)),
+    }),
+    ...(own.observation && { observation: { ...own.observation, note } }),
+    ...(own.notTested && { notTested: { ...own.notTested, noObservable: note } }),
+  } as ProbeCallbackResult
+}
+
+/** An App's own test comes first. The trace then decides a row it left open, and never one whose effect was seen. */
+export function withConsoleFacts(definition: ProbeDefinition): ProbeDefinition {
+  const { id, term } = definition
+  const selector = id === "extensions.osc0-icon-title" ? 0 : id === "extensions.osc1-icon" ? 1 : undefined
+  if (!term || (selector === undefined && !Object.hasOwn(TRACED_COMMANDS, id))) return definition
+  const ownResult = async (ctx: TermProbeSource) =>
+    selector !== undefined && ctx.oneWindowTitle !== undefined && ctx.readTitle
+      ? oneTitleResult(ctx, ctx.readTitle, selector)
+      : term(ctx)
+  return {
+    ...definition,
+    term: async (ctx) => {
+      const commands = TRACED_COMMANDS[id]
+      const { readParserTrace } = ctx
+      if (!readParserTrace || !commands) return ownResult(ctx)
+      const trace = async () => {
+        const reading = await readParserTrace(commands)
+        const traced = decidedOn({ read: reading }, gradeParserTrace(reading))
+        return { reading, traced, notHandled: traced.observation?.outcome === "unsupported" }
+      }
+      let own: ProbeCallbackResult
+      try {
+        own = await ownResult(ctx)
+      } catch (error) {
+        // A picture with another background says nothing either way; the trace has controls of its own.
+        if (!(error instanceof Error && error.message.includes(BACKGROUND_NOT_CALIBRATED))) throw error
+        const { traced, notHandled } = await trace()
+        if (notHandled) return traced
+        throw error
+      }
+      const supported = own.pass === true || own.observation?.outcome === "supported"
+      if (reportsDecidedOutcome(own) && !supported) return own
+      const { reading, traced, notHandled } = await trace()
+      if (!notHandled) return supported || "unavailable" in reading ? own : keepOwnOpenWithTrace(own, traced)
+      const reporter = "unavailable" in reading ? "the console" : (reading.source ?? "the console")
+      return supported
+        ? notTestedResult(`Open: this run saw the command work, but ${reporter} reports it as not handled`, {
+            own: own.response,
+            reading,
+          })
+        : // The log is asked about OSC 9;4;0 alone; what the taskbar left open stays open (@dev/43, 1573e8cb).
+          ctx.conhostTaskbarProgress
+          ? own
+          : traced
+    },
+  }
+}

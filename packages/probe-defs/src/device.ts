@@ -5,7 +5,9 @@ import type {
   ProbeCallbackResult,
   TerminalQueryOutcome,
 } from "./types.ts"
-import { hasAuditedOscInterfaceAbsence, settledTitle } from "./extensions.ts"
+import { hasAuditedOscInterfaceAbsence } from "./extensions.ts"
+import { settledTitle } from "./title-settle.ts"
+import { withMuxTitleRows } from "./mux-title-rows.ts"
 import {
   REPLY_AFTER_SENTINEL_NOTE,
   probe,
@@ -22,12 +24,14 @@ import {
   sentinelAnswer,
   sentinelNegativeResult,
   sentinelSilenceResult,
+  sgrReadbackResult,
   stackStateResult,
-  cleanupReading,
+  titleResetUnseen,
   callbackReading,
   withCleanupDetail,
   DECRQSS_DECSCUSR_QUERY,
 } from "./helpers.ts"
+import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 
 /**
  * A library context has no application child by construction, so TERM_FEATURES is never observable there (@cto
@@ -188,7 +192,10 @@ function answerPattern(spec: DeviceReply): RegExp {
  * probe source without that member keeps its capture-only reading.
  */
 function deviceOutcomeResult(spec: DeviceReply, outcome: TerminalQueryOutcome): ProbeCallbackResult {
-  return deviceReplyResult(spec, outcome.raw, replyFrame(outcome), outcome.reason, outcome.sentinel)
+  return decidedOn(
+    { read: outcome },
+    deviceReplyResult(spec, outcome.raw, replyFrame(outcome), outcome.reason, outcome.sentinel),
+  )
 }
 
 function deviceQuery(spec: DeviceReply): ProbeDefinition {
@@ -202,7 +209,17 @@ function deviceQuery(spec: DeviceReply): ProbeDefinition {
       const raw = outcome ? outcome.raw : ctx.feedCapture(spec.query)
       const result = outcome
         ? deviceOutcomeResult(spec, outcome)
-        : deviceReplyResult(spec, raw, responsePattern.exec(raw)?.[0] ?? null, "sentinel")
+        : decidedOn({ read: raw }, deviceReplyResult(spec, raw, responsePattern.exec(raw)?.[0] ?? null, "sentinel"))
+      if (
+        spec.id === "device.xtversion" &&
+        ctx.backendName === "wezterm" &&
+        result.assertions?.[0]?.observed === "\x1bP>|termless-wezterm 0.1.0\x1b\\"
+      ) {
+        return describeDeviceReply(
+          result,
+          "WezTerm replies with the name and version supplied by the Termless adapter.",
+        )
+      }
       const zeroGeometry =
         (spec.id === "device.xtwinops-14" && /^\x1b\[4;0;0t(?:\x1b\[\?[0-9]+(?:;[0-9]+)*c)?$/.test(raw)) ||
         (spec.id === "device.xtwinops-16" && /^\x1b\[6;0;0t(?:\x1b\[\?[0-9]+(?:;[0-9]+)*c)?$/.test(raw))
@@ -248,7 +265,47 @@ function deviceQuery(spec: DeviceReply): ProbeDefinition {
       const outcome = spec.direct
         ? await ctx.queryOutcome(spec.query, responsePattern)
         : await ctx.queryWithSentinelOutcome(spec.query, responsePattern)
-      return deviceOutcomeResult(spec, outcome)
+      const initial = deviceOutcomeResult(spec, outcome)
+      if (
+        spec.id === "device.tertiary-da" &&
+        initial.observation?.outcome === "inconclusive" &&
+        da1OnlyPrefix(outcome.raw) !== null
+      ) {
+        // #34529 Piece 46 Step 3: Terminal.app 2.15 ignores '=' in CSI = c and replies with DA1, producing two
+        // identical DA1 frames against the DA1 sentinel. Prove with a non-DA1 fence (DSR 5n) before and after
+        // that CSI = c itself emits the single DA1 frame with no stray bytes in the pipe.
+        const dsrPattern = /\x1b\[[03]n/
+        const pre = await ctx.queryOutcome("\x1b[5n", dsrPattern)
+        if (/^\x1b\[[03]n$/.test(pre.raw)) {
+          const check = await ctx.queryOutcome("\x1b[=c\x1b[5n", dsrPattern)
+          const da1Reply = /^(\x1b\[\?[0-9;]+c)\x1b\[[03]n$/.exec(check.raw)?.[1]
+          if (da1Reply) {
+            const post = await ctx.queryOutcome("\x1b[5n", dsrPattern)
+            if (/^\x1b\[[03]n$/.test(post.raw)) {
+              const note =
+                "CSI = c answered with primary device attributes (DA1) instead of a DECRPTUI frame, verified against a clean DSR 5n fence."
+              return decidedOn(
+                { read: { initial: outcome, pre, check, post } },
+                {
+                  pass: false,
+                  response: check.raw,
+                  note,
+                  observation: { outcome: "unsupported", assertionType: "query_reply", note },
+                  assertions: [
+                    {
+                      assertionType: "query_reply",
+                      kind: "negative",
+                      expected: spec.expected,
+                      observed: da1Reply,
+                    },
+                  ],
+                },
+              )
+            }
+          }
+        }
+      }
+      return initial
     },
     "query_reply",
   )
@@ -263,11 +320,44 @@ function deviceQuery(spec: DeviceReply): ProbeDefinition {
 }
 
 /**
- * XTGETXRES's positive control (#39012, @cpo/term 2026-11-27): the probe asks a short fixed list of names, each
- * with a known value shape, and any name answering status 1 with a well-formed value satisfies the contract.
- * XTGETXRES has no setter, so a status-0 answer to some name cannot prove a resource is absent; only every name
- * answering status 0 is reported, as To do with "Answered; resource not set". The second name is asked only when
- * the first did not decide, so a terminal that answers saveLines keeps its one-query evidence.
+ * Follow-up names for XTGETXRES when `saveLines` answers status 0 ("not set") (#34529 Piece 65).
+ * Verified in xterm 414 (`charproc.c` / `misc.c` / `xterm.h`): `saveLines` (XtRInt), `background`
+ * (Tres/XtRString), `foreground` (Tres/XtRString), `cursorColor` (Tres/XtRString), and `scrollBar`
+ * (Bres/XtRBoolean) all return non-NULL values from `vt100ResourceToString`, plus one made-up name
+ * that must answer status 0.
+ */
+const XTGETXRES_FOLLOWUP_RESOURCES = [
+  { name: "background", real: true },
+  { name: "foreground", real: true },
+  { name: "cursorColor", real: true },
+  { name: "scrollBar", real: true },
+  { name: "terminfoNoSuchXres", real: false },
+] as const
+
+function asciiToHex(text: string): string {
+  return Array.from(text, (ch) => ch.charCodeAt(0).toString(16).padStart(2, "0")).join("")
+}
+
+/** True only when `raw` holds `frame` at index 0 followed by nothing or a single exact DA1 sentinel. */
+function exactXtgetxresReply(raw: string, frame: string): boolean {
+  if (!raw.startsWith(frame)) return false
+  const rest = raw.slice(frame.length)
+  if (rest === "") return true
+  const fence = sentinelAnswer(rest)
+  return fence !== null && fence.start === 0 && fence.end === rest.length
+}
+
+/**
+ * XTGETXRES's positive control (#39012, @cpo/term 2026-11-27) and all-not-set negative (#34529 Piece 65):
+ * - Library arm keeps the `saveLines` -> `termName` fallback so libraries such as vterm (which answers
+ *   `termName` with a value) keep their standing Yes.
+ * - Live terminal arm asks `saveLines` first (keeping 1-query Yes for xterm and 1-query fenced-silence No
+ *   for terminals that ignore DCS + Q). When `saveLines` returns a clean well-formed status-0 "not set",
+ *   the run asks four more names xterm 414 answers (`background`, `foreground`, `cursorColor`, `scrollBar`)
+ *   plus one made-up name, requiring a cursor position reply (`CSI 6 n`) after each of the six questions.
+ *   Any real name answering status 1 with a well-formed value grades Yes; all six answering clean status 0
+ *   with a cursor position reply after each grades No; any missing answer, malformed reply, missing cursor
+ *   position, or value for the made-up name stays Open.
  */
 function xtgetxresProbe(saveLines: DeviceReply): ProbeDefinition {
   const termName = deviceQuery({
@@ -285,7 +375,149 @@ function xtgetxresProbe(saveLines: DeviceReply): ProbeDefinition {
     result.observation?.outcome === "supported" || result.observation?.outcome === "unsupported"
   const combined = (first: ProbeCallbackResult, second: ProbeCallbackResult): ProbeCallbackResult =>
     decided(second) ? { ...second, response: JSON.stringify([first.response, second.response]) } : first
-  return deviceQueryFallback(base, termName, decided, combined)
+  const { lib: baseLib } = base
+  const { lib: termNameLib } = termName
+  if (!baseLib || !termNameLib) {
+    throw new Error(`${saveLines.id} needs library callbacks for each query`)
+  }
+  const saveLinesPattern = answerPattern(saveLines)
+  return {
+    ...base,
+    lib: (ctx) => {
+      const first = baseLib(ctx)
+      return decided(first) ? first : combined(first, termNameLib(ctx))
+    },
+    term: async (ctx) => {
+      const firstOutcome = await ctx.queryWithSentinelOutcome(saveLines.query, saveLinesPattern)
+      const firstResult = deviceOutcomeResult(saveLines, firstOutcome)
+      if (decided(firstResult)) return firstResult
+      const firstFrame = replyFrame(firstOutcome)
+      const cleanFirstNotSet =
+        firstFrame !== null &&
+        saveLines.refusal?.test(firstFrame) === true &&
+        exactXtgetxresReply(firstOutcome.raw, firstFrame)
+      if (!cleanFirstNotSet) return firstResult
+
+      const firstPos = await ctx.queryCursorPosition()
+      const readings: Array<{
+        name: string
+        query: string
+        status: "not-set" | "value" | "open"
+        frame: string | null
+        raw: string
+        position: { row: number; col: number } | null
+      }> = [
+        {
+          name: "saveLines",
+          query: saveLines.query,
+          status: "not-set",
+          frame: firstFrame,
+          raw: firstOutcome.raw,
+          position: firstPos,
+        },
+      ]
+      if (!firstPos) {
+        return notTestedResult("XTGETXRES answered not set for saveLines, but no cursor position reply arrived after it", {
+          queries: readings,
+        })
+      }
+      const rawOutcomes: TerminalQueryOutcome[] = [firstOutcome]
+      const positions: Array<{ row: number; col: number }> = [firstPos]
+
+      for (const { name, real } of XTGETXRES_FOLLOWUP_RESOURCES) {
+        const hex = asciiToHex(name)
+        const query = `\x1bP+Q${hex}\x1b\\`
+        const valid = new RegExp(`\\x1bP1\\+R${hex}=(?:[0-9a-f]{2})+\\x1b\\\\`, "i")
+        const refusal = new RegExp(`\\x1bP0\\+R${hex}\\x1b\\\\`, "i")
+        const pattern = new RegExp(`${valid.source}|${refusal.source}`, "i")
+        const outcome = await ctx.queryWithSentinelOutcome(query, pattern)
+        const pos = await ctx.queryCursorPosition()
+        const frame = replyFrame(outcome)
+        const clean = frame !== null && exactXtgetxresReply(outcome.raw, frame)
+
+        if (clean && valid.test(frame)) {
+          readings.push({ name, query, status: "value", frame, raw: outcome.raw, position: pos })
+          if (!real) {
+            const detail = `XTGETXRES returned a status-1 value for the made-up resource name ${name}`
+            return {
+              pass: false,
+              response: JSON.stringify({ queries: readings }),
+              tests: [{ id: "criterion", status: "probe-invalid", reason: detail }],
+              observation: { outcome: "inconclusive", reason: "invalid-reply", assertionType: "query_reply", note: detail },
+            }
+          }
+          return decidedOn(
+            { read: outcome },
+            {
+              pass: true,
+              response: JSON.stringify({ queries: readings }),
+              observation: { outcome: "supported", assertionType: "query_reply" },
+              assertions: [
+                {
+                  assertionType: "query_reply",
+                  kind: "positive",
+                  expected: `XTGETXRES returns a complete status-1 ${name} resource value`,
+                  observed: frame,
+                },
+              ],
+            },
+          )
+        }
+
+        if (clean && refusal.test(frame)) {
+          readings.push({ name, query, status: "not-set", frame, raw: outcome.raw, position: pos })
+          if (!pos) {
+            return notTestedResult(
+              `XTGETXRES answered not set for ${name}, but no cursor position reply arrived after it`,
+              { queries: readings },
+            )
+          }
+          rawOutcomes.push(outcome)
+          positions.push(pos)
+          continue
+        }
+
+        readings.push({ name, query, status: "open", frame, raw: outcome.raw, position: pos })
+        const malformed = /\x1bP[01]\+R/i.test(outcome.raw)
+        if (malformed) {
+          const detail = `invalid-reply; expected a well-formed XTGETXRES reply for ${name}`
+          return {
+            pass: false,
+            response: JSON.stringify({ queries: readings }),
+            tests: [{ id: "criterion", status: "probe-invalid", reason: detail }],
+            observation: { outcome: "inconclusive", reason: "invalid-reply", assertionType: "query_reply", note: detail },
+          }
+        }
+        return notTestedResult(
+          `XTGETXRES answered not set for saveLines, but gave no well-formed reply for ${name}`,
+          { queries: readings },
+        )
+      }
+
+      const note =
+        ctx.backendName === "iterm2"
+          ? "iTerm2 answers the question, but says for every name that it isn't set."
+          : "The terminal answers the question, but says for every name that it isn't set."
+      return decidedOn(
+        { read: { outcomes: rawOutcomes, positions } },
+        {
+          pass: false,
+          response: JSON.stringify({ queries: readings }),
+          note,
+          observation: { outcome: "unsupported", assertionType: "query_reply", note },
+          assertions: [
+            {
+              assertionType: "query_reply",
+              kind: "negative",
+              expected:
+                "XTGETXRES returns a complete status-1 value for at least one of saveLines, background, foreground, cursorColor, or scrollBar",
+              observed: JSON.stringify(readings.map(({ name, frame, position }) => ({ name, frame, position }))),
+            },
+          ],
+        },
+      )
+    },
+  }
 }
 
 function deviceQueryFallback(
@@ -436,8 +668,21 @@ function xtgettcapProbe(): ProbeDefinition {
     malformed: /\x1bP[01]\+r/,
     expected: "complete XTGETTCAP status 1 for Co with a hex-encoded decimal color count and ST",
   })
+  // Zellij 0.46.1 answers for this one name and refuses every other.
+  const clipboard = deviceQuery({
+    id: terminalName.id,
+    query: "\x1bP+q4d73\x1b\\",
+    valid: /\x1bP1\+r4d73=(?:[0-9a-f]{2})+\x1b\\/i,
+    refusal: /\x1bP0\+r\x1b\\/,
+    malformed: /\x1bP[01]\+r/,
+    expected: "complete XTGETTCAP status 1 for Ms with even-length hex value and ST",
+    note: () => "It answers for Ms (clipboard) and refuses TN (name) and Co (number of colors).",
+  })
   const supported = (result: ProbeCallbackResult) => result.observation?.outcome === "supported"
-  return deviceQueryFallback(terminalName, colors, supported, (first, second) => {
+  const replies = (result: ProbeCallbackResult) => JSON.parse(String(result.response)) as string[]
+  const bothRefused = (result: ProbeCallbackResult) =>
+    !supported(result) && replies(result).every((raw) => /\x1bP0\+r\x1b\\/.test(raw))
+  const nameOrColors = deviceQueryFallback(terminalName, colors, supported, (first, second) => {
     const firstInvalid = first.tests?.some(({ status }) => status === "probe-invalid") === true
     // A refused name is an answer. Silence on Co cannot turn it into silence on XTGETTCAP.
     const refusedThenSilent =
@@ -446,6 +691,15 @@ function xtgettcapProbe(): ProbeDefinition {
       supported(second) || (!firstInvalid && !refusedThenSilent && second.observation?.outcome !== "unsupported")
     return { ...(useSecond ? second : first), response: JSON.stringify([first.response, second.response]) }
   })
+  return deviceQueryFallback(
+    nameOrColors,
+    clipboard,
+    (result) => !bothRefused(result),
+    (first, third) => ({
+      ...(supported(third) ? third : first),
+      response: JSON.stringify([...replies(first), third.response]),
+    }),
+  )
 }
 
 const DECRQSS_SGR: DeviceReply = {
@@ -627,7 +881,7 @@ async function titleStackApp(ctx: TermProbeSource): Promise<ProbeCallbackResult>
         // either. `result` is undefined here only because the try threw; a plain return added inside that try
         // would leave neither, so this branch names that invariant instead of assuming it.
         const cleanup = `Owned title restoration mismatch: ${JSON.stringify(state)}`
-        if (result) result = cleanupReading(result, cleanup)
+        if (result) result = titleResetUnseen(result, cleanup, state)
         else if (failure !== undefined) throw withCleanupDetail(failure, cleanup)
         else throw withCleanupDetail(new Error("cleanup ran with neither a reading nor a propagating failure"), cleanup)
       }
@@ -717,59 +971,197 @@ function decrqssAfterRefusal(
   }
 }
 
+function describeDeviceReply(result: ProbeCallbackResult, setting: string): ProbeCallbackResult {
+  if (!result.observation || result.observation.outcome !== "supported") return result
+  const note = [result.observation.note, setting].filter(Boolean).join("; ")
+  return { ...result, note, observation: { ...result.observation, note } }
+}
+
+interface DecrqssStep {
+  readonly set?: string
+  readonly restore?: string
+  readonly sequence: string
+  readonly pattern: RegExp
+}
+
 function decrqssFacilityProbe(): ProbeDefinition {
   const sgrPattern = answerPattern(DECRQSS_SGR)
   const decstbmPattern = answerPattern(DECRQSS_DECSTBM)
   const decsclPattern = answerPattern(DECRQSS_DECSCL)
   const decscusrPattern = answerPattern(DECRQSS_DECSCUSR)
+
+  // Shared byte-for-byte state machine for both library and live app runs: every mutating
+  // query is paired with its restore sequence so the caller wraps it in try/finally.
+  function* program(subject: "library" | "terminal"): Generator<DecrqssStep, ProbeCallbackResult, TerminalQueryOutcome> {
+    const sgr = yield { set: "\x1b[0m\x1b[1m", restore: "\x1b[0m", sequence: DECRQSS_SGR.query, pattern: sgrPattern }
+    const refused = refusedFrame(DECRQSS_SGR, replyFrame(sgr))
+    let earlier = sgr.raw
+    if (!refused) {
+      const bold = deviceOutcomeResult(DECRQSS_SGR, sgr)
+      if (bold.observation?.outcome !== "supported") return bold
+      const plain = yield { sequence: DECRQSS_SGR.query, pattern: sgrPattern }
+      earlier += plain.raw
+      // Read complete SGR tokens so colour index 1 never counts as bold.
+      const matches = (answer: TerminalQueryOutcome, on: boolean) => {
+        const parameters = /^\x1bP1\$r([0-9:;]*)m\x1b\\$/.exec(replyFrame(answer) ?? "")?.[1]
+        return (
+          parameters !== undefined &&
+          sgrReadbackResult(
+            DECRQSS_SGR.id,
+            on ? "\x1b[1m" : "\x1b[0m",
+            // Kitty writes 0;22;1. Leading resets precede the setting, later ones cancel it.
+            parameters.replace(/^(?:(?:0|22);)+/, "").split(";"),
+            on ? { require: [1], forbid: [0, 22] } : { require: [], forbid: [1] },
+          ).observation?.outcome === "supported"
+        )
+      }
+      if (deviceOutcomeResult(DECRQSS_SGR, plain).pass && matches(sgr, true) && matches(plain, false)) {
+        return describeDeviceReply({ ...bold, response: earlier }, "SGR reported bold and its reset")
+      }
+    }
+    const style = refused ? "SGR refused" : "SGR did not track bold"
+    const second = yield {
+      set: "\x1b[3;6r",
+      restore: "\x1b[r",
+      sequence: DECRQSS_DECSTBM.query,
+      pattern: decstbmPattern,
+    }
+    const marginsRefused = refusedFrame(DECRQSS_DECSTBM, replyFrame(second))
+    if (!marginsRefused) {
+      const margins = decrqssAfterRefusal(DECRQSS_DECSTBM, second, style, earlier)
+      if (!margins.pass) return margins
+      if (replyFrame(second) === "\x1bP1$r3;6r\x1b\\")
+        return describeDeviceReply(margins, "DECSTBM reported rows 3 to 6")
+    }
+    const previous = style + (marginsRefused ? "; DECSTBM refused" : "; DECSTBM did not report rows 3 to 6")
+    earlier += second.raw
+    const third = yield { sequence: DECRQSS_DECSCL.query, pattern: decsclPattern }
+    const levelRefused = refusedFrame(DECRQSS_DECSCL, replyFrame(third))
+    let levelUnchangedAfterChange = false
+    let levelRaw = third.raw
+    if (!levelRefused) {
+      const level = decrqssAfterRefusal(DECRQSS_DECSCL, third, previous, earlier)
+      if (!level.pass) return level
+      // #34529 Piece 80 point 2: try changing the conformance level (keeping 7-bit controls Pc=1) and restore it.
+      const initialLevel = replyFrame(third)
+      const parsedLevel = /^\x1bP1\$r([0-9]+);([0-9]+)"p\x1b\\$/.exec(initialLevel ?? "")
+      if (parsedLevel) {
+        const [, initialPl, initialPc] = parsedLevel
+        const targetPl = initialPl === "62" ? "63" : "62"
+        const changed = yield {
+          set: `\x1b[${targetPl};1"p`,
+          restore: `\x1b[${initialPl};${initialPc}"p`,
+          sequence: DECRQSS_DECSCL.query,
+          pattern: decsclPattern,
+        }
+        levelRaw += changed.raw
+        const changedFrame = replyFrame(changed)
+        if (changedFrame === `\x1bP1$r${targetPl};1"p\x1b\\` && changedFrame !== initialLevel) {
+          const changedResult = decrqssAfterRefusal(DECRQSS_DECSCL, changed, previous, earlier + third.raw)
+          if (changedResult.pass) return describeDeviceReply(changedResult, "DECSCL reported the changed level")
+        }
+        if (changedFrame === initialLevel && !refusedFrame(DECRQSS_DECSCL, changedFrame)) {
+          levelUnchangedAfterChange = true
+        }
+      }
+    }
+    // A fixed DECSCL answer says nothing about a change. Try a setting we can change and restore.
+    const prior =
+      previous +
+      (levelRefused
+        ? "; DECSCL refused"
+        : levelUnchangedAfterChange
+          ? "; DECSCL stayed unchanged after a change attempt"
+          : "; DECSCL answered without a change of level")
+    const fourth = yield {
+      set: "\x1b[6 q",
+      restore: "\x1b[0 q",
+      sequence: DECRQSS_DECSCUSR.query,
+      pattern: decscusrPattern,
+    }
+    const cursor = decrqssAfterRefusal(DECRQSS_DECSCUSR, fourth, prior, earlier + levelRaw)
+    // #34529 Piece 80 point 2: all three changeable settings (SGR, DECSTBM, DECSCUSR) explicitly refused with 0$r
+    // AND the one answered setting (DECSCL) stayed the exact same text after a change attempt -> Unsupported (No).
+    if (
+      refused &&
+      marginsRefused &&
+      !levelRefused &&
+      levelUnchangedAfterChange &&
+      cursor.observation?.outcome === "unsupported"
+    ) {
+      const note = `The ${subject} answers that it can't report these settings. The only one it reports never changes.`
+      return {
+        pass: false,
+        response: cursor.response,
+        note,
+        observation: { outcome: "unsupported", assertionType: "query_reply", note },
+        assertions: cursor.assertions,
+      }
+    }
+    // Only four explicit refusals (or three refusals plus a DECSCL constant proven unchanged above) refuse the facility.
+    const staleCursor = cursor.pass && cursor.assertions?.[0]?.observed !== "\x1bP1$r6 q\x1b\\"
+    if (
+      staleCursor ||
+      ((!refused || !marginsRefused || !levelRefused) && cursor.observation?.outcome === "unsupported")
+    ) {
+      return {
+        pass: false,
+        response: cursor.response,
+        observation: {
+          outcome: "inconclusive",
+          reason: "insufficient-evidence",
+          assertionType: "query_reply",
+          note: staleCursor ? prior + "; DECSCUSR did not report the requested cursor style" : cursor.note,
+        },
+      }
+    }
+    return describeDeviceReply(cursor, "DECSCUSR reported the cursor style")
+  }
+
   const definition = probe(
     "device.decrqss",
     (ctx) => {
-      // Sample the facility in order, advancing only after a complete selector refusal.
+      // A constant default is a well-formed reply even when the setting never follows a change.
       const query = (sequence: string, pattern: RegExp): TerminalQueryOutcome => {
         if (ctx.queryWithSentinelOutcome) return ctx.queryWithSentinelOutcome(sequence, pattern)
         const raw = ctx.feedCapture(sequence)
         const match = pattern.exec(raw)
         return { raw, rawBase64: Buffer.from(raw).toString("base64"), match, reason: match ? "reply" : "sentinel" }
       }
-      const sgr = query(DECRQSS_SGR.query, sgrPattern)
-      if (!refusedFrame(DECRQSS_SGR, replyFrame(sgr))) return deviceOutcomeResult(DECRQSS_SGR, sgr)
-      const second = query(DECRQSS_DECSTBM.query, decstbmPattern)
-      if (!refusedFrame(DECRQSS_DECSTBM, replyFrame(second))) {
-        return decrqssAfterRefusal(DECRQSS_DECSTBM, second, "SGR refused")
+      const run = program("library")
+      let step = run.next()
+      while (!step.done) {
+        const { set, restore, sequence, pattern } = step.value
+        let answer: TerminalQueryOutcome
+        if (set !== undefined) ctx.feed(set)
+        try {
+          answer = query(sequence, pattern)
+        } finally {
+          if (restore !== undefined) ctx.feed(restore)
+        }
+        step = run.next(answer)
       }
-      const third = query(DECRQSS_DECSCL.query, decsclPattern)
-      if (!refusedFrame(DECRQSS_DECSCL, replyFrame(third))) {
-        return decrqssAfterRefusal(DECRQSS_DECSCL, third, "SGR refused; DECSTBM refused", sgr.raw + second.raw)
-      }
-      return decrqssAfterRefusal(
-        DECRQSS_DECSCUSR,
-        query(DECRQSS_DECSCUSR.query, decscusrPattern),
-        "SGR refused; DECSTBM refused; DECSCL refused",
-        sgr.raw + second.raw + third.raw,
-      )
+      return step.value
     },
     async (ctx) => {
-      const sgr = await ctx.queryWithSentinelOutcome(DECRQSS_SGR.query, sgrPattern)
-      if (!refusedFrame(DECRQSS_SGR, replyFrame(sgr))) return deviceOutcomeResult(DECRQSS_SGR, sgr)
-      const second = await ctx.queryWithSentinelOutcome(DECRQSS_DECSTBM.query, decstbmPattern)
-      if (!refusedFrame(DECRQSS_DECSTBM, replyFrame(second))) {
-        return decrqssAfterRefusal(DECRQSS_DECSTBM, second, "SGR refused")
+      const run = program("terminal")
+      let step = run.next()
+      while (!step.done) {
+        const { set, restore, sequence, pattern } = step.value
+        let answer: TerminalQueryOutcome
+        if (set !== undefined) ctx.write(set)
+        try {
+          answer = await ctx.queryWithSentinelOutcome(sequence, pattern)
+        } finally {
+          if (restore !== undefined) ctx.write(restore)
+        }
+        step = run.next(answer)
       }
-      const third = await ctx.queryWithSentinelOutcome(DECRQSS_DECSCL.query, decsclPattern)
-      if (!refusedFrame(DECRQSS_DECSCL, replyFrame(third))) {
-        return decrqssAfterRefusal(DECRQSS_DECSCL, third, "SGR refused; DECSTBM refused", sgr.raw + second.raw)
-      }
-      return decrqssAfterRefusal(
-        DECRQSS_DECSCUSR,
-        await ctx.queryWithSentinelOutcome(DECRQSS_DECSCUSR.query, decscusrPattern),
-        "SGR refused; DECSTBM refused; DECSCL refused",
-        sgr.raw + second.raw + third.raw,
-      )
+      return step.value
     },
     "query_reply",
   )
-  return { ...definition, termWrites: "query", libAssertionType: "query_reply" }
+  return { ...definition, libAssertionType: "query_reply" }
 }
 
 const iconLabelReply: DeviceReply = {
@@ -792,7 +1184,7 @@ const windowTitleReply: DeviceReply = {
   expected: "CSI 21 t returns the exact window title set by OSC 2",
 }
 
-export const deviceProbes: ProbeDefinition[] = [
+const deviceDefinitions: ProbeDefinition[] = [
   deviceQuery({
     id: "device.primary-da",
     query: "\x1b[c",
@@ -874,6 +1266,7 @@ export const deviceProbes: ProbeDefinition[] = [
             kind: supported ? "positive" : "negative",
             expected: "TERM_FEATURES exported by the terminal",
             observed: reading.present ? JSON.stringify(reading.value) : "absent",
+            [DECIDED_ON]: { read: reading },
           },
         ],
       }
@@ -1130,3 +1523,5 @@ export const deviceProbes: ProbeDefinition[] = [
     expected: "XTGETXRES returns a complete status-1 saveLines resource value",
   }),
 ]
+
+export const deviceProbes: ProbeDefinition[] = deviceDefinitions.map(withMuxTitleRows)

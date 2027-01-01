@@ -17,7 +17,12 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync,
 import { createHash } from "node:crypto"
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
-import type { NonDefaultSettingDeclaration } from "@terminfo/probe-defs"
+import {
+  EDITOR_LOG_TRACED_PROBES,
+  WARP_DEBUG_LOG_PROBES,
+  WARP_LOG_SWITCH,
+  type NonDefaultSettingDeclaration,
+} from "@terminfo/probe-defs"
 import NON_DEFAULT_SETTINGS from "./non-default-settings.json" with { type: "json" }
 import { dirname, isAbsolute, join } from "node:path"
 import {
@@ -131,7 +136,12 @@ interface AppDef {
     env?: Record<string, string>
     /** Run-scoped files the marker refers to, written once the marker is validated and before the
      * launch. A marker that names a config file needs that file to exist; no other app needs this. */
-    prepare?: (run: Run, markerValue: string) => void
+    prepare?: (
+      run: Run,
+      markerValue: string,
+      nonDefaultSetting?: NonDefaultSettingDeclaration,
+      ligatureFontFamily?: string,
+    ) => void
     /** #44175 (@cto bad6bc50): the setting prepare turns on that the app ships off; the run records it with the
      * config text prepare wrote, read back from the marker file, so a row cannot claim a setting the launch skipped. */
     nonDefaultSetting?: NonDefaultSettingDeclaration
@@ -542,7 +552,7 @@ const APPS: AppDef[] = [
       markerFlag: "--user-data-dir",
       markerValue: (run) => join(run.directory, `cursor-${run.id}`),
       env: { CURSOR_CLI_BLOCK_CURSOR_AGENT: "true" },
-      prepare: (run, markerValue) => {
+      prepare: (run, markerValue, nonDefaultSetting, ligatureFontFamily) => {
         assertCursorBundlePinsShipped(cursorBundle)
         prepareEditorFixture(run, markerValue, "cursor")
         const user = join(markerValue, "User")
@@ -554,6 +564,8 @@ const APPS: AppDef[] = [
             "update.mode": "none",
             "workbench.panel.opensMaximized": "always",
             "terminal.integrated.tabs.title": "${sequence}${separator}${progress}",
+            ...(ligatureFontFamily ? { "terminal.integrated.fontFamily": ligatureFontFamily } : {}),
+            ...(nonDefaultSetting ? { [nonDefaultSetting.setting]: jsonSettingValue(nonDefaultSetting.value) } : {}),
           }),
           { flag: "wx", mode: 0o600 },
         )
@@ -589,7 +601,7 @@ const APPS: AppDef[] = [
       executablePath: "/Applications/Visual Studio Code.app/Contents/MacOS/Code",
       markerFlag: "--user-data-dir",
       markerValue: (run) => join(run.directory, `vscode-${run.id}`),
-      prepare: (run, markerValue) => {
+      prepare: (run, markerValue, nonDefaultSetting, ligatureFontFamily) => {
         prepareEditorFixture(run, markerValue, "vscode")
         const user = join(markerValue, "User")
         mkdirSync(user, { mode: 0o700 })
@@ -603,6 +615,8 @@ const APPS: AppDef[] = [
             "workbench.welcomePage.experimentalOnboarding": false,
             "workbench.panel.opensMaximized": "always",
             "terminal.integrated.tabs.title": "${sequence}${separator}${progress}",
+            ...(ligatureFontFamily ? { "terminal.integrated.fontFamily": ligatureFontFamily } : {}),
+            ...(nonDefaultSetting ? { [nonDefaultSetting.setting]: jsonSettingValue(nonDefaultSetting.value) } : {}),
           }),
           { flag: "wx", mode: 0o600 },
         )
@@ -755,8 +769,94 @@ export interface PreparedCliLaunch {
   marker: ProcessMarker
 }
 
+const EDITOR_LOG_PROBES = new Set(EDITOR_LOG_TRACED_PROBES)
+const WARP_LOG_PROBES = new Set(WARP_DEBUG_LOG_PROBES)
+
+function parseWorkflowProbeIds(raw: string | undefined): readonly string[] | undefined {
+  if (raw === undefined || raw === "" || raw === "null") return undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch (cause) {
+    throw new Error(`Invalid PROBE_IDS JSON: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+  }
+  if (!Array.isArray(parsed) || !parsed.every((item): item is string => typeof item === "string")) {
+    throw new Error("Invalid PROBE_IDS: expected a JSON array of probe ID strings")
+  }
+  return parsed
+}
+
+/** Only enable `--log debug` for VS Code / Cursor when the run explicitly includes one of the six log-traced rows. */
+function needsEditorDebugLog(appId: string, probeIds?: readonly string[]): boolean {
+  if (appId !== "cursor" && appId !== "com.microsoft.VSCode") return false
+  const ids = probeIds ?? parseWorkflowProbeIds(process.env.PROBE_IDS)
+  return ids !== undefined && ids.some((id) => EDITOR_LOG_PROBES.has(id))
+}
+
+/** Only enable `RUST_LOG=warp_terminal::model::ansi=debug` for Warp when the run explicitly includes a Piece 62 row. */
+function needsWarpDebugLog(appId: string, probeIds?: readonly string[]): boolean {
+  if (appId !== "warp") return false
+  const ids = probeIds ?? parseWorkflowProbeIds(process.env.PROBE_IDS)
+  return ids !== undefined && ids.some((id) => WARP_LOG_PROBES.has(id))
+}
+
+function jsonSettingValue(value: string): boolean | string {
+  if (value === "true") return true
+  if (value === "false") return false
+  return value
+}
+
+/**
+ * Only turn on a declared non-default setting for VS Code or Cursor when the run names it AND requests
+ * only the feature ids that setting declares (#34529). Refuses any other app, setting, or probe list.
+ */
+function resolveEditorRunSetting(
+  appId: string,
+  probeIds?: readonly string[],
+  settingName?: string,
+): NonDefaultSettingDeclaration | undefined {
+  if (appId !== "cursor" && appId !== "com.microsoft.VSCode") return undefined
+  const name = settingName ?? (process.env.RUN_SETTING || undefined)
+  if (!name) return undefined
+  const declared = APP_NON_DEFAULT_SETTINGS[name]
+  const ids = probeIds ?? parseWorkflowProbeIds(process.env.PROBE_IDS)
+  if (
+    !declared ||
+    !name.startsWith(`${appId}-`) ||
+    ids === undefined ||
+    ids.length === 0 ||
+    !ids.every((id) => declared.features.includes(id))
+  ) {
+    throw new Error(`Setting ${name} is not one for these tests in ${appId}; launch refused`)
+  }
+  return declared
+}
+
+/**
+ * Setup font for single-row `extensions.font-ligatures` runs in VS Code / Cursor (#34529):
+ * written into the run's own `<run.directory>/<prefix>-<run.id>/User/settings.json` before launch,
+ * so the window opens in that font and grid measurement happens after the font is in force.
+ */
+function resolveEditorLigatureFont(appId: string, probeIds?: readonly string[]): string | undefined {
+  if (appId !== "cursor" && appId !== "com.microsoft.VSCode") return undefined
+  const family = process.env.TERMINFO_LIGATURE_FONT_FAMILY?.trim()
+  if (!family) return undefined
+  const ids = probeIds ?? parseWorkflowProbeIds(process.env.PROBE_IDS)
+  if (!ids || ids.length !== 1 || ids[0] !== "extensions.font-ligatures") {
+    throw new Error(
+      `Ligature font ${family} may only be set for ["extensions.font-ligatures"] in ${appId}; launch refused`,
+    )
+  }
+  return family
+}
+
 /** Prepare the existing CLI recipe without writing the caller's command or starting a daemon. */
-export function prepareCliLaunch(appId: string, run: Run): PreparedCliLaunch {
+export function prepareCliLaunch(
+  appId: string,
+  run: Run,
+  probeIds?: readonly string[],
+  settingName?: string,
+): PreparedCliLaunch {
   const app = APPS.find((candidate) => candidate.id === appId)
   if (!app?.cliLaunch) {
     throw new Error(
@@ -766,24 +866,38 @@ export function prepareCliLaunch(appId: string, run: Run): PreparedCliLaunch {
     )
   }
   const recipe = app.cliLaunch
+  const editorDebugLog = needsEditorDebugLog(app.id, probeIds)
+  const warpDebugLog = needsWarpDebugLog(app.id, probeIds)
+  const editorSetting = resolveEditorRunSetting(app.id, probeIds, settingName)
+  const editorLigatureFont = resolveEditorLigatureFont(app.id, probeIds)
   const marker = runScopedMarker({
     appName: app.name,
     runId: run.id,
     flag: recipe.markerFlag,
     value: recipe.markerValue(run),
   })
-  recipe.prepare?.(run, marker.value)
+  recipe.prepare?.(run, marker.value, editorSetting, editorLigatureFont)
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...recipe.env,
     TERMINFO_RUN_ID: run.id,
     TERMINFO_TERM_FEATURES_LAUNCH: run.id,
+    ...(editorDebugLog && { TERMINFO_EDITOR_LOG_LEVEL: "debug" }),
+    ...(warpDebugLog && {
+      RUST_LOG: "warp_terminal::model::ansi=debug",
+      TERMINFO_WARP_LOG_SWITCH: WARP_LOG_SWITCH,
+    }),
   }
   if (recipe.nonDefaultSetting) {
     // The collector records this as the run's nonDefaultSetting; the run-parser checks launchEvidence applies it.
     env.TERMINFO_NON_DEFAULT_SETTING = JSON.stringify({
       ...recipe.nonDefaultSetting,
       launchEvidence: readFileSync(marker.value, "utf8"),
+    })
+  } else if (editorSetting) {
+    env.TERMINFO_NON_DEFAULT_SETTING = JSON.stringify({
+      ...editorSetting,
+      launchEvidence: readFileSync(join(marker.value, "User", "settings.json"), "utf8"),
     })
   }
   if (app.id === "wezterm") {
@@ -794,9 +908,10 @@ export function prepareCliLaunch(appId: string, run: Run): PreparedCliLaunch {
   delete env.TERM_FEATURES
   // #38699: likewise OSC7577_TOKEN; the spec forbids passing on a token, so only this terminal's own may answer.
   delete env.OSC7577_TOKEN
+  const args = recipe.args(run.scriptPath, marker.value)
   return {
     spawnPath: recipe.spawnPath,
-    args: recipe.args(run.scriptPath, marker.value),
+    args: editorDebugLog ? [...args, "--log", "debug"] : args,
     env,
     recipeEnvKeys: Object.keys(recipe.env ?? {}),
     identityPath: join(run.directory, "owner-tty.txt"),
@@ -945,7 +1060,12 @@ function writeServeScript(app: AppDef, run: Run, mode: "probe" | "hand-read"): s
   return identityPath
 }
 
-function launchWithServe(app: AppDef, run: Run, mode: "probe" | "hand-read" = "probe"): AppLaunch {
+function launchWithServe(
+  app: AppDef,
+  run: Run,
+  mode: "probe" | "hand-read" = "probe",
+  probeIds?: readonly string[],
+): AppLaunch {
   const identityPath = writeServeScript(app, run, mode)
 
   if (app.cliLaunch) {
@@ -965,7 +1085,7 @@ function launchWithServe(app: AppDef, run: Run, mode: "probe" | "hand-read" = "p
             }),
           )
         : undefined
-    const prepared = prepareCliLaunch(app.id, run)
+    const prepared = prepareCliLaunch(app.id, run, probeIds)
     const launched = launchPreparedCli(prepared, mode === "hand-read" ? run.directory : undefined)
     return iterm2 === undefined ? launched : { ...launched, iterm2 }
   }
@@ -1140,6 +1260,9 @@ function readAlacrittyTtyCustody(tabTty: string, workerPid: number, when: "befor
  * measurement workflow uses (killed-mid-probe / never-started), fills the identity the daemon cannot
  * know from outside (the launched app's version and launch receipt), and retains the result through the
  * immutable writer. The caller keeps its own cut-off error: the run is incomplete, and says so.
+ *
+ * A collection that failed by itself was not cut off, and nothing of it is retained (#34529): what broke it may have
+ * touched the rows before it. The caller gets its reason, and the draft stays where it is.
  */
 export function retainCutOffProbeRun(args: {
   draftPath: string
@@ -1156,6 +1279,12 @@ export function retainCutOffProbeRun(args: {
   if (typeof rawReplies !== "object" || rawReplies === null || Array.isArray(rawReplies)) {
     throw new Error(`${args.draftPath}: cut-off draft carries no retained replies`)
   }
+  const attempt = JSON.parse(
+    String((rawReplies as Record<string, unknown>)["collector.collectionAttempt"] ?? "null"),
+  ) as { startedAt?: unknown; result?: unknown; error?: unknown } | null
+  if (attempt?.result === "failed") {
+    return { retained: undefined, detail: `nothing retained: the collection failed: ${String(attempt.error)}` }
+  }
   if (!Array.isArray(draft.results)) throw new Error(`${args.draftPath}: cut-off draft carries no results`)
   const selection = JSON.parse(String((rawReplies as Record<string, unknown>)["collector.selection"] ?? "null")) as {
     ids?: unknown
@@ -1163,9 +1292,6 @@ export function retainCutOffProbeRun(args: {
   if (!selection || !Array.isArray(selection.ids) || !selection.ids.every((id) => typeof id === "string")) {
     throw new Error(`${args.draftPath}: cut-off draft names no probe selection, so its missing ids cannot be named`)
   }
-  const attempt = JSON.parse(
-    String((rawReplies as Record<string, unknown>)["collector.collectionAttempt"] ?? "null"),
-  ) as { startedAt?: unknown } | null
   const startedAt = typeof attempt?.startedAt === "string" ? attempt.startedAt : undefined
   if (startedAt === undefined || Number.isNaN(Date.parse(startedAt))) {
     throw new Error(`${args.draftPath}: cut-off draft has no collection start, so its duration cannot be recorded`)
@@ -1809,7 +1935,7 @@ async function runApp(
         ? await launchOwnedCmux(app, run, mode)
         : app.id === "rex"
           ? await launchOwnedRex(app, run, mode)
-          : launchWithServe(app, run, mode)
+          : launchWithServe(app, run, mode, opts.probeIds)
     if (app.id === "warp" && launch.proc !== null) {
       // ChildProcess reports an exec failure asynchronously. Attach before yielding so the fixture
       // still reaches this run's cleanup and the failed child is never treated as a live owner.

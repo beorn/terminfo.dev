@@ -1,4 +1,5 @@
 import {
+  BACKGROUND_NOT_CALIBRATED,
   CALIBRATION_SOLID_PAINT,
   CELL_EDGE_TOLERANCE_PX,
   sentinelCellsInFrame,
@@ -14,8 +15,11 @@ import {
   type PixelCellCrop,
   type CalibrationSentinel,
   type CaptureCells,
+  type CaptureRectangle,
+  type CaptureRequest,
   type CapturePixelGeometry,
   type DeclaredViewportHold,
+  type DiagnosticObservationFrame,
 } from "@terminfo/probe-defs"
 import { locateChangedColour, type CapturedFrame, type NamedTextOrigin, type OriginResolver } from "./capture-core.ts"
 import type { CalibratedPaintClass, CalibratedPaintClasses } from "./capture-calibration.ts"
@@ -31,7 +35,11 @@ function projectCalibratedBackground(
   frame: CapturedFrame,
   background: CalibratedPaintClass,
   label?: string,
+  other?: CaptureRequest["otherBackground"],
 ): CapturedFrame {
+  // The background a test has set itself is one flat color, so it needs no collapsing.
+  const modal = other && frameBackground(frame.rgba, frame.width, frame.height)
+  if (other && modal === ((other[0] << 16) | (other[1] << 8) | other[2])) return frame
   const [ar, ag, ab] = background.anchor
   const anchorPacked = (ar << 16) | (ag << 8) | ab
   if (!background.members.has(anchorPacked)) {
@@ -52,7 +60,7 @@ function projectCalibratedBackground(
   if (inferred !== anchorPacked) {
     const inferredRgb: [number, number, number] = [(inferred >> 16) & 0xff, (inferred >> 8) & 0xff, inferred & 0xff]
     throw new Error(
-      `${label ? `${label}: ` : ""}projected frame modal background (${inferredRgb.join(",")}) differs from calibrated background anchor (${background.anchor.join(",")}); refusing to select or verify blank sentinel cells against an unobserved dominant colour`,
+      `${label ? `${label}: ` : ""}projected frame modal background (${inferredRgb.join(",")}) ${BACKGROUND_NOT_CALIBRATED} (${background.anchor.join(",")}); refusing to select or verify blank sentinel cells against an unobserved dominant colour`,
     )
   }
   return { width: frame.width, height: frame.height, rgba }
@@ -157,16 +165,55 @@ export class SentinelFrameMoved extends Error {
    * observed — never zero rows (33982, @cto).
    */
   readonly rowShift: { rows: number; px: number } | undefined
+  /** Bounding box of the non-sentinel changed pixels between pre-paint and the refused picture (#34529 Piece 39). */
+  readonly changedBox: CaptureRectangle | undefined
+  /** The pre-paint and refused pictures kept solely as diagnostic frames of the refused row (#34529 Piece 39). */
+  readonly diagnosticFrames: readonly DiagnosticObservationFrame[] | undefined
 
   constructor(
     message: string,
-    evidence: { changedOutside: number; changedOutsideGrid?: number; rowShift?: { rows: number; px: number } },
+    evidence: {
+      changedOutside: number
+      changedOutsideGrid?: number
+      rowShift?: { rows: number; px: number }
+      changedBox?: CaptureRectangle
+      diagnosticFrames?: readonly DiagnosticObservationFrame[]
+    },
   ) {
     super(message)
     this.changedOutside = evidence.changedOutside
     this.changedOutsideGrid = evidence.changedOutsideGrid
     this.rowShift = evidence.rowShift
+    this.changedBox = evidence.changedBox
+    this.diagnosticFrames = evidence.diagnosticFrames
   }
+}
+
+function refusalDiagnosticFrames(
+  label: string,
+  before: CapturedFrame,
+  after: CapturedFrame,
+): DiagnosticObservationFrame[] {
+  const frames: DiagnosticObservationFrame[] = []
+  if (before.retained) {
+    frames.push({
+      role: "diagnostic",
+      ref: before.retained.ref,
+      capturedAt: before.retained.capturedAt,
+      label: `${label}: refused pre-paint`,
+      ...(before.retained.sourceRef !== undefined && { sourceRef: before.retained.sourceRef }),
+    })
+  }
+  if (after.retained) {
+    frames.push({
+      role: "diagnostic",
+      ref: after.retained.ref,
+      capturedAt: after.retained.capturedAt,
+      label: `${label}: refused picture`,
+      ...(after.retained.sourceRef !== undefined && { sourceRef: after.retained.sourceRef }),
+    })
+  }
+  return frames
 }
 
 /**
@@ -268,6 +315,10 @@ export async function readThroughSentinel<T>(input: {
    * caller declares notches rather than rows.
    */
   scroll?: DeclaredViewportHold
+  /** The background the test itself may have set. See the capture request. */
+  otherBackground?: CaptureRequest["otherBackground"]
+  /** Keep sentinel cells off col 1 and col N even without a calibrated alternate `screenMode` (#34529). */
+  insetEdgeColumns?: boolean
   /** Absolute deadline for re-capturing a frame that does not show the paint yet. */
   deadline: number
 }): Promise<T> {
@@ -286,6 +337,10 @@ export async function readThroughSentinel<T>(input: {
    * own drawing is never covered (@dev/15's 19-row diagnosis, 33981).
    */
   const chooseOrigin = input.chooseOrigin ?? input.reading
+  const insetEdgeColumns =
+    input.insetEdgeColumns === true ||
+    input.settled?.screenMode === "alternate-1049" ||
+    input.settled?.screenMode === "alternate-47"
   const choose = (frame: CapturedFrame) => {
     try {
       return sentinelCellsInFrame({
@@ -297,6 +352,10 @@ export async function readThroughSentinel<T>(input: {
         grid,
         regions: input.regions,
         ...(input.avoid ? { avoid: [input.avoid] } : {}),
+        // Alternate-screen terminals (iTerm2 extendBackgroundColorIntoMargins) can extend col 1 / col N
+        // backgrounds into the side margins, turning a 7x17 cell into 12x17 (#34529). Keep every
+        // alternate-screen sentinel off the first and last column; primary screen stays unchanged.
+        ...(insetEdgeColumns ? { insetColumns: 1 } : {}),
       })
     } catch (error) {
       if (
@@ -359,11 +418,79 @@ export async function readThroughSentinel<T>(input: {
    *
    * A change inside the compared cells is the text this read waits for (often one counter digit) and does not count.
    * Unseen are a lone character with nothing beside it, and a wiped character whose only neighbour is compared: this
-   * read is right then, a later one that compares the wiped cell may not be. The sentinel's own blended edge reaches
-   * CELL_EDGE_TOLERANCE_PX into the neighbour.
+   * read is right then, a later one that compares the wiped cell may not be. The sentinel's own edge reaches
+   * CELL_EDGE_TOLERANCE_PX into each neighbour, the one above and below too: Cursor draws its text one pixel higher
+   * after a resize (Mac run 52827137470), and the lower cell of the pair then stood in the cell beside the upper one.
    */
   const refuseIfTextWasCovered = (frame: CapturedFrame) => {
     const { a, b } = pair()
+    const paint = [a, b].map(cellRect)
+    const painted = (px: number, py: number) =>
+      paint.some(
+        ({ x, y, width, height }) =>
+          px >= x - CELL_EDGE_TOLERANCE_PX &&
+          px < x + width + CELL_EDGE_TOLERANCE_PX &&
+          py >= y - CELL_EDGE_TOLERANCE_PX &&
+          py < y + height + CELL_EDGE_TOLERANCE_PX,
+      )
+    // #34529 Piece 40: a neighbouring cell that ALREADY had ink in `before` and whose own pixels did not
+    // change may repaint a faint edge overhang into the adjacent cell (Terminal.app runs 52982621521 and
+    // 52984321605: digit "4" at 3,1 reaches +0 px into 3,2 when the mark at 3,3 repaints beside it).
+    // Changes within CELL_EDGE_TOLERANCE_PX of such an unchanged inked neighbour do not count as new text.
+    const beforeBg = frameBackground(beforeProjected.rgba, beforeProjected.width, beforeProjected.height)
+    const unchangedInkedCache = new Map<string, boolean>()
+    const neighbourUnchangedWithInk = (row: number, col: number): boolean => {
+      if (row < 1 || row > grid.rows || col < 1 || col > grid.cols) return false
+      if ((row === a.row && col === a.col) || (row === b.row && col === b.col)) return false
+      const key = `${row},${col}`
+      const cached = unchangedInkedCache.get(key)
+      if (cached !== undefined) return cached
+      const { x, y, width, height } = cellRect({ row, col })
+      const x0 = Math.round(x)
+      const x1 = Math.round(x + width)
+      const y0 = Math.round(y)
+      const y1 = Math.round(y + height)
+      if (x0 < 0 || y0 < 0 || x1 > frame.width || y1 > frame.height) {
+        unchangedInkedCache.set(key, false)
+        return false
+      }
+      let hadInk = false
+      for (let py = y0; py < y1; py++) {
+        for (let px = x0; px < x1; px++) {
+          const at = (py * frame.width + px) * 4
+          if ([0, 1, 2].some((channel) => before.rgba[at + channel] !== frame.rgba[at + channel])) {
+            unchangedInkedCache.set(key, false)
+            return false
+          }
+          if (!hadInk) {
+            const packed =
+              ((beforeProjected.rgba[at] ?? 0) << 16) |
+              ((beforeProjected.rgba[at + 1] ?? 0) << 8) |
+              (beforeProjected.rgba[at + 2] ?? 0)
+            if (packed !== beforeBg) hadInk = true
+          }
+        }
+      }
+      unchangedInkedCache.set(key, hadInk)
+      return hadInk
+    }
+    const besideUnchangedInkedNeighbour = (
+      sideRow: number,
+      sideCol: number,
+      sideRect: { x: number; y: number; width: number; height: number },
+      px: number,
+      py: number,
+    ): boolean => {
+      const sx0 = Math.round(sideRect.x)
+      const sx1 = Math.round(sideRect.x + sideRect.width)
+      const sy0 = Math.round(sideRect.y)
+      const sy1 = Math.round(sideRect.y + sideRect.height)
+      if (px < sx0 + CELL_EDGE_TOLERANCE_PX && neighbourUnchangedWithInk(sideRow, sideCol - 1)) return true
+      if (px >= sx1 - CELL_EDGE_TOLERANCE_PX && neighbourUnchangedWithInk(sideRow, sideCol + 1)) return true
+      if (py < sy0 + CELL_EDGE_TOLERANCE_PX && neighbourUnchangedWithInk(sideRow - 1, sideCol)) return true
+      if (py >= sy1 - CELL_EDGE_TOLERANCE_PX && neighbourUnchangedWithInk(sideRow + 1, sideCol)) return true
+      return false
+    }
     const covered = [a, b].filter((cell) => {
       const { x, y, width, height } = cellRect(cell)
       const outside = (col: number) =>
@@ -371,14 +498,19 @@ export async function readThroughSentinel<T>(input: {
         col <= grid.cols &&
         !input.regions.some((r) => cell.row >= r.top && cell.row <= r.bottom && col >= r.left && col <= r.right)
       const sides = [
-        ...(outside(cell.col - 1) ? [{ from: x - width, to: x - CELL_EDGE_TOLERANCE_PX }] : []),
-        ...(outside(cell.col + 1) ? [{ from: x + width + CELL_EDGE_TOLERANCE_PX, to: x + 2 * width }] : []),
+        ...(outside(cell.col - 1) ? [{ col: cell.col - 1, from: x - width, to: x }] : []),
+        ...(outside(cell.col + 1) ? [{ col: cell.col + 1, from: x + width, to: x + 2 * width }] : []),
       ]
-      for (const { from, to } of sides) {
+      for (const { col: sideCol, from, to } of sides) {
+        const sideRect = { x: from, y, width, height }
         for (let py = Math.round(y); py < Math.min(frame.height, Math.round(y + height)); py++) {
           for (let px = Math.round(from); px < Math.min(frame.width, Math.round(to)); px++) {
+            if (painted(px, py)) continue
             const at = (py * frame.width + px) * 4
-            if ([0, 1, 2].some((channel) => before.rgba[at + channel] !== frame.rgba[at + channel])) return true
+            if ([0, 1, 2].some((channel) => before.rgba[at + channel] !== frame.rgba[at + channel])) {
+              if (besideUnchangedInkedNeighbour(cell.row, sideCol, sideRect, px, py)) continue
+              return true
+            }
           }
         }
       }
@@ -386,15 +518,29 @@ export async function readThroughSentinel<T>(input: {
     })
     if (covered.length === 0) return
     const { rgb } = input.sentinel
-    const changedOutside = locateChangedColour(before, frame, rgb, paintClasses?.sentinel.members).ignoredPixels
+    const { ignoredPixels: changedOutside, ignoredBounds: changedBox } = locateChangedColour(
+      before,
+      frame,
+      rgb,
+      paintClasses?.sentinel.members,
+    )
+    const boxClause =
+      changedBox === undefined
+        ? ""
+        : ` in a ${changedBox.width}x${changedBox.height} box at ${changedBox.x},${changedBox.y}`
+    const diagnosticFrames = refusalDiagnosticFrames(input.label, before, frame)
     throw new SentinelFrameMoved(
-      `${input.label}: ${covered.map((cell) => `cell ${cell.row},${cell.col}`).join(" and ")} looked empty, but text appeared beside it after the sentinel was painted: the picture the cells were chosen from came late, so the sentinel may have wiped text (45872; ${changedOutside} other changed px)`,
-      { changedOutside },
+      `${input.label}: ${covered.map((cell) => `cell ${cell.row},${cell.col}`).join(" and ")} looked empty, but text appeared beside it after the sentinel was painted: the picture the cells were chosen from came late, so the sentinel may have wiped text (45872; ${changedOutside} other changed px${boxClause})`,
+      {
+        changedOutside,
+        ...(changedBox !== undefined && { changedBox }),
+        ...(diagnosticFrames.length > 0 && { diagnosticFrames }),
+      },
     )
   }
   // One projected copy per pre-paint capture, reused by selection (`choose`) and landing-pose (`pairClearBeforePaint`).
   let beforeProjected = paintClasses
-    ? projectCalibratedBackground(before, paintClasses.background, input.label)
+    ? projectCalibratedBackground(before, paintClasses.background, input.label, input.otherBackground)
     : before
   chosen = choose(beforeProjected)
   const resolve: OriginResolver = ({ frame, pixelGeometry }) => {
@@ -627,7 +773,7 @@ export async function readThroughSentinel<T>(input: {
         refuseIfTextWasCovered(cleared)
         before = cleared
         beforeProjected = paintClasses
-          ? projectCalibratedBackground(before, paintClasses.background, input.label)
+          ? projectCalibratedBackground(before, paintClasses.background, input.label, input.otherBackground)
           : before
         chosen = choose(beforeProjected)
         paintCells()
@@ -818,21 +964,25 @@ function acceptOrRefuseMovedSentinelOrigin(input: {
           basisDetail: `the text area moved ${rowShift.rows} whole rows (${rowShift.px} px) since ${where} were chosen, and those cells were clear where they sat in the frame this read painted over (33982)`,
         }
       }
+      const diagnosticFrames = refusalDiagnosticFrames(label, before, frame)
       throw new SentinelFrameMoved(
         `${label}: the frame moved after ${where} were chosen at ${reading.x},${reading.y} — the pair landed ${dx},${dy} px from it — so this read cannot show those cells were blank in the frame it painted, and it will not re-anchor from a pair that may have covered ink`,
         {
           changedOutside: insideGrid,
           changedOutsideGrid: outsideGrid,
           rowShift,
+          ...(diagnosticFrames.length > 0 && { diagnosticFrames }),
         },
       )
     }
   }
+  const diagnosticFrames = refusalDiagnosticFrames(label, before, frame)
   throw new SentinelFrameMoved(
     `${label}: the frame moved after ${where} were chosen at ${reading.x},${reading.y} — the pair landed ${dx},${dy} px from it — so this read cannot show those cells were blank in the frame it painted, and it will not re-anchor from a pair that may have covered ink`,
     {
       changedOutside: ignoredPixels,
       ...(rowShift !== undefined ? { rowShift } : {}),
+      ...(diagnosticFrames.length > 0 && { diagnosticFrames }),
     },
   )
 }

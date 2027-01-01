@@ -321,6 +321,17 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     step: /^ESC \]5522;type=write/,
   },
   {
+    test: "extensions.osc5522-clipboard",
+    kind: "term",
+    check: /^Warp's own log does not list the command as unknown$/,
+    on: "no",
+    expected: "Warp handles OSC 5522",
+    expectedCode: null,
+    expectedNote: "Its log doesn’t call the command unhandled",
+    no: "Warp doesn’t handle OSC 5522",
+    value: false,
+  },
+  {
     test: "extensions.osc133-b",
     kind: "lib",
     when: /"before":(\[[^\]]*\]),"first":\1,/,

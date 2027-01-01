@@ -202,6 +202,19 @@
             </match>
           </fontconfig>
         '';
+        # Second fontconfig for text.wide.emoji-flags alone (#34529 Piece 86 B): the present fontconfig
+        # plus Noto Color Emoji from pinned nixpkgs as the LAST fallback. Default FONTCONFIG_FILE stays frameFontconfig.
+        frameFontconfigWithEmoji = pkgs.writeText "hh-frame-fonts-emoji.conf" ''
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+          <fontconfig>
+            <include ignore_missing="no">${frameFontconfig}</include>
+            <include ignore_missing="no">${pkgs.makeFontsConf { fontDirectories = [ pkgs.noto-fonts-color-emoji ]; }}</include>
+            <match target="pattern">
+              <edit name="family" mode="append_last" binding="weak"><string>Noto Color Emoji</string></edit>
+            </match>
+          </fontconfig>
+        '';
         kittyCurrentArchiveUrl = "https://github.com/kovidgoyal/kitty/releases/download/v0.51.1/kitty-0.51.1-x86_64.txz";
         kittyCurrentArchiveHash = "sha256-0wm+l48Bfb3MyuF10oEJL+/nyLxkR4+mIFgWBKsLU8A=";
         kittyBaselineArchiveUrl = "https://github.com/kovidgoyal/kitty/archive/refs/tags/v0.46.2.tar.gz";
@@ -289,6 +302,45 @@
               hash = "sha256-HFGzH6BeB8xNnxjXKxzrXLe+u2V1EY+Z5v4lOUZ60rQ=";
             };
           };
+        # #34529 Piece 54: control-only xterm build from the exact same archive and options plus --enable-trace.
+        # Its run carries nonDefaultSetting and can never be placed as xterm's result.
+        xtermTrace = xtermCurrent.overrideAttrs (old: {
+          configureFlags = (old.configureFlags or [ ]) ++ [ "--enable-trace" ];
+        });
+        # #34529 Piece 55 step 2: exact Ghostty source archive hash shared between ghostty-visual-default-image
+        # and the offline ghostty-osc-parser control program (opens no window, never becomes a run).
+        ghosttyDerivedSourceHash = "sha256-1pK7m5/Z8FabgPSlqi266DNmf2PWH97eiLlVWplESG8=";
+        ghosttyDerivedSource = pkgs.runCommand "ghostty-${builtins.substring 0 32 (baseNameOf (toString pkgs.ghostty.src))}-derived-source-tar" {
+          outputHash = ghosttyDerivedSourceHash;
+          outputHashMode = "flat";
+          nativeBuildInputs = [ pkgs.gnutar ];
+        } ''
+          LC_ALL=C tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner -cf $out -C ${pkgs.ghostty.src} .
+        '';
+        ghosttyOscParser = pkgs.stdenvNoCC.mkDerivation {
+          pname = "ghostty-osc-parser";
+          version = pkgs.ghostty.version;
+          src = ./native/ghostty-osc-parser;
+          nativeBuildInputs = [ pkgs.zig pkgs.coreutils ];
+          dontConfigure = true;
+          buildPhase = ''
+            export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-cache"
+            export HOME="$TMPDIR"
+            source_sha=$(sha256sum "${ghosttyDerivedSource}" | cut -d ' ' -f 1)
+            zig build \
+              -Dghostty-src="${pkgs.ghostty.src}" \
+              -Dghostty-version="${pkgs.ghostty.version}" \
+              -Dsource-archive-sha256="$source_sha" \
+              -Doptimize=ReleaseSafe \
+              --prefix "$out"
+          '';
+          dontInstall = true;
+          meta = {
+            description = "Offline Ghostty OSC parser control built from the exact measured pkgs.ghostty.src (#34529 Piece 55)";
+            mainProgram = "ghostty-osc-parser";
+            platforms = [ "x86_64-linux" ];
+          };
+        };
         # #38759: herdr as a measured mux context. Upstream publishes a static-pie Linux binary per release and
         # nixpkgs has no herdr, so the release asset is pinned by hash. Independent of the fleet's own herdr (0.9.1).
         herdrCurrent = pkgs.stdenvNoCC.mkDerivation {
@@ -352,6 +404,7 @@
               xprop
               dbus
               scrot
+              noto-fonts-color-emoji # Visible only via TERMINFO_EMOJI_FONTCONFIG on text.wide.emoji-flags alone (#34529 Piece 86 B).
               xtermCurrent # The owned focus helper (#33305) runs as a second X client; every image needs it, not only the xterm one.
             ];
           in
@@ -394,6 +447,8 @@
                   "TERMINFO_RUNNER=${runner}/index.js"
                   "HOME=/home/runner"
                   "FONTCONFIG_FILE=${frameFontconfig}"
+                  "TERMINFO_EMOJI_FONTCONFIG=${frameFontconfigWithEmoji}"
+                  "TERMINFO_EMOJI_FONT_VERSION=${pkgs.noto-fonts-color-emoji.version}"
                   "LIBGL_DRIVERS_PATH=${pkgs.mesa}/lib/dri"
                   "LD_LIBRARY_PATH=${pkgs.mesa}/lib"
                   "__GLX_VENDOR_LIBRARY_NAME=mesa"
@@ -401,7 +456,8 @@
                   "GALLIUM_DRIVER=llvmpipe"
                   "XKB_CONFIG_ROOT=${pkgs.xkeyboard_config}/share/X11/xkb"
                   "LP_NUM_THREADS=2"
-                ];
+                ]
+                ++ colorSchemePortalEnv;
               };
             };
         resolveSourceUrl =
@@ -415,6 +471,12 @@
           else
             "";
         resolveSourceSri = src: src.outputHash or "";
+        # The desktop's light or dark setting for the mode 2031 row (#34529). About 1 GB of dependencies, so the
+        # launcher asks for it only when a run names that row. An image gets it once its app's row is run this way.
+        colorSchemePortalEnv = pkgs.lib.optionals (builtins.getEnv "TERMINFO_LINUX_PORTAL" == "1") [
+          "TERMINFO_PORTAL=${pkgs.xdg-desktop-portal}/libexec/xdg-desktop-portal"
+          "TERMINFO_PORTAL_GTK=${pkgs.xdg-desktop-portal-gtk}"
+        ];
         mkVisualImage =
           {
             targetId,
@@ -506,6 +568,7 @@
               xprop
               dbus
               scrot
+              noto-fonts-color-emoji # Visible only via TERMINFO_EMOJI_FONTCONFIG on text.wide.emoji-flags alone (#34529 Piece 86 B).
               xtermCurrent # The owned focus helper (#33305) runs as a second X client; every image needs it, not only the xterm one.
             ] ++ [ pkgs.jetbrains-mono pkgs.harfbuzz.dev ];
           in
@@ -559,6 +622,8 @@
                   "TERMINFO_RUNNER=${runner}/index.js"
                   "HOME=/home/runner"
                   "FONTCONFIG_FILE=${frameFontconfig}"
+                  "TERMINFO_EMOJI_FONTCONFIG=${frameFontconfigWithEmoji}"
+                  "TERMINFO_EMOJI_FONT_VERSION=${pkgs.noto-fonts-color-emoji.version}"
                   "LIBGL_DRIVERS_PATH=${pkgs.mesa}/lib/dri"
                   # mesa first so the existing GLX path keeps resolving exactly as it does today;
                   # libglvnd only supplies the libEGL.so.1 dispatcher mesa does not carry.
@@ -587,7 +652,21 @@
           preset = "default";
           targetPackage = xtermCurrent;
           binaryName = "xterm";
+          extraEnv = [
+            "TERMINFO_XTERM_CONFIGURE_FLAGS=${builtins.toJSON (xtermCurrent.configureFlags or [ ])}"
+          ];
         };
+        packages."xterm-visual-trace-image" = mkVisualImage {
+          targetId = "xterm";
+          preset = "trace";
+          targetPackage = xtermTrace;
+          binaryName = "xterm";
+          extraEnv = [
+            "TERMINFO_XTERM_CONFIGURE_FLAGS=${builtins.toJSON (xtermTrace.configureFlags or [ ])}"
+            "TERMINFO_XTERM_TRACE_BUILD=1"
+          ];
+        };
+        packages."ghostty-osc-parser" = ghosttyOscParser;
         packages."ghostty-visual-default-image" = mkVisualImage {
           targetId = "ghostty";
           preset = "default";
@@ -598,8 +677,8 @@
           #   LC_ALL=C tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner \
           #     -cf $out -C ${pkgs.ghostty.src} .
           # A tar bump that changes the bytes fails the fixed-output build loud and names this line.
-          derivedSourceHash = "sha256-1pK7m5/Z8FabgPSlqi266DNmf2PWH97eiLlVWplESG8=";
-          extraEnv = [ "GHOSTTY_RESOURCES_DIR=${pkgs.ghostty}/share/ghostty" ];
+          derivedSourceHash = ghosttyDerivedSourceHash;
+          extraEnv = [ "GHOSTTY_RESOURCES_DIR=${pkgs.ghostty}/share/ghostty" ] ++ colorSchemePortalEnv;
         };
         packages."wezterm-visual-default-image" = mkVisualImage {
           targetId = "wezterm";

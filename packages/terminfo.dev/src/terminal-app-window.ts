@@ -649,12 +649,12 @@ function run(argv) {
     if (Number(running.count) !== 1) return JSON.stringify({ status: "refused", reason: Number(running.count) + " running Terminal processes" });
     var list = attribute($.AXUIElementCreateApplication(Number(running.objectAtIndex(0).processIdentifier)), "AXWindows");
     if (list.error !== 0) return JSON.stringify({ status: "refused", reason: "AXWindows AXError " + list.error });
-    // The window's own title is the composite and is NOT unique: a fresh login shell and the run's own tab can carry
-    // the same text, so matching every window by title can name several windows (measured 2026-11-26: candidates 4,
-    // sheets 0 while the close sheet was on the owned window). Press on the title matches, fall back to the single
-    // window that actually has a sheet (the one this run just asked Terminal to close), and report what was seen.
-    var windows = ObjC.castRefToObject(list.value), candidates = 0, sheets = 0, pressed = 0, matchedBy = null;
-    var observed = [], withSheet = [];
+    // Terminate ends somebody's program, so it is pressed only when a single window has the owned window's title,
+    // here and in Terminal's own list: this list can lack the owned window. Several can have it, or the asking one
+    // another title (measured 2026-11-26: candidates 4, sheets 0 while the sheet was on the owned window). Then
+    // nothing is pressed, the window stays, and the reply says so.
+    var windows = ObjC.castRefToObject(list.value), candidates = 0, sheets = 0, elsewhere = 0, mine = null;
+    var observed = [];
     function sheetButtons(win) {
       var children = attribute(win, "AXChildren");
       if (children.error !== 0) return null;
@@ -691,21 +691,25 @@ function run(argv) {
       if (title === name) {
         candidates += 1;
         sheets += found.sheets;
-        if (found.buttons.length > 0) { pressed += press(found); matchedBy = "title"; }
+        mine = found;
       } else if (found.buttons.length > 0) {
-        withSheet.push(found);
+        elsewhere += 1;
       }
     }
-    if (pressed === 0 && withSheet.length === 1) {
-      pressed += press(withSheet[0]);
-      matchedBy = pressed > 0 ? "sheet" : null;
+    var named = 0;
+    for (var n = 0; n < app.windows.length; n++) {
+      var other = null;
+      try { other = app.windows[n].name(); } catch (unread) {}
+      if (typeof other !== "string" || other === name) named += 1;
     }
+    var pressed = candidates === 1 && named === 1 ? press(mine) : 0;
     return JSON.stringify({
-      status: pressed > 0 ? "pressed" : candidates === 0 && withSheet.length === 0 ? "no-window" : sheets === 0 && withSheet.length === 0 ? "no-sheet" : "no-terminate",
+      status: pressed > 0 ? "pressed" : candidates === 0 && elsewhere === 0 ? "no-window" : sheets === 0 && elsewhere === 0 ? "no-sheet" : "no-terminate",
       candidates: candidates,
       sheets: sheets,
       pressed: pressed,
-      matchedBy: matchedBy,
+      elsewhere: elsewhere,
+      named: named,
       windows: observed,
     });
   } catch (error) {
@@ -718,13 +722,17 @@ export const TERMINAL_APP_CLOSE_SCRIPT = `function run(argv) {
   var windowId = Number(argv[0]);
   var app = Application("Terminal");
   if (!app.running()) return "0";
-  var closed = 0;
-  for (var w = 0; w < app.windows.length; w++) {
-    if (Number(app.windows[w].id()) !== windowId) continue;
-    app.windows[w].close();
-    closed += 1;
+  var ids = app.windows.id();
+  var present = 0;
+  for (var i = 0; i < ids.length; i++) if (Number(ids[i]) === windowId) present += 1;
+  if (present === 0) return "0";
+  try {
+    app.windows.byId(windowId).close();
+    return "1";
+  } catch (error) {
+    if (/-(1719|1728)\\b/.test(String(error && error.message ? error.message : error))) return "0";
+    throw error;
   }
-  return String(closed);
 }`
 
 /** Ask Terminal to close every window with one recorded id; a count, never an absence claim. */
@@ -743,25 +751,53 @@ export function closeTerminalAppWindows(windowId: number, run: TerminalAppCloseR
 
 /**
  * A Terminal window whose tab has already gone (tabs = 0, measured 2026-11-26) is invisible to AX and AppleScript's
- * `close` silently ignores it. Bring the recorded window to the front by id and close it with the Window menu's own
- * shortcut; the front-window id is re-read before the keystroke so a vanished window cannot close another one.
+ * `close` silently ignores it. Read all window ids in one `app.windows.id()` call, activate Terminal, re-check the
+ * recorded id after activation, and front it strictly through `app.windows.byId(windowId)` (never a positional index,
+ * which can land on a neighbour window when the list shrinks); the front-window id is re-read via `app.windows.id()`
+ * before Cmd-W so a vanished window cannot close another one. Only gone-window errors (-1719, -1728) become absent.
  */
 export const TERMINAL_APP_FORCE_CLOSE_SCRIPT = `function run(argv) {
   var windowId = Number(argv[0]);
   var app = Application("Terminal");
   if (!app.running()) return JSON.stringify({ status: "absent", reason: "Terminal is not running" });
-  var present = 0, target = -1;
-  for (var w = 0; w < app.windows.length; w++) {
-    if (Number(app.windows[w].id()) !== windowId) continue;
-    present += 1;
-    target = w;
+  function goneError(error) {
+    var text = String(error && error.message ? error.message : error);
+    var match = /-(1719|1728)\\b/.exec(text);
+    return match ? { code: "-" + match[1], text: text } : null;
   }
-  if (present !== 1) return JSON.stringify({ status: "absent", reason: "the owned window id is not present exactly once" });
-  var tabs = Number(app.windows[target].tabs.length);
+  function countById() {
+    var ids = app.windows.id();
+    var present = 0;
+    for (var i = 0; i < ids.length; i++) if (Number(ids[i]) === windowId) present += 1;
+    return present;
+  }
+  if (countById() !== 1) return JSON.stringify({ status: "absent", reason: "the owned window id is not present exactly once" });
+  var tabs;
+  try {
+    tabs = Number(app.windows.byId(windowId).tabs.length);
+  } catch (error) {
+    var goneTabs = goneError(error);
+    if (goneTabs !== null) {
+      return JSON.stringify({ status: "absent", reason: "owned window gone before activate (" + goneTabs.code + "): " + goneTabs.text });
+    }
+    throw error;
+  }
   app.activate();
-  app.windows[target].index.set(1);
+  if (countById() !== 1) {
+    return JSON.stringify({ status: "absent", reason: "the owned window id disappeared after activate", tabs: tabs });
+  }
+  try {
+    app.windows.byId(windowId).index.set(1);
+  } catch (error) {
+    var goneIndex = goneError(error);
+    if (goneIndex !== null) {
+      return JSON.stringify({ status: "absent", reason: "owned window gone while fronting (" + goneIndex.code + "): " + goneIndex.text, tabs: tabs });
+    }
+    throw error;
+  }
   if (!Boolean(app.frontmost())) return JSON.stringify({ status: "absent", reason: "Terminal is not frontmost yet", tabs: tabs });
-  if (Number(app.windows[0].id()) !== windowId) {
+  var frontIds = app.windows.id();
+  if (frontIds.length === 0 || Number(frontIds[0]) !== windowId) {
     return JSON.stringify({ status: "absent", reason: "the owned window did not come to the front", tabs: tabs });
   }
   Application("System Events").keystroke("w", { using: "command down" });
@@ -803,8 +839,9 @@ export const TERMINAL_APP_WINDOW_COUNT_SCRIPT = `function run(argv) {
   var windowId = Number(argv[0]);
   var app = Application("Terminal");
   if (!app.running()) return "0";
+  var ids = app.windows.id();
   var count = 0;
-  for (var w = 0; w < app.windows.length; w++) if (Number(app.windows[w].id()) === windowId) count += 1;
+  for (var i = 0; i < ids.length; i++) if (Number(ids[i]) === windowId) count += 1;
   return String(count);
 }`
 
@@ -913,32 +950,50 @@ export function closeOwnedTerminalWindow(window: OwnedTerminalWindow): string | 
         // 37257: the window stayed because Terminal put up its own "terminate running processes?" sheet for a
         // still-live process. Terminate ends one process per round (the serve script, then the login shell), and the
         // window still has to be closed again afterwards, so close and dismiss repeat until the id's count is zero.
-        const rounds: unknown[] = []
-        let remaining = countTerminalAppWindows(window.windowId)
-        let refused: string | undefined
-        for (let round = 0; remaining !== 0 && round < 5 && refused === undefined; round += 1) {
-          const closed = closeTerminalAppWindows(window.windowId)
-          // Terminal raises the sheet a moment after close returns; poll it before deciding there is none.
-          let dismissal = dismissTerminalAppCloseSheet(window.windowId)
-          for (let attempt = 0; dismissal.status === "no-sheet" && attempt < 10; attempt += 1) {
-            spawnSync("sleep", ["0.2"])
-            dismissal = dismissTerminalAppCloseSheet(window.windowId)
-          }
-          rounds.push({ closed, dismissal })
-          if (dismissal.status === "refused") refused = dismissal.reason
-          // A tab that has already gone leaves a window AppleScript's close ignores and AX cannot see at all — the
-          // measured reply is status no-window with candidates 0 against the idle windows — so no sheet can appear.
-          // When the dismissal found neither a sheet nor the window, close it with the Window menu's own shortcut.
-          if (dismissal.status === "no-sheet" || dismissal.status === "no-window") {
-            trace.forced = forceCloseTerminalAppWindow(window.windowId)
-          }
-          for (let attempt = 0; remaining !== 0 && attempt < 30; attempt += 1) {
-            spawnSync("sleep", ["0.1"])
-            remaining = countTerminalAppWindows(window.windowId)
-          }
-        }
+        const rounds: Array<Record<string, unknown>> = []
         trace.rounds = rounds
-        trace.remainingAfterDismissal = remaining
+        let remaining: number | null = null
+        let refused: string | undefined
+        try {
+          remaining = countTerminalAppWindows(window.windowId)
+          for (let round = 0; remaining !== 0 && round < 5 && refused === undefined; round += 1) {
+            const closed = closeTerminalAppWindows(window.windowId)
+            // Terminal raises the sheet a moment after close returns; poll it before deciding there is none.
+            let dismissal = dismissTerminalAppCloseSheet(window.windowId)
+            for (let attempt = 0; dismissal.status === "no-sheet" && attempt < 10; attempt += 1) {
+              spawnSync("sleep", ["0.2"])
+              dismissal = dismissTerminalAppCloseSheet(window.windowId)
+            }
+            const entry: Record<string, unknown> = { closed, dismissal }
+            rounds.push(entry)
+            if (dismissal.status === "refused") refused = dismissal.reason
+            // A tab that has already gone leaves a window AppleScript's close ignores and AX cannot see at all — the
+            // measured reply is status no-window with candidates 0 against the idle windows — so no sheet can appear.
+            // Re-count by id first: if the ordinary close already removed the window, do not activate Terminal or press
+            // Cmd-W; absent from force-close never counts as closed without a zero window-list count afterwards.
+            if (dismissal.status === "no-sheet" || dismissal.status === "no-window") {
+              remaining = countTerminalAppWindows(window.windowId)
+              entry.remainingBeforeForce = remaining
+              if (remaining === 0) break
+              const forced = forceCloseTerminalAppWindow(window.windowId)
+              entry.forced = forced
+              trace.forced = forced
+            }
+            for (let attempt = 0; remaining !== 0 && attempt < 30; attempt += 1) {
+              spawnSync("sleep", ["0.1"])
+              remaining = countTerminalAppWindows(window.windowId)
+            }
+          }
+          trace.remainingAfterDismissal = remaining
+        } catch (error) {
+          trace.remainingAfterDismissal = remaining
+          const message = error instanceof Error ? error.message : String(error)
+          throw Object.assign(new Error(message), {
+            name: "CaptureRestoreFailed",
+            captureCommand: trace,
+            cause: error,
+          })
+        }
         if (refused !== undefined) {
           throw Object.assign(
             new Error(`Owned Terminal window close and zero-match absence could not be proved: ${refused}`),
@@ -1079,22 +1134,37 @@ function run(argv) {
       if (title.error === 0 && String(text(title.value)).indexOf(fence) >= 0) matches.push(axWindows.objectAtIndex(i));
     }
     if (matches.length !== 1) return reply({ status: "refused", phase: "ax-match", reason: matches.length + " accessibility windows carry the fence", trusted: trusted });
+    var roleAttr = attribute(matches[0], "AXRole");
+    var axRole = roleAttr.error === 0 ? text(roleAttr.value) : null;
     var document = attribute(matches[0], "AXDocument");
-    if (document.error !== 0) return reply({ status: "ax-error", phase: "AXDocument", axError: document.error, trusted: trusted });
-    var uri = text(document.value);
-    if (uri === null) return reply({ status: "refused", phase: "AXDocument", reason: "AXDocument is neither a URL nor a string", trusted: trusted });
+    var uri = null;
+    if (document.error === -25212) {
+      uri = null;
+    } else if (document.error !== 0) {
+      return reply({ status: "ax-error", phase: "AXDocument", axError: document.error, trusted: trusted });
+    } else {
+      uri = text(document.value);
+      if (uri === null) return reply({ status: "refused", phase: "AXDocument", reason: "AXDocument is neither a URL nor a string", trusted: trusted });
+    }
     var after = owned(app);
     if (after.length !== 1 || Number(after[0].id()) !== windowId || after[0].tabs.length !== 1) {
       return reply({ status: "refused", phase: "owner", reason: "the owned Terminal window changed during the read" });
     }
-    return reply({ status: "read", document: uri, windowId: windowId, trusted: trusted });
+    return reply({ status: "read", document: uri, windowId: windowId, trusted: trusted, axRole: axRole, axTitleMatched: true });
   } catch (error) {
     return reply({ status: "refused", phase: "script", reason: "the read raised", errorNumber: error && typeof error.errorNumber === "number" ? error.errorNumber : null, message: String(error && error.message ? error.message : error) });
   }
 }`
 
 export type TerminalAppDocumentReply =
-  | { status: "read"; document: string; windowId: number; trusted: boolean }
+  | {
+      status: "read"
+      document: string | null
+      windowId: number
+      trusted: boolean
+      axRole?: string | null
+      axTitleMatched?: boolean
+    }
   | { status: "fence-pending"; windowId: number }
   | {
       status: "refused"
@@ -1170,7 +1240,9 @@ export function readTerminalAppDocument(
   const ok =
     typeof reply === "object" &&
     reply !== null &&
-    ((reply.status === "read" && typeof reply.document === "string" && typeof reply.trusted === "boolean") ||
+    ((reply.status === "read" &&
+      (typeof reply.document === "string" || reply.document === null) &&
+      typeof reply.trusted === "boolean") ||
       (reply.status === "fence-pending" && typeof reply.windowId === "number") ||
       (reply.status === "refused" && typeof reply.phase === "string" && typeof reply.reason === "string") ||
       (reply.status === "ax-error" &&
@@ -1397,7 +1469,79 @@ export function terminalAppOwnedCwd(options: {
       throw error
     }
     const last = reads.at(-1) as TerminalAppDocumentReply
-    if (last.status === "read") return { uri: last.document, detail: { tty: options.tty, fence, reads } }
+    if (last.status === "read") {
+      if (last.document === null) {
+        throw new OwnedCwdReadError(
+          "AXDocument",
+          `AXError -25212 (process trusted for Accessibility: ${String(last.trusted)})`,
+          JSON.stringify(reads),
+        )
+      }
+      return { uri: last.document, detail: { tty: options.tty, fence, reads } }
+    }
+    if (last.status === "ax-error") {
+      throw new OwnedCwdReadError(
+        last.phase,
+        `AXError ${last.axError} (process trusted for Accessibility: ${String(last.trusted)})`,
+        JSON.stringify(reads),
+      )
+    }
+    if (last.status === "refused") {
+      const number = last.errorNumber === undefined || last.errorNumber === null ? "" : ` (error ${last.errorNumber})`
+      throw new OwnedCwdReadError(last.phase, `${last.reason}${number}`, JSON.stringify(reads))
+    }
+    throw new Error(`Terminal.app document read ended on ${last.status}`)
+  }
+}
+
+/**
+ * The owned AXDocument reader for Terminal.app OSC 7 (#34529 Piece 21 c). Unlike `terminalAppOwnedCwd` (used by
+ * OSC 633 P), an unset baseline (`AXError -25212` / `kAXErrorNoValue`) is returned as `uri: null` rather than
+ * throwing, and the same AX window's `axRole` and `axTitleMatched` are returned as the same-run route control.
+ */
+export function terminalAppOwnedDocument(options: {
+  readonly tty: string
+  readonly write: (text: string) => void
+  readonly check: () => void
+  readonly run?: TerminalAppDocumentRun
+}) {
+  return async (phase: string) => {
+    const safePhase = phase.replace(/[^A-Za-z0-9-]/g, "-")
+    const fence = `terminfo-osc7-${safePhase}-${randomUUID().slice(0, 8)}`
+    const reads: TerminalAppDocumentReply[] = []
+    options.check()
+    options.write(`\x1b]2;${fence}\x07`)
+    try {
+      await untilAppSemanticRead(
+        () => {
+          options.check()
+          const reply = readTerminalAppDocument(options.tty, fence, options.run)
+          reads.push(reply)
+          options.check()
+          return reply.status
+        },
+        (status) => status !== "fence-pending",
+        "Terminal.app title fence",
+        [],
+      )
+    } catch (error) {
+      if (error instanceof OwnedCwdReadError) throw error
+      if (reads.at(-1)?.status === "fence-pending") {
+        throw new OwnedCwdReadError("fence", "the window title never carried the fence", JSON.stringify(reads))
+      }
+      throw error
+    }
+    const last = reads.at(-1) as TerminalAppDocumentReply
+    if (last.status === "read") {
+      return {
+        uri: last.document,
+        windowId: last.windowId,
+        trusted: last.trusted,
+        axRole: last.axRole ?? null,
+        axTitleMatched: last.axTitleMatched === true,
+        detail: { tty: options.tty, fence, reads },
+      }
+    }
     if (last.status === "ax-error") {
       throw new OwnedCwdReadError(
         last.phase,

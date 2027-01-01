@@ -61,8 +61,14 @@ interface ITermApiSession {
  * `work` on that session and close the socket. Extracted from readITermCells unchanged (34570), so the
  * cell read and the prompt-mark read share one auth path, one socket owner and one session resolver.
  */
+interface ITermApiSessionOptions {
+  readonly tty: string
+  readonly onReply?: (bytes: Uint8Array) => void
+  readonly deadlineMs: number
+}
+
 async function withITermApiSession<T>(
-  options: { tty: string; onReply?: (bytes: Uint8Array) => void; deadlineMs: number },
+  options: ITermApiSessionOptions,
   work: (api: ITermApiSession) => Promise<T>,
 ): Promise<T> {
   let socket: WebSocketType | undefined
@@ -164,6 +170,9 @@ end tell`,
     let nextId = 0
     const rpc: Rpc = (request, body, response, rpcOptions = {}) => {
       const id = ++nextId
+      if (ws.onmessage !== null) {
+        return Promise.reject(new Error(`${request} was asked while another API question is still open`))
+      }
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => finish(new Error(`${response} deadline exceeded`)), remaining())
         const finish = (error?: Error, result?: Record<string, unknown>) => {
@@ -385,6 +394,8 @@ export interface ITermPromptSession {
   readPrompt: (uniquePromptId?: string) => Promise<ITermPromptRead>
   /** Every prompt mark id the session holds, oldest first (ListPromptsRequest); SESSION_NOT_FOUND throws. */
   listPrompts: () => Promise<string[]>
+  /** The cursor's line in the count prompt marks use too: every line since the session began. */
+  readCursorLine: () => Promise<bigint>
   /** A `user.<name>` session variable set by OSC 1337 SetUserVar; the write-order fence of each phase. */
   readUserVariable: (name: string) => Promise<unknown>
 }
@@ -480,6 +491,17 @@ export async function withITermPromptSession<T>(
         }
         return ids as string[]
       },
+      readCursorLine: async () => {
+        // The shortest answer the interface gives: one line, of which nothing but the cursor is read.
+        const buffer = await rpc(
+          "get_buffer_request",
+          { session, line_range: { trailing_lines: 1 }, include_styles: false },
+          "get_buffer_response",
+        )
+        const y = object(buffer.cursor, "get_buffer_response.cursor").y
+        if (typeof y !== "string" || !/^\d+$/.test(y)) throw new Error("get_buffer_response names no cursor line")
+        return BigInt(y)
+      },
       readUserVariable: (name) => {
         if (!/^[A-Za-z0-9_]+$/.test(name)) throw new Error(`user variable name ${JSON.stringify(name)} is not plain`)
         return variable(session, `user.${name}`)
@@ -488,6 +510,84 @@ export async function withITermPromptSession<T>(
     const reread = await variable(session, "tty")
     if (reread !== options.tty) {
       throw new Error(`API session TTY changed during the prompt read: expected ${options.tty}, now ${String(reread)}`)
+    }
+    return result
+  })
+}
+
+export interface ITermTabTitleState {
+  readonly windowCount: number
+  readonly tabCount: number
+  readonly tabTitle: string | null
+  readonly presentationName: string | null
+  readonly autoName: string | null
+  readonly terminalIconName: string | null
+  readonly terminalWindowName: string | null
+}
+
+/** Read iTerm2's tab and session title variables on the TTY-matched session via its authenticated protobuf API (#34529). */
+export async function readITermTabTitleState(options: ITermApiSessionOptions): Promise<ITermTabTitleState> {
+  return withITermApiSession(options, async ({ rpc, session, variable }) => {
+    const list = await rpc("list_sessions_request", {}, "list_sessions_response")
+    const windows = array(list.windows, "windows")
+    let tabCount = 0
+    for (const win of windows) {
+      tabCount += array(object(win, "window").tabs, "tabs").length
+    }
+    const readStr = async (name: string): Promise<string | null> => {
+      const value = await variable(session, name)
+      return typeof value === "string" ? value : null
+    }
+    // One question at a time: the connection keeps a single open one.
+    const tabTitle = await readStr("tab.title")
+    const presentationName = await readStr("presentationName")
+    const autoName = await readStr("autoName")
+    const terminalIconName = await readStr("terminalIconName")
+    const terminalWindowName = await readStr("terminalWindowName")
+    const reread = await variable(session, "tty")
+    if (reread !== options.tty) {
+      throw new Error(
+        `API session TTY changed during the tab-title read: expected ${options.tty}, now ${String(reread)}`,
+      )
+    }
+    return {
+      windowCount: windows.length,
+      tabCount,
+      tabTitle,
+      presentationName,
+      autoName,
+      terminalIconName,
+      terminalWindowName,
+    }
+  })
+}
+
+/** The reads iTerm2 OSC 7 needs on the owned TTY-matched session over one authenticated protobuf socket (#34529 21 c). */
+export interface ITermOsc7Session {
+  /** Session's current working directory (`path` variable), or null if absent/non-string. */
+  readPath: () => Promise<string | null>
+  /** A `user.<name>` session variable set via OSC 1337 SetUserVar (fence + route control). */
+  readUserVariable: (name: string) => Promise<unknown>
+}
+
+export async function withITermOsc7Session<T>(
+  options: { tty: string; onReply?: (bytes: Uint8Array) => void; deadlineMs: number },
+  work: (session: ITermOsc7Session) => Promise<T>,
+): Promise<T> {
+  return withITermApiSession(options, async ({ session, variable }) => {
+    const result = await work({
+      readPath: async () => {
+        const value = await variable(session, "path")
+        return typeof value === "string" && value.length > 0 ? value : null
+      },
+      readUserVariable: (name) => {
+        if (!/^[A-Za-z0-9_]+$/.test(name)) throw new Error(`user variable name ${JSON.stringify(name)} is not plain`)
+        return variable(session, `user.${name}`)
+      },
+    })
+    const reread = await variable(session, "tty")
+    if (reread !== options.tty) {
+      throw new Error(`API session TTY changed during the OSC 7 read: expected ${options.tty}, now ${String(reread)}`)
     }
     return result
   })

@@ -873,6 +873,16 @@ export async function prepareCollectedRun(
   }
   const { kind, id, version } = loaded.subject
   const os = loaded.subject.os ?? "unknown"
+  if (
+    kind === "term" &&
+    id === "xterm" &&
+    loaded.nonDefaultSetting?.setting === "configureFlag" &&
+    loaded.nonDefaultSetting.value === "--enable-trace"
+  ) {
+    throw new Error(
+      `${source}: xterm --enable-trace run is a control-only build and can never be placed as xterm's result`,
+    )
+  }
   if (kind === "term" && id === "alacritty" && os === "linux" && !loaded.subject.mux) {
     // A roundtrip query grade means the independent clipboard already witnessed the write.
     // It is therefore a second measurement of the same read, unlike a write-stage failure.
@@ -1264,10 +1274,21 @@ function preflightOwnershipReceipt(
 function preflightLinuxCompletionReceipt(source: string, run: LoadedRun): void {
   if ((run.subject.kind !== "term" && run.subject.kind !== "mux") || !isLinux(run.subject.os)) return
   const hostPath = join(dirname(source), RECEIPT_BESIDE_RUN)
+  let hostReceipt: unknown
   try {
-    if (existsSync(hostPath)) JSON.parse(readFileSync(hostPath, "utf8"))
+    if (existsSync(hostPath)) hostReceipt = JSON.parse(readFileSync(hostPath, "utf8"))
   } catch (cause) {
     throw new Error(`Cannot read/parse Linux host-measured.json receipt ${hostPath}`, { cause })
+  }
+  if (
+    run.subject.kind === "term" &&
+    run.subject.id === "xterm" &&
+    isRecord(hostReceipt) &&
+    hostReceipt.preset === "trace"
+  ) {
+    throw new Error(
+      `${source}: xterm --enable-trace run is a control-only build and can never be placed as xterm's result`,
+    )
   }
   const cure = "; Linux and hosted launcher outputs remain private until Phase 3 provides their corpus route"
   const path = join(dirname(source), "run-receipt.json")

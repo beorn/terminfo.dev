@@ -11,6 +11,7 @@ import {
   queryCursorStyle,
   focusWithPlainKeyReadback,
   decrpmReading,
+  declaredUntestableResult,
   notTestedResult,
   recognizedNotTestedResult,
   parserStateResult,
@@ -21,6 +22,7 @@ import {
   queryDecrpm,
   type DecrpmPs,
 } from "./helpers.ts"
+import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import {
   captureRegionCallbackResult,
   captureStabilityPair,
@@ -83,6 +85,7 @@ function headlessSavedCursor(
   displaced: { row: number; col: number },
   save: string,
   restore: string,
+  tested = restore,
 ): ProbeCallbackResult {
   ctx.feed(`\x1b[${initial.row};${initial.col}H`)
   const setup = ctx.getCursor()
@@ -116,10 +119,13 @@ function headlessSavedCursor(
   }
   ctx.feed(restore)
   const final = ctx.getCursor()
-  return parserStateResult(
-    final.y === initial.row - 1 && final.x === initial.col - 1,
-    `saved cursor returns to row ${initial.row - 1}, col ${initial.col - 1}`,
-    { setup, displaced: displacedPosition, final },
+  return decidedOn(
+    { sent: tested, read: final },
+    parserStateResult(
+      final.y === initial.row - 1 && final.x === initial.col - 1,
+      `saved cursor returns to row ${initial.row - 1}, col ${initial.col - 1}`,
+      { setup, displaced: displacedPosition, final },
+    ),
   )
 }
 
@@ -129,6 +135,7 @@ async function appSavedCursor(
   displaced: { row: number; col: number },
   save: string,
   restore: string,
+  tested = restore,
 ): Promise<ProbeCallbackResult> {
   ctx.write(`\x1b[${initial.row};${initial.col}H`)
   const setup = await ctx.queryCursorPosition()
@@ -190,6 +197,7 @@ async function appSavedCursor(
           kind: pass ? "positive" : "negative",
           expected: `saved cursor returns to ${initial.row};${initial.col} after measured displacement`,
           observed: response,
+          [DECIDED_ON]: { sent: tested, read: final },
         },
       ],
     }
@@ -198,8 +206,158 @@ async function appSavedCursor(
   }
 }
 
+function decScreenWithoutCursorStyle(ctx: LibProbeSource): boolean {
+  const id = ctx.runtimeIdentity
+  if (id?.kind !== "js" || id.runtimeFormat !== "js" || id.engineVersion !== "0.17.1") return false
+  const source = id.integrity
+  // Both Screen interfaces expose cursor position and visibility. Neither stores a cursor shape.
+  return (
+    source.kind === "source" &&
+    source.cleanTree === true &&
+    source.repository === "git@github.com:beorn/vterm.git" &&
+    source.sharedTreeOid === "946dd90f916da9221c00ba3428d9e34dacb16725" &&
+    ((ctx.backendName === "vt100" && source.treeOid === "9c50019802c9662a0178b6f32c74f56abd7b8dc7") ||
+      (ctx.backendName === "vt220" && source.treeOid === "7195720d6b2adca146a8f8b735c56031f2de1ff1"))
+  )
+}
 /** The reason for a reverse-wrap No when the backspace goes back with mode 45 set and reset alike. */
 const REVERSES_EITHER_WAY = "Backspace reversed the wrap with mode 45 reset too; mode 45 does not switch it"
+
+type ReverseWrapHardPlace = "last column" | "after text"
+type ReverseWrapDecidedBy = "wrapped line" | "line break" | "both"
+type ReverseWrapPos = { row: number; col: number }
+
+function classifyReverseWrap(
+  cols: number,
+  hardTextLength: number,
+  hardRows: readonly [top: number, bottom: number],
+  readings: {
+    wrappedSet: ReverseWrapPos
+    wrappedReset: ReverseWrapPos
+    hardSet: ReverseWrapPos
+    hardReset: ReverseWrapPos
+  },
+): {
+  outcome: "supported" | "unsupported" | "inconclusive"
+  decidedBy?: ReverseWrapDecidedBy
+  hardPlace?: ReverseWrapHardPlace
+  note?: string
+  decidedReading?: "wrappedSet" | "wrappedReset" | "hardReset"
+} {
+  const [hardTopRow, hardBottomRow] = hardRows
+  const classifyWrapped = (pos: ReverseWrapPos): "back" | "stayed" | "other" => {
+    if (pos.row === 1 && pos.col === cols) return "back"
+    if (pos.row === 2 && pos.col === 1) return "stayed"
+    return "other"
+  }
+  const classifyHard = (
+    pos: ReverseWrapPos,
+  ): { kind: "back"; place: ReverseWrapHardPlace } | { kind: "stayed" } | { kind: "other" } => {
+    if (pos.row === hardTopRow && pos.col === cols) return { kind: "back", place: "last column" }
+    if (pos.row === hardTopRow && pos.col === hardTextLength + 1) return { kind: "back", place: "after text" }
+    if (pos.row === hardBottomRow && pos.col === 1) return { kind: "stayed" }
+    return { kind: "other" }
+  }
+
+  const wSet = classifyWrapped(readings.wrappedSet)
+  const wReset = classifyWrapped(readings.wrappedReset)
+  const wrappedCase =
+    wSet === "other" || wReset === "other"
+      ? "other"
+      : wSet === "back" && wReset === "stayed"
+        ? "switched"
+        : wSet === "stayed" && wReset === "back"
+          ? "reversed"
+          : wSet === "back" && wReset === "back"
+            ? "always-back"
+            : "always-stay"
+
+  const hSet = classifyHard(readings.hardSet)
+  const hReset = classifyHard(readings.hardReset)
+  let hardPlace: ReverseWrapHardPlace | undefined
+  let hardCase: "switched" | "reversed" | "always-back" | "always-stay" | "other"
+  if (hSet.kind === "other" || hReset.kind === "other") {
+    hardCase = "other"
+  } else if (hSet.kind === "back" && hReset.kind === "stayed") {
+    hardCase = "switched"
+    hardPlace = hSet.place
+  } else if (hSet.kind === "stayed" && hReset.kind === "back") {
+    hardCase = "reversed"
+    hardPlace = hReset.place
+  } else if (hSet.kind === "back" && hReset.kind === "back") {
+    if (hSet.place === hReset.place) {
+      hardCase = "always-back"
+      hardPlace = hSet.place
+    } else {
+      hardCase = "other"
+    }
+  } else {
+    hardCase = "always-stay"
+  }
+
+  if (wrappedCase === "reversed" || hardCase === "reversed") {
+    const where =
+      wrappedCase === "reversed" && hardCase === "reversed"
+        ? "both the wrapped line and the line break"
+        : wrappedCase === "reversed"
+          ? "the wrapped line"
+          : "the line break"
+    return {
+      outcome: "inconclusive",
+      ...(hardPlace && { hardPlace }),
+      note: `With mode 45 reset the cursor went back and with it set it stayed on ${where}`,
+    }
+  }
+
+  if (wrappedCase === "other" || hardCase === "other") {
+    const where =
+      wrappedCase === "other" && hardCase === "other"
+        ? "both the wrapped line and the line break"
+        : wrappedCase === "other"
+          ? "the wrapped line"
+          : "the line break"
+    return {
+      outcome: "inconclusive",
+      ...(hardPlace && { hardPlace }),
+      note: `Cursor landed at an unexpected position on ${where}`,
+    }
+  }
+
+  if (wrappedCase === "switched" || hardCase === "switched") {
+    const decidedBy: ReverseWrapDecidedBy =
+      wrappedCase === "switched" && hardCase === "switched"
+        ? "both"
+        : wrappedCase === "switched"
+          ? "wrapped line"
+          : "line break"
+    return { outcome: "supported", decidedBy, ...(hardPlace && { hardPlace }) }
+  }
+
+  if (wrappedCase === "always-back" && hardCase === "always-stay") {
+    return { outcome: "unsupported", note: REVERSES_EITHER_WAY, decidedReading: "wrappedReset" }
+  }
+  if (wrappedCase === "always-back" && hardCase === "always-back") {
+    return {
+      outcome: "unsupported",
+      ...(hardPlace && { hardPlace }),
+      note: "Backspace went back with mode 45 reset too on both a wrapped line and a line break; mode 45 does not switch it",
+      decidedReading: "wrappedReset",
+    }
+  }
+  if (wrappedCase === "always-stay" && hardCase === "always-back") {
+    return {
+      outcome: "unsupported",
+      ...(hardPlace && { hardPlace }),
+      note: "Backspace crossed the line break with mode 45 reset too and never reversed the wrap; mode 45 does not switch it",
+      decidedReading: "hardReset",
+    }
+  }
+  return {
+    outcome: "unsupported",
+    note: "Backspace stayed at column 1 with mode 45 set and reset on both a wrapped line and a line break",
+    decidedReading: "wrappedSet",
+  }
+}
 
 export const cursorProbes: ProbeDefinition[] = [
   // CUP — cursor absolute position (1-based params → 0-based termless)
@@ -521,10 +679,27 @@ export const cursorProbes: ProbeDefinition[] = [
     ...probe(
       "cursor.shape",
       (ctx) => {
-        ctx.feed("\x1b[6 q")
-        const style = ctx.getCursor().style
-        if (style === null) return notTestedResult("Cursor style readback is unavailable after CSI 6 SP q", { style })
-        return parserStateResult(style === "beam", "DECSCUSR reports a beam cursor after CSI 6 SP q", { style })
+        try {
+          ctx.feed("\x1b[2 q")
+          const block = ctx.getCursor().style
+          ctx.feed("\x1b[6 q")
+          const style = ctx.getCursor().style
+          ctx.feed("\x1b[4 q")
+          const underline = ctx.getCursor().style
+          const state = { block, style, underline }
+          if (block === null && style === null && underline === null && decScreenWithoutCursorStyle(ctx)) {
+            return declaredUntestableResult(
+              ctx.backendName +
+                ".js reports cursor position and visibility. The app draws the cursor and chooses its shape.",
+              state,
+            )
+          }
+          if (style === null || block !== "block" || underline !== "underline")
+            return notTestedResult("Could not read the beam between the block and underline controls", state)
+          return parserStateResult(style === "beam", "DECSCUSR reports a beam cursor after CSI 6 SP q", state)
+        } finally {
+          ctx.feed("\x1b[0 q")
+        }
       },
       async (ctx) => {
         ctx.write("\x1b[6 q")
@@ -624,14 +799,13 @@ export const cursorProbes: ProbeDefinition[] = [
           // The hidden cursor is the control every shape is read against: a picture that looks like it shows nothing.
           const unseen = same(hidden, block) || same(hidden, bar) || same(hidden, underline)
           const sameShape = same(bar, block) || same(bar, underline)
-          const status =
-            !same(madeUp, block)
-              ? "probe-invalid"
-              : unseen || !same(bar, barAgain) || (sameShape && focusRefusal !== null)
-                ? "probe-todo"
-                : sameShape
-                  ? "unsupported"
-                  : "supported"
+          const status = !same(madeUp, block)
+            ? "probe-invalid"
+            : unseen || !same(bar, barAgain) || (sameShape && focusRefusal !== null)
+              ? "probe-todo"
+              : sameShape
+                ? "unsupported"
+                : "supported"
           const pixelNote =
             status === "probe-invalid"
               ? "Made-up cursor style 98 changed the steady block; the probe controls are invalid"
@@ -849,7 +1023,7 @@ export const cursorProbes: ProbeDefinition[] = [
   {
     ...probe(
       "cursor.ansi-save",
-      (ctx) => headlessSavedCursor(ctx, { row: 3, col: 5 }, { row: 10, col: 15 }, "\x1b[s", "\x1b[u"),
+      (ctx) => headlessSavedCursor(ctx, { row: 3, col: 5 }, { row: 10, col: 15 }, "\x1b[s", "\x1b[u", "\x1b[s"),
       async (ctx) => {
         if (!Number.isSafeInteger(ctx.rows) || !Number.isSafeInteger(ctx.cols) || ctx.rows < 10 || ctx.cols < 15) {
           return {
@@ -863,7 +1037,7 @@ export const cursorProbes: ProbeDefinition[] = [
             ],
           }
         }
-        return appSavedCursor(ctx, { row: 3, col: 5 }, { row: 10, col: 15 }, "\x1b[s", "\x1b[u")
+        return appSavedCursor(ctx, { row: 3, col: 5 }, { row: 10, col: 15 }, "\x1b[s", "\x1b[u", "\x1b[s")
       },
     ),
     termNeedsGeometry: true,
@@ -930,7 +1104,8 @@ export const cursorProbes: ProbeDefinition[] = [
         const cols = ctx.cols
         const rows = ctx.getScrollback().screenLines
         const expected =
-          "Backspace reverses a wrap across the measured row width with mode 45 set, and stays put with it reset"
+          "Backspace goes back to the previous line with mode 45 set, and stays at the start of the current line with it reset, " +
+          "on a wrapped line or a hard line break"
         if (!Number.isSafeInteger(cols) || cols < 2 || !Number.isSafeInteger(rows) || rows < 2) {
           return parserStateResult(
             null,
@@ -939,8 +1114,13 @@ export const cursorProbes: ProbeDefinition[] = [
             "Measured grid needs two rows and at least two columns",
           )
         }
+        const hardText = cols >= 5 ? "ABC" : "A"
+        const hardRows: readonly [number, number] = rows >= 6 ? [5, 6] : [1, 2]
+        const [hardTopRow, hardBottomRow] = hardRows
+        const hardCup = hardTopRow === 1 ? "\x1b[H" : `\x1b[${hardTopRow};1H`
         const originallyAutoWrap = ctx.getMode("autoWrap")
         try {
+          // 1. Wrapped line with mode 45 set.
           ctx.feed("\x1b[?7h") // enable auto-wrap
           ctx.feed("\x1b[?45h") // enable reverse wrap
           ctx.feed("\x1b[H")
@@ -958,14 +1138,10 @@ export const cursorProbes: ProbeDefinition[] = [
               "Second-row displacement was not measured",
             )
           }
-          ctx.feed("\x08\x08") // first reaches col 0; second must reverse-wrap
+          ctx.feed("\x08\x08") // first reaches col 0; second checks reverse-wrap
           const cursor = ctx.getCursor()
-          if (cursor.y !== 0 || cursor.x !== cols - 1) {
-            return parserStateResult(false, expected, { cols, start, wrapped, cursor })
-          }
-          // The control: the same two backspaces with the mode reset. A backspace that goes back either
-          // way is not switched by mode 45 (Kitty 0.51.1, tmux 3.8 and GNU Screen 5.0.3 read Supported
-          // without it, #44175).
+
+          // 2. Wrapped line with mode 45 reset.
           ctx.feed("\x1b[?45l")
           ctx.feed("\x1b[H")
           ctx.feed("A".repeat(cols) + "B")
@@ -980,10 +1156,82 @@ export const cursorProbes: ProbeDefinition[] = [
           }
           ctx.feed("\x08\x08")
           const held = ctx.getCursor()
-          const state = { cols, start, wrapped, cursor, rewrapped, held }
-          if (held.y === 1 && held.x === 0) return parserStateResult(true, expected, state)
-          if (held.y === 0 && held.x === cols - 1) return parserStateResult(false, expected, state, REVERSES_EITHER_WAY)
-          return parserStateResult(null, expected, state, "With mode 45 reset the cursor was at neither place")
+
+          // 3. Hard line break (CR LF) with mode 45 set, on rows of its own when the screen fits.
+          ctx.feed("\x1b[?45h")
+          ctx.feed(`\x1b[2J${hardCup}`)
+          ctx.feed(`${hardText}\r\n`)
+          const hardBreakSet = ctx.getCursor()
+          if (hardBreakSet.y !== hardBottomRow - 1 || hardBreakSet.x !== 0) {
+            return parserStateResult(
+              null,
+              expected,
+              { cols, start, wrapped, cursor, rewrapped, held, hardText, hardRows, hardBreakSet },
+              `Hard line break did not reach row ${hardBottomRow} column 1 with mode 45 set`,
+            )
+          }
+          ctx.feed("\x08")
+          const hardSet = ctx.getCursor()
+
+          // 4. Hard line break (CR LF) with mode 45 reset.
+          ctx.feed("\x1b[?45l")
+          ctx.feed(`\x1b[2J${hardCup}`)
+          ctx.feed(`${hardText}\r\n`)
+          const hardBreakReset = ctx.getCursor()
+          if (hardBreakReset.y !== hardBottomRow - 1 || hardBreakReset.x !== 0) {
+            return parserStateResult(
+              null,
+              expected,
+              {
+                cols,
+                start,
+                wrapped,
+                cursor,
+                rewrapped,
+                held,
+                hardText,
+                hardRows,
+                hardBreakSet,
+                hardSet,
+                hardBreakReset,
+              },
+              `Hard line break did not reach row ${hardBottomRow} column 1 with mode 45 reset`,
+            )
+          }
+          ctx.feed("\x08")
+          const hardReset = ctx.getCursor()
+
+          const verdict = classifyReverseWrap(cols, hardText.length, hardRows, {
+            wrappedSet: { row: cursor.y + 1, col: cursor.x + 1 },
+            wrappedReset: { row: held.y + 1, col: held.x + 1 },
+            hardSet: { row: hardSet.y + 1, col: hardSet.x + 1 },
+            hardReset: { row: hardReset.y + 1, col: hardReset.x + 1 },
+          })
+          const state = {
+            cols,
+            start,
+            wrapped,
+            cursor,
+            rewrapped,
+            held,
+            hardText,
+            hardRows,
+            hardBreakSet,
+            hardSet,
+            hardBreakReset,
+            hardReset,
+            ...(verdict.hardPlace && { hardPlace: verdict.hardPlace }),
+            ...(verdict.decidedBy && { decidedBy: verdict.decidedBy }),
+          }
+          if (verdict.outcome === "supported") return parserStateResult(true, expected, state)
+          if (verdict.outcome === "inconclusive") return parserStateResult(null, expected, state, verdict.note)
+          const deciding =
+            verdict.decidedReading === "wrappedReset"
+              ? { sent: "\x1b[?45l", read: held }
+              : verdict.decidedReading === "hardReset"
+                ? { sent: "\x1b[?45l", read: hardReset }
+                : { sent: "\x1b[?45h", read: cursor }
+          return decidedOn(deciding, parserStateResult(false, expected, state, verdict.note))
         } finally {
           ctx.feed("\x1b[?45l")
           // Unknown mode metadata cannot determine the state to restore.
@@ -992,8 +1240,8 @@ export const cursorProbes: ProbeDefinition[] = [
       },
       async (ctx) => {
         const expected =
-          "Backspace from column 1 of row 2 reverses the wrap to the last column of row 1 with mode 45 set, " +
-          "and stays at column 1 of row 2 with it reset"
+          "Backspace goes back to the previous line with mode 45 set, and stays at the start of the current line with it reset, " +
+          "on a wrapped line or a hard line break"
         if (!Number.isSafeInteger(ctx.rows) || !Number.isSafeInteger(ctx.cols) || ctx.rows < 2 || ctx.cols < 2) {
           return {
             pass: false,
@@ -1007,31 +1255,47 @@ export const cursorProbes: ProbeDefinition[] = [
           }
         }
         const cols = ctx.cols
+        const hardText = cols >= 5 ? "ABC" : "A"
+        const hardRows: readonly [number, number] = ctx.rows >= 6 ? [5, 6] : [1, 2]
+        const [hardTopRow, hardBottomRow] = hardRows
+        const hardCup = hardTopRow === 1 ? "\x1b[H" : `\x1b[${hardTopRow};1H`
         const measured: Array<{ step: string; report: { row: number; col: number } | null }> = []
         const ask = async (step: string) => {
           const pos = await ctx.queryCursorPosition()
           measured.push({ step, report: pos })
           return pos
         }
-        const inconclusive = (note?: string): ProbeCallbackResult =>
+        const serialize = (extra?: { hardPlace?: ReverseWrapHardPlace; decidedBy?: ReverseWrapDecidedBy }) =>
+          JSON.stringify({
+            measured,
+            hardRows,
+            ...(extra?.hardPlace && { hardPlace: extra.hardPlace }),
+            ...(extra?.decidedBy && { decidedBy: extra.decidedBy }),
+          })
+        const inconclusive = (
+          note?: string,
+          extra?: { hardPlace?: ReverseWrapHardPlace; decidedBy?: ReverseWrapDecidedBy },
+        ): ProbeCallbackResult =>
           !note
             ? {
-                response: JSON.stringify({ measured }),
+                response: serialize(extra),
                 ...replyFailure(
                   "no parsable cursor position reply; the public projection returned null and retained no bytes",
                 ),
               }
             : {
                 pass: false,
-                response: JSON.stringify({ measured }),
+                response: serialize(extra),
                 observation: {
                   outcome: "inconclusive" as const,
-                  ...(note ? { reason: "insufficient-evidence" as const, note } : { reason: "no-response" as const }),
+                  reason: "insufficient-evidence" as const,
+                  note,
                   assertionType: "query_reply" as const,
                 },
               }
         ctx.write("\x1b[?45h") // enable reverse wrap
         try {
+          // 1. Wrapped line with mode 45 set.
           ctx.write("\x1b[?7h") // reverse wrap is only observable with auto-wrap on
           ctx.write("\x1b[H")
           const home = await ask("home")
@@ -1043,24 +1307,11 @@ export const cursorProbes: ProbeDefinition[] = [
           if (wrapped.row !== 2 || wrapped.col !== 2) {
             return inconclusive("Deferred wrap was not reported at 2;2")
           }
-          ctx.write("\x08\x08") // first backspace to column 1; second must reverse-wrap
+          ctx.write("\x08\x08") // first backspace to column 1; second checks reverse-wrap
           const reverted = await ask("reverted")
           if (!reverted) return inconclusive()
-          const unsupported = (note: string): ProbeCallbackResult => {
-            const response = JSON.stringify({ measured })
-            return {
-              pass: false,
-              response,
-              observation: { outcome: "unsupported", assertionType: "query_reply", note },
-              assertions: [{ assertionType: "query_reply" as const, kind: "negative", expected, observed: response }],
-            }
-          }
-          if (reverted.row !== 1 || reverted.col !== cols) {
-            return unsupported("Measured wrap was not reversed to row 1 column " + cols)
-          }
-          // The control: the same two backspaces with the mode reset. A backspace that goes back either
-          // way is not switched by mode 45 (Kitty 0.51.1, tmux 3.8 and GNU Screen 5.0.3 read Supported
-          // without it, #44175).
+
+          // 2. Wrapped line with mode 45 reset.
           ctx.write("\x1b[?45l")
           ctx.write("\x1b[H")
           ctx.write("A".repeat(cols) + "B")
@@ -1072,16 +1323,76 @@ export const cursorProbes: ProbeDefinition[] = [
           ctx.write("\x08\x08")
           const held = await ask("held")
           if (!held) return inconclusive()
-          if (held.row === 1 && held.col === cols) return unsupported(REVERSES_EITHER_WAY)
-          if (held.row !== 2 || held.col !== 1) {
-            return inconclusive("With mode 45 reset the cursor was reported at neither 2;1 nor 1;" + cols)
+
+          // 3. Hard line break (CR LF) with mode 45 set, on rows of its own when the screen fits.
+          ctx.write("\x1b[?45h")
+          ctx.write(`\x1b[2J${hardCup}`)
+          ctx.write(`${hardText}\r\n`)
+          const hardBreakSet = await ask("hard-break-set")
+          if (!hardBreakSet) return inconclusive()
+          if (hardBreakSet.row !== hardBottomRow || hardBreakSet.col !== 1) {
+            return inconclusive(`Hard line break was not reported at ${hardBottomRow};1 with mode 45 set`)
           }
-          const response = JSON.stringify({ measured })
+          ctx.write("\x08")
+          const hardReverted = await ask("hard-reverted")
+          if (!hardReverted) return inconclusive()
+
+          // 4. Hard line break (CR LF) with mode 45 reset.
+          ctx.write("\x1b[?45l")
+          ctx.write(`\x1b[2J${hardCup}`)
+          ctx.write(`${hardText}\r\n`)
+          const hardBreakReset = await ask("hard-break-reset")
+          if (!hardBreakReset) return inconclusive()
+          if (hardBreakReset.row !== hardBottomRow || hardBreakReset.col !== 1) {
+            return inconclusive(`Hard line break was not reported at ${hardBottomRow};1 with mode 45 reset`)
+          }
+          ctx.write("\x08")
+          const hardHeld = await ask("hard-held")
+          if (!hardHeld) return inconclusive()
+
+          const verdict = classifyReverseWrap(cols, hardText.length, hardRows, {
+            wrappedSet: reverted,
+            wrappedReset: held,
+            hardSet: hardReverted,
+            hardReset: hardHeld,
+          })
+          const extra = {
+            ...(verdict.hardPlace && { hardPlace: verdict.hardPlace }),
+            ...(verdict.decidedBy && { decidedBy: verdict.decidedBy }),
+          }
+          if (verdict.outcome === "inconclusive") return inconclusive(verdict.note, extra)
+          const response = serialize(extra)
+          if (verdict.outcome === "supported") {
+            return {
+              pass: true,
+              response,
+              observation: { outcome: "supported", assertionType: "query_reply" },
+              assertions: [{ assertionType: "query_reply" as const, kind: "positive", expected, observed: response }],
+            }
+          }
+          const deciding =
+            verdict.decidedReading === "wrappedReset"
+              ? { sent: "\x1b[?45l", read: held }
+              : verdict.decidedReading === "hardReset"
+                ? { sent: "\x1b[?45l", read: hardHeld }
+                : { sent: "\x1b[?45h", read: reverted }
           return {
-            pass: true,
+            pass: false,
             response,
-            observation: { outcome: "supported", assertionType: "query_reply" },
-            assertions: [{ assertionType: "query_reply" as const, kind: "positive", expected, observed: response }],
+            observation: {
+              outcome: "unsupported",
+              assertionType: "query_reply",
+              ...(verdict.note && { note: verdict.note }),
+            },
+            assertions: [
+              {
+                assertionType: "query_reply" as const,
+                kind: "negative",
+                expected,
+                observed: response,
+                [DECIDED_ON]: deciding,
+              },
+            ],
           }
         } finally {
           ctx.write("\x1b[?45l") // disable reverse wrap after the query, including errors
@@ -1531,64 +1842,13 @@ export const cursorProbes: ProbeDefinition[] = [
             ],
           }
         }
-        if (adapter) {
-          const verdict = await captureRegionCallbackResult(
-            ctx,
-            "cursor.cup-scroll-region",
-            CURSOR_CUP_SCROLL_REGION_READBACK,
-          )
-          if (verdict) return verdict
-          try {
-            // Control: label physical rows 1, 5 and 15 with no scroll region or origin mode, and
-            // reset DECOM and margins explicitly so a carried-in mode cannot contaminate the control.
-            ctx.write("\x1b[?6l")
-            ctx.write("\x1b[r")
-            ctx.write("\x1b[0m\x1b[2J\x1b[H")
-            ctx.write("\x1b[1;1HR01")
-            ctx.write("\x1b[5;1HR05")
-            ctx.write("\x1b[15;1HR15")
-            const control = await ctx.capture!({
-              role: "control",
-              label: "Physical row markers R01/R05/R15 with no DECOM or scroll region",
-            })
-            // Target: region rows 5-15 with DECOM; CUP 1;1 and CUP 11;1 are region-relative.
-            ctx.write("\x1b[2J")
-            ctx.write("\x1b[5;15r")
-            ctx.write("\x1b[?6h")
-            ctx.write("\x1b[1;1H<")
-            ctx.write("\x1b[11;1H>")
-            const relativeCpr = await ctx.queryCursorPosition()
-            const target = await ctx.capture!({
-              role: "target",
-              label: "DECOM region rows 5-15: marker < at CUP 1;1 and > at CUP 11;1",
-            })
-            const observed = JSON.stringify({
-              rows: ctx.rows,
-              cols: ctx.cols,
-              region: "5-15",
-              cursorMarkers: ["1;1", "11;1"],
-              relativeCpr,
-              control: control.label,
-              target: target.label,
-            })
-            return {
-              pass: false,
-              response: observed,
-              observation: {
-                outcome: "inconclusive",
-                reason: "insufficient-evidence",
-                assertionType: "screenshot",
-                screenshotRef: target.ref,
-                frames: [control, target],
-                note: "Control marks physical rows 1, 5 and 15; the target places a marker at DECOM region-relative rows 1 and 11. No same-run check decides whether those markers land on physical rows 5 and 15, and CPR stays region-relative so it cannot prove the physical row",
-              },
-            }
-          } finally {
-            ctx.write("\x1b[?6l")
-            ctx.write("\x1b[r")
-            ctx.write("\x1b[0m\x1b[2J\x1b[H")
-          }
-        }
+        // Null only when the run has no reader at all; then the cursor reports below are all there is.
+        const verdict = await captureRegionCallbackResult(
+          ctx,
+          "cursor.cup-scroll-region",
+          CURSOR_CUP_SCROLL_REGION_READBACK,
+        )
+        if (verdict) return verdict
         const rows = ctx.rows
         const measured: Array<{ step: string; report: { row: number; col: number } | null }> = []
         const ask = async (step: string) => {

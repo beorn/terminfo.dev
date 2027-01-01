@@ -33,6 +33,7 @@ function reportingSource(backendName: "vt100" | "vt220", records: readonly RegEx
       if (text.includes("\x1b[0m")) bold = false
       if (text.includes("\x1b[1m")) bold = true
       for (const record of records) if (record.test(text)) report.push({ kind: "osc", code: "5522" })
+      if (text.startsWith("\x1b]1234567;")) report.push({ kind: "osc", code: "1234567" })
     },
     feedCapture: (text) => {
       fed.push(text)

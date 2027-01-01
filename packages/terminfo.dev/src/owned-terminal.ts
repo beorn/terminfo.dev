@@ -24,6 +24,7 @@ import {
   type TerminalScrollbackReading,
   type TermProbeSource,
 } from "@terminfo/probe-defs"
+import { createLinuxKittyMuxViewportDriver, readMuxViewportHold } from "./mux-viewport-hold.ts"
 import { readTerminalChildEnvironment, type TerminalChildEnvironment } from "./terminal-child-environment.ts"
 import {
   ITERM_PROMPT_FEATURES,
@@ -58,8 +59,10 @@ import {
   clipboardReadDefault,
   createLinuxClipboardAdapter,
   isClipboardApp,
-  type LinuxClipboardAdapter,
+  readOwnedPaneMarks,
+  type ClipboardAdapter,
 } from "./linux-clipboard.ts"
+import { herdrReadsMark } from "./herdr-output.ts"
 import { readLinuxKittyScrollback } from "./linux-kitty-text.ts"
 import { ownedHistoryReceipt, ttyName } from "./owned-history-receipt.ts"
 import {
@@ -75,11 +78,18 @@ import {
   type CmuxReadFacts,
   readOwnedCmuxHistory,
 } from "./cmux-owned-history.ts"
-import { assertWriteAllowed, wasCollectorOpenedControllingTTY } from "./tty.ts"
+import { assertWriteAllowed, readInjectedOutcome, wasCollectorOpenedControllingTTY } from "./tty.ts"
 import {
   ALACRITTY_0_17_VIEWPORT_ROUTE,
+  WINDOWS_CONHOST_VIEWPORT_ROUTE,
   GHOSTTY_1_4_VIEWPORT_ROUTE,
+  HOSTED_PAGE_ROUTES,
+  WARP_WHEEL_VIEWPORT_ROUTE,
+  monitoredViewportKey,
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
+  LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
+  LINUX_KITTY_HOLD_ROUTE,
+  LINUX_WEZTERM_HOLD_ROUTE,
   XTERM_411_VIEWPORT_ROUTE,
   ScrollbackReadingUnavailable,
   type InputFixture,
@@ -116,8 +126,18 @@ import {
   type TerminalTextApp,
   type TerminalTextRead,
 } from "./darwin-terminal-text.ts"
+import { windowsClipboard, type OwnedConsole } from "./windows-clipboard.ts"
 import { readConsoleGeometry } from "./windows-console-geometry.ts"
-import { readITermCells, readITermLinks, withITermPromptSession, type ITermLinkRead } from "./iterm2-protocol.ts"
+import {
+  readITermCells,
+  readITermLinks,
+  readITermTabTitleState,
+  withITermOsc7Session,
+  withITermPromptSession,
+  type ITermLinkRead,
+  type ITermTabTitleState,
+} from "./iterm2-protocol.ts"
+import { readITermOsc7, readMacOsc7 } from "./mac-osc7.ts"
 import { GHOSTTY_1_4_VIEWPORT_ACTIONS, ghosttyOwnedCwd, ghosttyViewportInput } from "./ghostty-applescript.ts"
 import {
   HOSTED_WINDOWS_EXECUTABLE,
@@ -133,6 +153,7 @@ import {
   assertOwnedTerminalWindow,
   createTerminalAppTabTitleReader,
   terminalAppOwnedCwd,
+  terminalAppOwnedDocument,
 } from "./terminal-app-window.ts"
 import {
   assertOwnedProcess,
@@ -401,8 +422,18 @@ export interface OwnedTerminal {
   readonly historyControl?: () => TerminalHistoryControl | undefined
   readonly resetScrollback?: TermProbeSource["resetScrollback"]
   readonly readTitle?: TermProbeSource["readTitle"]
+  /** Hosted macOS OSC 0/1 title reader using each app's exact osc2-title route without System Events (#34529 Piece 14). */
+  readonly readMacWindowTitle?: TermProbeSource["readTitle"]
+  /** Hosted macOS outer window title (kCGWindowName) for editor apps whose readMacWindowTitle reads terminal.name (#34529). */
+  readonly readMacOuterWindowTitle?: TermProbeSource["readTitle"]
+  /** Hosted macOS iTerm2 protobuf tab/session title reader (#34529 Piece 14). */
+  readonly readITermTabTitleState?: () => Promise<ITermTabTitleState>
   readonly titleRereads?: TermProbeSource["titleRereads"]
   readonly readMuxProgress?: TermProbeSource["readMuxProgress"]
+  readonly readMuxClient?: TermProbeSource["readMuxClient"]
+  readonly readMuxViewportHold?: (
+    ctx: Pick<TermProbeSource, "rows" | "cols" | "write" | "queryCursorPosition">,
+  ) => Promise<import("@terminfo/probe-defs").MuxViewportHoldReading>
   readonly readTermFeatures?: TermProbeSource["readTermFeatures"]
   readonly readProgramResumeToken?: TermProbeSource["readProgramResumeToken"]
   /**
@@ -414,6 +445,7 @@ export interface OwnedTerminal {
     featureId: string,
     write: (text: string) => void,
     recordCapture: (captured: unknown) => void,
+    paneWindow?: Pick<TermProbeSource, "readSystemSize" | "input">,
   ) => ReturnType<NonNullable<TermProbeSource["readAppSemanticState"]>>
   /** When present, only these rows consume this owner's reader; other rows retain their term callbacks. */
   readonly appSemanticStateFeatures?: ReadonlySet<string>
@@ -429,6 +461,8 @@ export interface OwnedTerminal {
    * A hosted arm measures the receipt-named app in this collector's process ancestry; the owned-process
    * arm takes the owner that assertOwnedProcess proved. Absent on every other arm. */
   readonly appPid?: number
+  /** The verified controlling TTY of this tab on macOS, when bound on Darwin. */
+  readonly tabTty?: string
   /** Window identity already proved by this arm's launch/owner evidence. */
   readonly expectedWindowId?: number
   /** Legacy hosted arms retain their census policy; new PID-only routes require a unique window. */
@@ -448,7 +482,7 @@ export interface OwnedTerminal {
   readonly captureChromeBand?: CaptureChromeBand
   /** The hosted app's declared wait after launch, before the first probe (37225). Absent: no wait. */
   readonly launchSettle?: LaunchSettle
-  readonly clipboard?: LinuxClipboardAdapter | Awaited<ReturnType<typeof createDarwinClipboardAdapter>>
+  readonly clipboard?: ClipboardAdapter | Awaited<ReturnType<typeof createDarwinClipboardAdapter>>
   /** One verified attachment carrier for both platforms; clipboard is only a Linux adapter. */
   readonly muxAttachmentProof?: MuxAttachmentProof
   /**
@@ -482,17 +516,20 @@ export interface OwnedTerminal {
     readonly grantProof: string
     readonly lastRead: CmuxLastRead | null
   }
+  /** Owned cmux `cmuxOnly` control-socket facts for `notification.list` reading (#34529 Piece 38). */
+  readonly cmuxNotifications?: {
+    readonly executable: string
+    readonly surface: string
+    readonly workspaceId?: string
+    readonly appPid: number
+    readonly configAtLaunch: CmuxConfigObservation | undefined
+    readonly observeConfig: () => CmuxConfigObservation
+    readonly verifyOwner: () => Promise<void>
+  }
   /**
-   * This run's app was measured to expose no permitted read of its own pane (#31741, @cto 20b9ffed).
-   * Carried on the record so the batch handoff in probes/unified.ts can put it on the probe source once,
-   * where the history rows read it as their declared Untestable reason. Absent where the app has a read;
-   * a later app version that grows one removes the entry.
-   */
-  readonly scrollbackUnavailable?: string
-  /**
-   * Why this arm cannot reach an owned read the app may well expose — a PROBE TODO reason, never the
-   * declaration above (8c084f05). The history rows say "hosted WezTerm pane published no socket" instead of
-   * falling back to a screenshot arm that cannot read retained history, and no grade follows from it.
+   * Why this run has no owned read of the app's history — a PROBE TODO reason, never a grade (8c084f05, #34529).
+   * The history rows say "hosted WezTerm pane published no socket" or "no pane read on this app" instead of
+   * falling back to a screenshot arm that cannot read retained history.
    */
   readonly scrollbackProbeTodo?: string
   /**
@@ -504,6 +541,8 @@ export interface OwnedTerminal {
   readonly viewportKeys?: {
     readonly route: string
     readonly keys: Readonly<Record<ViewportStep, string>>
+    /** The key of the program's own command that empties the history, where CSI 3 J leaves it alone. */
+    readonly clearHistory?: string
     /**
      * Present when the route performs its steps itself instead of pressing keys: hosted Ghostty 1.4.0's
      * AppleScript `perform action` on the owned TTY's terminal (#37249). serve.ts then installs no key input.
@@ -627,13 +666,6 @@ export type HostedDarwinApp = {
   /** A wait after launch, before the first probe, for an app whose frame is measured to move early (37225). */
   launchSettle?: LaunchSettle
   captureWindowSelection?: "largest" | "unique"
-  /**
-   * This app was measured and exposes no permitted read of its own pane (#31741, @cto 20b9ffed). The
-   * history rows return it as their declared Untestable reason instead of falling back to a screenshot
-   * arm that cannot read retained history, and instead of "the first route tried failed". Absent where
-   * the app has a read; a later app version that grows one removes the entry.
-   */
-  scrollbackUnavailable?: string
   scrollbackProbeTodo?: string
 }
 export type AncestryRow = {
@@ -654,7 +686,7 @@ export type AncestryRow = {
   kernelExecutableAttempts?: { reader: string; result: number | string | null; error: string | null }[]
 }
 
-/** @cto 20b9ffed verbatim: the reason text these apps' history rows declare, so one string names the absence. */
+/** The one text for an app without a read of its own pane. An open reason: nobody reviewed it as Untestable (#34529). */
 const NO_PANE_READ = "no pane read on this app"
 const EDITOR_SCROLLBACK_PROBE_TODO =
   "This run has no owned Page Up or wheel capture for the editor terminal's scrollback"
@@ -715,18 +747,82 @@ export function hostedViewportKeys(subject: {
   readonly tabTty?: string
   readonly isOwnerLive?: () => boolean
 }): { viewportKeys: NonNullable<OwnedTerminal["viewportKeys"]> } | undefined {
-  if (
-    subject.platform !== "darwin" ||
-    !subject.expectedLaunchRunId ||
-    subject.runId !== subject.expectedLaunchRunId ||
-    subject.multiplexed
-  ) {
+  if (!subject.expectedLaunchRunId || subject.runId !== subject.expectedLaunchRunId || subject.multiplexed) {
     return undefined
   }
+  if (
+    subject.platform === "windows" &&
+    subject.hostedAppId === "conhost" &&
+    subject.targetVersion === "10.0.26100.34029"
+  ) {
+    return {
+      viewportKeys: {
+        route: WINDOWS_CONHOST_VIEWPORT_ROUTE,
+        keys: { pageUp: "SB_PAGEUP", pageDown: "SB_PAGEDOWN", top: "SB_TOP", bottom: "SB_THUMBPOSITION" },
+      },
+    }
+  }
+  if (subject.platform !== "darwin") return undefined
   if (subject.hostedAppId === "alacritty" && subject.targetVersion === "0.17.0") {
     return { viewportKeys: { route: ALACRITTY_0_17_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
   }
   const { tabTty, isOwnerLive } = subject
+  const editor =
+    subject.hostedAppId === "com.microsoft.VSCode" && subject.targetVersion === "1.151.0"
+      ? HOSTED_PAGE_ROUTES.vscode
+      : subject.hostedAppId === "cursor" && subject.targetVersion === "3.35.4"
+        ? HOSTED_PAGE_ROUTES.cursor
+        : undefined
+  if (editor || (subject.hostedAppId === "iterm2" && subject.targetVersion === "3.7.10")) {
+    return {
+      viewportKeys: {
+        route: editor ?? HOSTED_PAGE_ROUTES.iterm2,
+        // iTerm2 hands plain Home and End to the program; its key map (DefaultGlobalKeyMap.plist) scrolls with these.
+        keys: {
+          pageUp: editor ? "Page_Up" : "shift+Page_Up",
+          pageDown: editor ? "Page_Down" : "shift+Page_Down",
+          top: "cmd+Home",
+          bottom: "cmd+End",
+        },
+        // Edit > Clear Scrollback Buffer.
+        ...(!editor && { clearHistory: "cmd+shift+k" }),
+      },
+    }
+  }
+  if (subject.hostedAppId === "terminal-app" && subject.targetVersion === "2.15") {
+    // Apple Terminal User Guide ("Keyboard shortcuts in Terminal on Mac",
+    // https://support.apple.com/guide/terminal/keyboard-shortcuts-trmlshtcts/mac):
+    // "Page up: Command-Page Up", "Page down: Command-Page Down",
+    // "Scroll to top: Command-Home", "Scroll to bottom: Command-End" (#34529 Piece 58).
+    return {
+      viewportKeys: {
+        route: HOSTED_PAGE_ROUTES.terminalApp,
+        keys: { pageUp: "cmd+Page_Up", pageDown: "cmd+Page_Down", top: "cmd+Home", bottom: "cmd+End" },
+      },
+    }
+  }
+  if (subject.hostedAppId === "cmux" && subject.targetVersion === "0.65.2") {
+    // cmux v0.65.2 embeds Ghostty fork cb1ef7091cdef0b581ee2cbd83742b653253523e; its Darwin default bindings
+    // (src/config/Config.zig:7024-7042) map super+page_up/page_down/home/end to
+    // scroll_page_up, scroll_page_down, scroll_to_top, and scroll_to_bottom (#34529 Piece 58).
+    return {
+      viewportKeys: {
+        route: HOSTED_PAGE_ROUTES.cmux,
+        keys: { pageUp: "cmd+Page_Up", pageDown: "cmd+Page_Down", top: "cmd+Home", bottom: "cmd+End" },
+      },
+    }
+  }
+  if (subject.hostedAppId === "warp" && subject.targetVersion === "v0.2026.12.09.08.19.stable_01") {
+    // #34529 Piece 68: Warp hands Page Up/Down/Home/End to the running program (Piece 58), but mouse wheel
+    // events over the owned window (button 4 up, button 5 down) scrolled Warp's history cleanly in runs
+    // 52887884103 and 52899731722 without keys or clicks.
+    return {
+      viewportKeys: {
+        route: WARP_WHEEL_VIEWPORT_ROUTE,
+        keys: { pageUp: "wheel-up", pageDown: "wheel-down", top: "wheel-top", bottom: "wheel-bottom" },
+      },
+    }
+  }
   if (
     subject.hostedAppId === "ghostty" &&
     subject.targetVersion === "1.4.0" &&
@@ -749,6 +845,89 @@ export function hostedViewportKeys(subject: {
   return undefined
 }
 
+export function viewportRouteApplies(route: string, id: string): boolean {
+  if (route === WARP_WHEEL_VIEWPORT_ROUTE) {
+    return [
+      "scrollback.viewport-hold-output",
+      "scrollback.accumulate",
+      "scrollback.total-lines",
+      "scrollback.alt-screen",
+      "erase.screen.scrollback",
+    ].includes(id)
+  }
+  if (!monitoredViewportKey(route) || id === "scrollback.viewport-hold-output") return true
+  if (route === LINUX_KITTY_HOLD_ROUTE || route === LINUX_WEZTERM_HOLD_ROUTE) return false
+  // #34529 Piece 58: Terminal.app 2.15 and cmux 0.65.2 are not yet in ENDPOINT_BOUND_ROUTES,
+  // so only viewport-hold-output and osc720 may use these key routes until a live run proves top/bottom.
+  if (route === HOSTED_PAGE_ROUTES.terminalApp || route === HOSTED_PAGE_ROUTES.cmux) {
+    return id === "extensions.osc720-scroll-up"
+  }
+  return [
+    "scrollback.accumulate",
+    "scrollback.alt-screen",
+    "scrollback.total-lines",
+    "extensions.osc720-scroll-up",
+    "erase.screen.scrollback",
+  ].includes(id)
+}
+
+/** A scroll binding must be consumed by the app. Listen before dispatch and collect
+ * even split key sequences for the entire reply window without writing a query. */
+export function viewportKeyInput(
+  route: string,
+  input: Pick<InputFixture, "injectKey">,
+): Pick<InputFixture, "injectKey"> {
+  if (!monitoredViewportKey(route)) return input
+  return {
+    async injectKey(key) {
+      const heard = await readInjectedOutcome(/(?!)/, 250, () => input.injectKey(key))
+      if (heard.rawBase64) {
+        const count = Buffer.from(heard.rawBase64, "base64").length
+        throw new Error(`${key} reached the program as ${count} bytes, so the scroll binding was not proven`)
+      }
+    },
+  }
+}
+
+/**
+ * Wheel-only viewport adapter for Warp (#34529 Piece 68): posts ONLY button 4 (wheel up) and button 5
+ * (wheel down) over the owned window (no keys, no clicks), and listens for leaked bytes at every notch, up and down,
+ * so mouse reporting or mode-1007 arrow keys never pass as viewport scrolling.
+ */
+export function viewportWheelInput(input: Pick<InputFixture, "injectClick">): Pick<InputFixture, "injectKey"> {
+  let wheelUps = 0
+  const notch = async (step: "wheel-up" | "wheel-down") => {
+    const heard = await readInjectedOutcome(/(?!)/, 250, () => input.injectClick(step === "wheel-up" ? 4 : 5))
+    if (!heard.rawBase64) return
+    const count = Buffer.from(heard.rawBase64, "base64").length
+    throw new Error(`${step} reached the program as ${count} bytes, so the wheel did not scroll the view`)
+  }
+  return {
+    async injectKey(step) {
+      if (step === "wheel-up") {
+        wheelUps += 1
+        await notch("wheel-up")
+        return
+      }
+      if (step === "wheel-down") {
+        await notch("wheel-down")
+        wheelUps = Math.max(0, wheelUps - 1)
+        return
+      }
+      if (step === "wheel-bottom") {
+        // Extra wheel-down notches bring the view back to the bottom even if new output scrolled it further up.
+        const steps = Math.max(wheelUps + 2, 2)
+        wheelUps = 0
+        for (let i = 0; i < steps; i++) {
+          await notch("wheel-down")
+        }
+        return
+      }
+      throw new Error(`Warp wheel viewport route does not support step ${JSON.stringify(step)}`)
+    },
+  }
+}
+
 /**
  * Whether the viewport route applies to this qualified Linux subject (#34632): this run's own container launch of
  * xterm at a measured version, no multiplexer between the run and the app. Decided from the subject alone, before any
@@ -756,6 +935,7 @@ export function hostedViewportKeys(subject: {
  * for the arm whose keys the container script declares at launch.
  */
 export function linuxViewportKeys(subject: {
+  readonly launchConfig?: string | null
   readonly appId: string | undefined
   readonly platform: string
   readonly targetVersion: string | undefined
@@ -774,14 +954,46 @@ export function linuxViewportKeys(subject: {
   if (subject.appId === "xterm" && XTERM_VIEWPORT_KEY_VERSIONS.includes(subject.targetVersion ?? "")) {
     return { viewportKeys: { route: XTERM_411_VIEWPORT_ROUTE, keys: XTERM_411_VIEWPORT_KEYS } }
   }
+  if (
+    subject.appId === "kitty" &&
+    subject.targetVersion === "0.51.1" &&
+    / -o scrollbar=never(?: |$)/.test(subject.launchConfig?.split(" bun ", 1)[0] ?? "")
+  ) {
+    return {
+      viewportKeys: {
+        route: LINUX_KITTY_HOLD_ROUTE,
+        keys: {
+          pageUp: "ctrl+shift+Page_Up",
+          pageDown: "ctrl+shift+Page_Down",
+          top: "ctrl+shift+Home",
+          bottom: "ctrl+shift+End",
+        },
+      },
+    }
+  }
+  if (subject.appId === "wezterm" && subject.targetVersion === "0-unstable-2026-12-10") {
+    // Only reverse the one Page Up. The input adapter refuses an empty top binding.
+    return {
+      viewportKeys: {
+        route: LINUX_WEZTERM_HOLD_ROUTE,
+        keys: { pageUp: "shift+Page_Up", pageDown: "shift+Page_Down", top: "", bottom: "shift+Page_Down" },
+      },
+    }
+  }
   // 34278 (@cto a6ed9b08): Alacritty 0.17.0's own default bindings through XTEST, its own route. The arm's
   // "no pane read" declaration stays for every other subject; this route is checked before it, as on macOS.
   if (subject.appId === "alacritty" && subject.targetVersion === "0.17.0") {
     return { viewportKeys: { route: LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
   }
-  // Linux Ghostty has no route (#37276). Pressing its viewport keys left a 1 px x 9-row strip in the window's
-  // bottom-right corner (its overlay scrollbar), so the next calibration renewal refused the grid and every probe
-  // after it (runs 2026-11-21T00-21-49Z and 00-34-20Z). A route returns only once that renewal is proven clean.
+  // The overlay covered nine pixels of the next calibration (#37276). Only the isolated history
+  // launch hides it. This version has the same four default viewport bindings as Alacritty.
+  if (
+    subject.appId === "ghostty" &&
+    subject.targetVersion === "1.4.0" &&
+    subject.launchConfig?.split(" ").includes("--scrollbar=never")
+  ) {
+    return { viewportKeys: { route: LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
+  }
   return undefined
 }
 
@@ -801,10 +1013,9 @@ export function resolveOwnedAppId(input: {
 
 /**
  * History arm for a Linux app that has no installed reader (#34278).
- * Alacritty matches the Darwin declaration (@cto 20b9ffed): the app exposes no pane read.
- * Ghostty stays undeclared: its scrollback-file action is an accepted read (@cto a1663f9d) and this
- * arm does not invoke it, so the row stays work. xterm has no reader among the installed ones
- * (kitty, screen, tmux, wezterm), so that missing arm stays work too, not a measured absence.
+ * Alacritty exposes no pane read, as on macOS. Ghostty's scrollback-file action is an accepted read
+ * (@cto a1663f9d) that this arm does not invoke. xterm has no reader among the installed ones
+ * (kitty, screen, tmux, wezterm). Each is a missing arm, so the row stays work.
  * A reader already installed, or any non-Linux arm, returns nothing so this cannot replace it.
  * The two checks live here so createOwnedTerminal's complexity does not grow.
  */
@@ -812,12 +1023,9 @@ export function linuxScrollbackArm(
   linux: object | undefined,
   readScrollback: unknown,
   appId: string | undefined,
-): {
-  readonly scrollbackUnavailable?: string
-  readonly scrollbackProbeTodo?: string
-} {
+): { readonly scrollbackProbeTodo?: string } {
   if (linux === undefined || readScrollback !== undefined) return {}
-  if (appId === "alacritty") return { scrollbackUnavailable: NO_PANE_READ }
+  if (appId === "alacritty") return { scrollbackProbeTodo: NO_PANE_READ }
   if (appId === "ghostty") {
     return { scrollbackProbeTodo: "this Linux arm does not invoke Ghostty's scrollback-file action" }
   }
@@ -846,13 +1054,13 @@ const HOSTED_DARWIN_EXECUTABLE: Record<string, HostedDarwinApp> = {
     id: "alacritty",
     comm: "alacritty",
     titleRead: "window",
-    scrollbackUnavailable: NO_PANE_READ,
+    scrollbackProbeTodo: NO_PANE_READ,
   },
   Alacritty: {
     id: "alacritty",
     comm: "alacritty",
     titleRead: "window",
-    scrollbackUnavailable: NO_PANE_READ,
+    scrollbackProbeTodo: NO_PANE_READ,
   },
   // WezTerm.app's CFBundleExecutable is wezterm-gui; the `wezterm` CLI only starts it.
   "wezterm-gui": { id: "wezterm", comm: "wezterm-gui", titleRead: "window" },
@@ -884,12 +1092,13 @@ const HOSTED_DARWIN_EXECUTABLE: Record<string, HostedDarwinApp> = {
       "Hosted Darwin title read unavailable for com.microsoft.VSCode: on 33821 calibration run 43325922491 the poll was killed at the 2 s census cap with its last observation the app's own window title (\"[Extension Development Host] Visual Studio Code\") rather than that run's title, so the row recorded read-failed with that name observed; the counted runs attempted no title-row read (titleRead none)",
   },
   // Warp's title bar shows an "Update Warp" pill ~3 s after launch (797 px at y 6-29 on run 42861023633; grid from
-  // y 46), so calibration excuses y 0-39 there and records the count (33056, @cto f15dec92).
+  // y 46), so calibration excuses the bar, y 0-35, and records the count (33056, @cto f15dec92). Not lower: with
+  // JetBrains Mono the grid starts at y 39 (run 52941249881).
   stable: {
     id: "warp",
     comm: "stable",
     titleRead: "window",
-    captureChromeBand: { y: 0, height: 40, reason: "Warp title bar: Update Warp pill" },
+    captureChromeBand: { y: 0, height: 36, reason: "Warp title bar: Update Warp pill" },
     // Run 44687076948: launch 06:24:15Z, six reads 06:25:11-06:26:23Z refused off the calibrated origin, and the
     // first read on it came 139 s after launch (83 s after the first probe). Ruling C on 33774 (@chief b83b016c,
     // 2411997): grade only settled frames, with a wait of 90 s or more once before the first probe (37225, @cto 4fe1d8be).
@@ -973,7 +1182,9 @@ export function requireHostedDarwinAppAncestor(
   const named = rows.findLast((row) =>
     expectedComm === "cmux"
       ? receiptExecutablePath === CMUX_GUI_EXECUTABLE_PATH && row.comm.trim() === receiptExecutablePath
-      : hostedDarwinCommBase(row.comm) === expectedComm,
+      : receiptExecutablePath === undefined
+        ? hostedDarwinCommBase(row.comm) === expectedComm
+        : row.comm.trim() === receiptExecutablePath,
   )
   if (!named) {
     const found = [...rows]
@@ -1426,6 +1637,14 @@ function windowsHostedOutput(out: NodeJS.WriteStream, consoleIdentity: string): 
   return { platform: "windows", consoleIdentity }
 }
 
+/** What a child-environment reading names as its terminal: the measured device, or on Windows the console window. */
+export const childTerminalName = (binding: OutputBinding): string =>
+  binding.platform === "linux"
+    ? `tty_nr=${binding.controllingTtyNr};fd=${binding.selectedFd};rdev=${binding.outputRdev}`
+    : binding.platform === "darwin"
+      ? binding.controllingTty
+      : `console=${binding.consoleIdentity}`
+
 const geometrySource = (binding: OutputBinding): OwnedTerminal["geometrySource"] =>
   binding.platform === "linux"
     ? "stty size on a /proc/self/fd reopen of the verified output device"
@@ -1808,6 +2027,13 @@ async function readHostedGhosttySemanticCwd(input: {
   }
 }
 
+/** The mark and folder rows a Linux multiplexer's own pane can decide. Every other one goes to the reader for apps. */
+export function paneAnswersMark(mux: string, featureId: string): boolean {
+  if (mux === "zellij") return ITERM_PROMPT_FEATURES.has(featureId) || featureId === "extensions.osc7-cwd"
+  if (mux !== "herdr") return false
+  return featureId === "extensions.osc7-cwd" || featureId === "extensions.osc633-p" || herdrReadsMark(featureId)
+}
+
 /** The only path that registers a grant: platform validation, optional Linux fixture, then geometry. */
 export async function createOwnedTerminal(options: {
   captureRunId: string
@@ -1821,7 +2047,13 @@ export async function createOwnedTerminal(options: {
   /** Retain this outer collector's identity before the launcher attaches a mux. */
   darwinPreflight?: boolean
   darwinHosted?: { receiptPath: string }
-  windowsHosted?: { receiptPath: string }
+  windowsHosted?: {
+    receiptPath: string
+    /** The caption of the app's own window. The collector hands it over for each app whose titles it reads. */
+    readCaption?: TermProbeSource["readTitle"]
+    /** Present only in a run of the classic console's clipboard tests. It answers once the window has proven keys. */
+    ownedConsole?: () => OwnedConsole
+  }
   /** The collector's already-owned window capture, called before native semantic fixture restoration. */
   appSemanticCapture?: (featureId: string, phase: string) => Promise<unknown>
   /** The collector's one installed Darwin capture owner, bound after this terminal is constructed. */
@@ -1850,6 +2082,7 @@ export async function createOwnedTerminal(options: {
   /** The receipt's own executable path, kept for the per-read ancestry re-check (8c084f05). */
   let hostedAppExecutablePath: string | undefined
   let hostedWindowsApp: HostedWindowsApp | undefined
+  let windowsProductVersion: string | undefined
   let windowsWezTermExecutable: string | undefined
   let hostedAncestor: AncestryRow | undefined
   let processOwnerPid: number | undefined
@@ -1994,6 +2227,13 @@ export async function createOwnedTerminal(options: {
       throw new Error("Hosted Darwin github-hosted-runner receipt names no appLaunch executable")
     }
     hostedApp = hostedDarwinAppFromExecutablePath(executablePath)
+    // The editors' launcher gives each launch an id of its own, with the launch marker beside it.
+    const editorLaunch =
+      (hostedApp.id === "cursor" || hostedApp.id === "com.microsoft.VSCode") &&
+      process.env.TERMINFO_TERM_FEATURES_LAUNCH === expectedLaunchRunId
+    if (receipt.runId !== expectedLaunchRunId && !editorLaunch) {
+      throw new Error(`Hosted Darwin receipt run id ${receipt.runId} differs from this launch ${expectedLaunchRunId}`)
+    }
     hostedAppExecutablePath = executablePath
     binding = darwinHostedOutput(out)
     const ancestry = readProcessAncestry(process.pid, undefined, true)
@@ -2024,6 +2264,7 @@ export async function createOwnedTerminal(options: {
       throw new Error("Hosted Windows github-hosted-runner receipt names no win32 appLaunch")
     }
     hostedWindowsApp = hostedWindowsAppFromExecutablePath(appLaunch.executablePath)
+    windowsProductVersion = appLaunch.productVersion
     if (hostedWindowsApp.id === "wezterm") {
       windowsWezTermExecutable = win32.join(win32.dirname(appLaunch.executablePath), "wezterm.exe")
     }
@@ -2107,7 +2348,7 @@ export async function createOwnedTerminal(options: {
         disposableHost: { receiptKind: "github-hosted-runner" },
         // #37240: the hosted job's default launch at the version macos-measurement.yml exported, so a cited default
         // grades the read and an uncited version names the citation it is missing.
-        ...(isClipboardApp(hostedApp.id) && {
+        ...((isClipboardApp(hostedApp.id) || hostedApp.id === "warp") && {
           readDefaultChoice: clipboardReadDefault(hostedApp.id, "default", process.env.TERMINFO_TARGET_VERSION),
         }),
         assertOwned: () =>
@@ -2115,6 +2356,8 @@ export async function createOwnedTerminal(options: {
             ? Promise.resolve()
             : Promise.reject(new Error("Darwin pasteboard read left Darwin")),
       })
+    } else if (hostedWindowsApp?.id === "conhost" && windowsHosted?.ownedConsole) {
+      clipboard = windowsClipboard(windowsHosted.ownedConsole)
     }
     if (!clipboard && binding.platform === "darwin" && terminalApp) {
       // @cto 1c7e19df and @dev/3's REVISE: condition 4 is about the machine's SHARED pasteboard, so
@@ -2149,6 +2392,7 @@ export async function createOwnedTerminal(options: {
       darwinWindowTitle && hostedApp?.titleRead === "none"
         ? (hostedApp.titleUnavailable ?? "Hosted Darwin title read does not use System Events")
         : undefined
+    const windowsCaption = binding.platform === "windows" ? windowsHosted?.readCaption : undefined
     const windowTitleReader = darwinWindowTitle
       ? options.readDarwinTitle
       : terminalApp
@@ -2159,30 +2403,8 @@ export async function createOwnedTerminal(options: {
     // The mux's own stored OSC 9;4 progress (#44175 B6); only the tmux adapter installs one.
     const readMuxProgress =
       clipboard && "readMuxProgress" in clipboard ? clipboard.readMuxProgress?.bind(clipboard) : undefined
-    // 37257 (@cto 9aad8b5e): Terminal.app's protocol title is its owned tab's AppleScript dictionary `custom title`.
-    // The window title carries decorations and is checked only so a composite-only tab is refused by name. No fence
-    // is written: a title reader must not change the title it reads. Built on first use because the owner object
-    // carrying the live-capture check is created below this point.
-    const terminalAppAssertion = terminalApp === undefined ? undefined : parseTerminalAppOwner(terminalApp)
-    let terminalAppTitle: (() => Promise<string>) | undefined
-    const readTerminalAppTabTitleOfOwner = async (): Promise<string> => {
-      terminalAppTitle ??=
-        options.terminalAppTabTitle ??
-        createTerminalAppTabTitleReader({
-          tty: (terminalAppAssertion as TerminalAppOwnerAssertion).tabTty,
-          windowId: (terminalAppAssertion as TerminalAppOwnerAssertion).windowId,
-          check: () => {
-            if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned title read has no live bound capture")
-          },
-        })
-      return terminalAppTitle()
-    }
-    const terminalAppTitleReader =
-      binding.platform === "darwin" && terminalAppAssertion !== undefined && !muxAttachmentProof
-        ? readTerminalAppTabTitleOfOwner
-        : undefined
-    const withIconNameFixture = clipboard?.withIconNameFixture?.bind(clipboard)
-    const assertIconOwner = clipboard?.assertOwned.bind(clipboard)
+    const readMuxClient =
+      clipboard && "readMuxClient" in clipboard ? clipboard.readMuxClient?.bind(clipboard) : undefined
     // A mux's own reader wins; foreign terminal variables never select an App reader.
     //
     // The app id is resolved in ONE place (@cto 8c084f05): the hosted Darwin arm's receipt already proved it from
@@ -2194,6 +2416,40 @@ export async function createOwnedTerminal(options: {
       hostedAppId: hostedApp?.id,
       launcherAppId,
     })
+    // 37257 (@cto 9aad8b5e): Terminal.app's protocol title is its owned tab's AppleScript dictionary `custom title`.
+    // The window title carries decorations and is checked only so a composite-only tab is refused by name. No fence
+    // is written: a title reader must not change the title it reads. Built on first use because the owner object
+    // carrying the live-capture check is created below this point.
+    const terminalAppAssertion = terminalApp === undefined ? undefined : parseTerminalAppOwner(terminalApp)
+    let terminalAppTitle: (() => Promise<string>) | undefined
+    const terminalAppTitleTty =
+      terminalAppAssertion?.tabTty ??
+      (binding.platform === "darwin" && ownedAppId === "terminal-app" ? binding.tabTty : undefined)
+    const readTerminalAppTabTitleOfOwner = async (): Promise<string> => {
+      terminalAppTitle ??=
+        options.terminalAppTabTitle ??
+        createTerminalAppTabTitleReader({
+          tty: terminalAppTitleTty as string,
+          ...(terminalAppAssertion?.windowId !== undefined ? { windowId: terminalAppAssertion.windowId } : {}),
+          check: () => {
+            if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned title read has no live bound capture")
+          },
+        })
+      return terminalAppTitle()
+    }
+    const terminalAppTitleReader =
+      binding.platform === "darwin" && terminalAppAssertion !== undefined && !muxAttachmentProof
+        ? readTerminalAppTabTitleOfOwner
+        : undefined
+    const hostedTerminalAppTitleReader =
+      binding.platform === "darwin" &&
+      ownedAppId === "terminal-app" &&
+      terminalAppTitleTty !== undefined &&
+      !muxAttachmentProof
+        ? readTerminalAppTabTitleOfOwner
+        : undefined
+    const withIconNameFixture = clipboard?.withIconNameFixture?.bind(clipboard)
+    const assertIconOwner = clipboard?.assertOwned.bind(clipboard)
     const nativeEditorId =
       binding.platform === "darwin" &&
       !muxAttachmentProof &&
@@ -2216,7 +2472,7 @@ export async function createOwnedTerminal(options: {
     }
     const readTitle =
       nativeEditorId === undefined
-        ? (windowTitleReader ?? terminalAppTitleReader)
+        ? (windowsCaption ?? windowTitleReader ?? terminalAppTitleReader)
         : createNativeEditorTitleReader({ runId: expectedLaunchRunId, assertProcess: assertNativeEditorProcess })
     // The Darwin clipboard adapter's assertOwned resolves without proving anything, so it stays bound to the
     // launcher variable exactly as before: it is a Linux-arm ownership proof and never a Darwin one (8c084f05).
@@ -2708,13 +2964,12 @@ export async function createOwnedTerminal(options: {
         binding.platform === "windows" && { consoleWindow: binding.consoleIdentity }),
       ...(hostedApp?.captureChromeBand && { captureChromeBand: hostedApp.captureChromeBand }),
       ...(hostedApp?.launchSettle && { launchSettle: hostedApp.launchSettle }),
-      ...(hostedApp?.scrollbackUnavailable && { scrollbackUnavailable: hostedApp.scrollbackUnavailable }),
       // 34313: chosen here, from the qualified subject, BEFORE any input install, so a failed install keeps the
-      // route (and its named TODO) instead of leaving the rows on the declaration above.
+      // route (and its named TODO) instead of leaving the rows on the missing pane read below.
       ...hostedViewportKeys({
-        hostedAppId: hostedApp?.id,
+        hostedAppId,
         platform: binding.platform,
-        targetVersion: process.env.TERMINFO_TARGET_VERSION,
+        targetVersion: binding.platform === "windows" ? windowsProductVersion : process.env.TERMINFO_TARGET_VERSION,
         runId: process.env.TERMINFO_RUN_ID,
         expectedLaunchRunId,
         multiplexed: muxAttachmentProof !== undefined,
@@ -2723,6 +2978,7 @@ export async function createOwnedTerminal(options: {
       }),
       // 34632: the same question for the Linux arm's own xterm launch, answered from the same subject shape.
       ...linuxViewportKeys({
+        launchConfig: clipboard?.config,
         appId: ownedAppId,
         platform: binding.platform,
         targetVersion: process.env.TERMINFO_TARGET_VERSION,
@@ -2730,6 +2986,7 @@ export async function createOwnedTerminal(options: {
         expectedLaunchRunId,
         multiplexed: muxAttachmentProof !== undefined,
       }),
+      ...(binding.platform === "darwin" && { tabTty: binding.tabTty }),
       ...(scrollbackProbeTodo && { scrollbackProbeTodo }),
       // No installed reader: name the arm instead of leaving the history rows on the screenshot todo.
       ...linuxScrollbackArm(linux, readScrollback, ownedAppId),
@@ -2766,10 +3023,53 @@ export async function createOwnedTerminal(options: {
           return title
         },
       }),
+      ...(binding.platform === "darwin" &&
+        !muxAttachmentProof &&
+        (nativeEditorId !== undefined ||
+          hostedTerminalAppTitleReader !== undefined ||
+          (darwinWindowTitle && options.readDarwinTitle !== undefined)) && {
+          async readMacWindowTitle() {
+            if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned title read has no live bound capture")
+            if (nativeEditorId !== undefined && readTitle) return readTitle()
+            if (hostedTerminalAppTitleReader !== undefined) return hostedTerminalAppTitleReader()
+            if (options.readDarwinTitle === undefined)
+              throw new Error("Owned Darwin title read has no installed reader")
+            assertDarwinTitleOwner()
+            const title = await options.readDarwinTitle()
+            assertDarwinTitleOwner()
+            return title
+          },
+        }),
+      ...(binding.platform === "darwin" &&
+        !muxAttachmentProof &&
+        nativeEditorId !== undefined &&
+        options.readDarwinTitle !== undefined && {
+          async readMacOuterWindowTitle() {
+            if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned outer title read has no live bound capture")
+            assertDarwinTitleOwner()
+            const title = await options.readDarwinTitle!()
+            assertDarwinTitleOwner()
+            return title
+          },
+        }),
+      ...(darwinTextApp === "iterm2" &&
+        darwinTextTty !== undefined &&
+        muxAttachmentProof === undefined && {
+          async readITermTabTitleState() {
+            if (!verifiedTerminalOwners.has(owner)) throw new Error("iTerm2 tab title read has no live owned terminal")
+            return readITermTabTitleState({ tty: darwinTextTty, deadlineMs: 15_000 })
+          },
+        }),
       ...(readMuxProgress && {
         async readMuxProgress() {
           if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned mux progress read has no live bound capture")
           return readMuxProgress()
+        },
+      }),
+      ...(readMuxClient && {
+        async readMuxClient() {
+          if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned mux client read has no live bound capture")
+          return readMuxClient()
         },
       }),
       ...(readTerminalAppHistoryReading && { historyControl: () => historyControl }),
@@ -2786,34 +3086,29 @@ export async function createOwnedTerminal(options: {
         },
       }),
       ...(muxAttachmentProof && { muxAttachmentProof }),
-      ...((binding.platform === "linux" || binding.platform === "darwin") &&
-        (() => {
-          // One child-environment read serves both rows (#38699, @cto ee6b7fd9); each call re-checks ownership.
-          const read = async <K extends keyof TerminalChildEnvironment>(key: K, name: string) => {
-            if (!verifiedTerminalOwners.has(owner)) {
-              return { status: "unavailable" as const, reason: `${name} child read has no live owned capture` }
-            }
-            // Reuses this owner's device check; geometry need not be measurable to bind the TTY.
-            await owner.readGeometry()
-            const tty =
-              binding.platform === "linux"
-                ? `tty_nr=${binding.controllingTtyNr};fd=${binding.selectedFd};rdev=${binding.outputRdev}`
-                : binding.controllingTty
-            return readTerminalChildEnvironment(
-              process.env,
-              expectedLaunchRunId,
-              process.pid,
-              tty,
-              muxAttachmentProof ? OSC7577_MUX_SENTINEL_TOKEN : undefined,
-            )[key]
+      ...(() => {
+        // One child-environment read serves both rows (#38699, @cto ee6b7fd9); each call re-checks ownership.
+        const read = async <K extends keyof TerminalChildEnvironment>(key: K, name: string) => {
+          if (!verifiedTerminalOwners.has(owner)) {
+            return { status: "unavailable" as const, reason: `${name} child read has no live owned capture` }
           }
-          return {
-            readTermFeatures: () =>
-              read("termFeatures", "TERM_FEATURES") as Promise<TerminalChildEnvironment["termFeatures"]>,
-            readProgramResumeToken: () =>
-              read("programResumeToken", "OSC7577_TOKEN") as Promise<TerminalChildEnvironment["programResumeToken"]>,
-          }
-        })()),
+          // Reuses this owner's device check; geometry need not be measurable to bind the TTY.
+          await owner.readGeometry()
+          return readTerminalChildEnvironment(
+            process.env,
+            expectedLaunchRunId,
+            process.pid,
+            childTerminalName(binding),
+            muxAttachmentProof ? OSC7577_MUX_SENTINEL_TOKEN : undefined,
+          )[key]
+        }
+        return {
+          readTermFeatures: () =>
+            read("termFeatures", "TERM_FEATURES") as Promise<TerminalChildEnvironment["termFeatures"]>,
+          readProgramResumeToken: () =>
+            read("programResumeToken", "OSC7577_TOKEN") as Promise<TerminalChildEnvironment["programResumeToken"]>,
+        }
+      })(),
       ...(nativeEditorId !== undefined && {
         async readAppSemanticState(
           featureId: string,
@@ -2867,20 +3162,20 @@ export async function createOwnedTerminal(options: {
           }
         },
       }),
-      // 34870 (@cto 34870-terminalapp-cwd-r1): the hosted Terminal.app 2.15 tab's OSC 633 P, read through its owned
-      // window's AXDocument (JXA Accessibility, never System Events). The owner re-proves itself around every read,
-      // and restoration goes through the private TTY writer so the session's directory stays out of the trace.
+      // 34870 (@cto 34870-terminalapp-cwd-r1) & #34529 Piece 21 c): the hosted Terminal.app 2.15 tab's OSC 633 P
+      // and OSC 7, read through its owned window's AXDocument (JXA Accessibility, never System Events). The owner
+      // re-proves itself around every read, and private writes keep machine hostnames and paths out of the trace.
       ...(darwinTextApp === "terminal-app" &&
         darwinTextTty !== undefined &&
         muxAttachmentProof === undefined && {
-          appSemanticStateFeatures: new Set(["extensions.osc633-p"]),
+          appSemanticStateFeatures: new Set(["extensions.osc633-p", "extensions.osc7-cwd"]),
           async readAppSemanticState(featureId: string, write: (text: string) => void) {
             const check = () => {
               if (!verifiedTerminalOwners.has(owner)) {
                 throw new Error("Terminal.app cwd read has no live owned terminal")
               }
             }
-            if (featureId !== "extensions.osc633-p") {
+            if (featureId !== "extensions.osc633-p" && featureId !== "extensions.osc7-cwd") {
               return {
                 status: "unavailable" as const,
                 reason: "No owned Terminal.app semantic reader for this feature",
@@ -2894,7 +3189,50 @@ export async function createOwnedTerminal(options: {
             ) {
               return {
                 status: "invalid" as const,
+                ...(featureId === "extensions.osc7-cwd" ? { reader: "mac-osc7" as const } : {}),
                 reason: "Terminal.app cwd has no reviewed 2.15 version bound to this App launch",
+              }
+            }
+            if (featureId === "extensions.osc7-cwd") {
+              const captureDirectory = process.env.TERMINFO_CAPTURE_DIRECTORY
+              if (!captureDirectory || !isAbsolute(captureDirectory)) {
+                return {
+                  status: "invalid" as const,
+                  reader: "mac-osc7" as const,
+                  reason: "Terminal.app OSC 7 needs an absolute capture directory for run-owned folders",
+                }
+              }
+              try {
+                check()
+                const readDoc = terminalAppOwnedDocument({ tty: darwinTextTty, write, check })
+                return await readMacOsc7({
+                  surface: "terminal-app-axdocument",
+                  runId: expectedLaunchRunId,
+                  folderParent: dirname(captureDirectory),
+                  privateWrite(text) {
+                    check()
+                    out.write(text)
+                    check()
+                  },
+                  readOnce: async (phase) => {
+                    const doc = await readDoc(phase)
+                    return {
+                      path: doc.uri,
+                      rawUri: doc.uri,
+                      routeControl: {
+                        kind: "terminal-app-ax-window",
+                        verified: doc.trusted && doc.axTitleMatched && doc.axRole === "AXWindow",
+                        detail: `trusted=${String(doc.trusted)} axRole=${String(doc.axRole)} axTitleMatched=${String(doc.axTitleMatched)}`,
+                      },
+                    }
+                  },
+                })
+              } catch (error) {
+                return {
+                  status: "invalid" as const,
+                  reader: "mac-osc7" as const,
+                  reason: error instanceof Error ? error.message : String(error),
+                }
               }
             }
             if (hostedAppExecutablePath === undefined || onRetained === undefined) {
@@ -2925,8 +3263,8 @@ export async function createOwnedTerminal(options: {
           },
         }),
       // 34570: the hosted iTerm2 tab's own prompt marks, through the same API owner and TTY-matched
-      // session as its cell read. Only the prompt rows (OSC 133, and OSC 633 since 34866) take it; every
-      // other row keeps its own callback.
+      // session as its cell read. Only the prompt rows (OSC 133, and OSC 633 since 34866) and OSC 7
+      // (#34529 Piece 21 c) take it; every other row keeps its own callback.
       ...(darwinTextApp === "iterm2" &&
         muxAttachmentProof === undefined && {
           observers: ["iterm2: EnableAPIServer true"] as const,
@@ -2934,7 +3272,7 @@ export async function createOwnedTerminal(options: {
       ...(darwinTextApp === "iterm2" &&
         darwinTextTty !== undefined &&
         muxAttachmentProof === undefined && {
-          appSemanticStateFeatures: ITERM_PROMPT_FEATURES,
+          appSemanticStateFeatures: new Set([...ITERM_PROMPT_FEATURES, "extensions.osc7-cwd"]),
           async readAppSemanticState(featureId: string, write: (text: string) => void) {
             const check = () => {
               if (!verifiedTerminalOwners.has(owner)) throw new Error("iTerm2 prompt read has no live owned terminal")
@@ -2950,6 +3288,7 @@ export async function createOwnedTerminal(options: {
             ) {
               return {
                 status: "invalid" as const,
+                ...(featureId === "extensions.osc7-cwd" ? { reader: "mac-osc7" as const } : {}),
                 reason:
                   "iTerm2 prompt read requires a reviewed target (3.6.11, 3.7.9 or 3.7.10), this run's launch id and a capture directory",
               }
@@ -2957,6 +3296,41 @@ export async function createOwnedTerminal(options: {
             try {
               check()
               await owner.readGeometry()
+              if (featureId === "extensions.osc7-cwd") {
+                return await readITermOsc7({
+                  runId: expectedLaunchRunId,
+                  folderParent: dirname(captureDirectory),
+                  privateWrite(text) {
+                    check()
+                    out.write(text)
+                    check()
+                  },
+                  withSession: (work) =>
+                    withITermOsc7Session(
+                      {
+                        tty: darwinTextTty,
+                        deadlineMs: 45_000,
+                        onReply: (bytes) => {
+                          retain(captureDirectory, Buffer.from(bytes), "bin", onRetained)
+                        },
+                      },
+                      async (session) => {
+                        const reading = await work({
+                          readPath: async () => {
+                            check()
+                            return session.readPath()
+                          },
+                          readUserVariable: async (name) => {
+                            check()
+                            return session.readUserVariable(name)
+                          },
+                        })
+                        check()
+                        return reading
+                      },
+                    ),
+                })
+              }
               return await readITermPromptMarks({
                 featureId,
                 runId: expectedLaunchRunId,
@@ -2986,6 +3360,10 @@ export async function createOwnedTerminal(options: {
                         listPrompts: async () => {
                           check()
                           return session.listPrompts()
+                        },
+                        readCursorLine: async () => {
+                          check()
+                          return session.readCursorLine()
                         },
                         readUserVariable: async (name) => {
                           check()
@@ -3018,12 +3396,57 @@ export async function createOwnedTerminal(options: {
                 ],
           ),
         }),
+      ...(linux &&
+        clipboard &&
+        ownedAppId === "kitty" &&
+        muxAttachmentProof?.platform === "linux" &&
+        (kittySocket || expectedLaunchRunId) && {
+          readMuxViewportHold: async (ctx) => {
+            const socket = kittySocket ?? `unix:/out/kitty-${expectedLaunchRunId}.sock`
+            const driver = createLinuxKittyMuxViewportDriver({
+              proof: muxAttachmentProof,
+              kittyExecutablePath: linux.executable.path,
+              kittySocket: socket,
+              ...(kittyWindow ? { kittyWindowId: kittyWindow } : {}),
+              assertOwned: async () => {
+                if (!verifiedTerminalOwners.has(owner)) throw new Error("Mux viewport hold lost live terminal owner")
+                await clipboard.assertOwned()
+              },
+            })
+            return readMuxViewportHold({ driver, ctx })
+          },
+        }),
       ...((linux ||
         (ownedAppId === "wezterm" && (binding.platform === "linux" || binding.platform === "darwin")) ||
         ((ownedAppId === "ghostty" || ownedAppId === "cmux") && binding.platform === "darwin")) && {
-        async readAppSemanticState(featureId: string, write: (text: string) => void) {
+        async readAppSemanticState(
+          featureId: string,
+          write: (text: string) => void,
+          _capture: (captured: unknown) => void,
+          paneWindow?: Pick<TermProbeSource, "readSystemSize" | "input">,
+        ) {
           if (!verifiedTerminalOwners.has(owner)) {
             return { status: "invalid" as const, reason: "App semantic read has no live owned terminal" }
+          }
+          if (
+            linux &&
+            clipboard &&
+            muxAttachmentProof?.platform === "linux" &&
+            paneAnswersMark(muxAttachmentProof.mux, featureId)
+          ) {
+            await owner.readGeometry()
+            return readOwnedPaneMarks(
+              muxAttachmentProof,
+              clipboard,
+              featureId,
+              write,
+              gatedPrivateWrite(async () => {
+                if (!verifiedTerminalOwners.has(owner) || !clipboard)
+                  throw new Error("Pane ownership is no longer live")
+                await clipboard.assertOwned()
+              }, out),
+              paneWindow,
+            )
           }
           // 34905: cmux 0.65.2 on macOS reads cwd through its owned control-socket workspace.current current_directory.
           if (binding.platform === "darwin" && ownedAppId === "cmux") {
@@ -3474,6 +3897,23 @@ export async function createOwnedTerminal(options: {
               rows: geometry.rows,
               ...(retainReply && { onReply: (reply: OsascriptReply) => retainReply(Buffer.from(reply.stdout)) }),
             })
+          },
+        }),
+      ...(ownedCmuxCli !== undefined &&
+        cmuxSurface !== undefined &&
+        cmuxGrantReceipt !== undefined &&
+        hostedCmuxOwnerCheck !== undefined &&
+        hostedAncestor?.pid !== undefined && {
+          cmuxNotifications: {
+            executable: ownedCmuxCli,
+            surface: cmuxSurface,
+            ...((process.env.CMUX_WORKSPACE_ID ?? "").trim() !== "" && {
+              workspaceId: (process.env.CMUX_WORKSPACE_ID ?? "").trim(),
+            }),
+            appPid: hostedAncestor.pid,
+            configAtLaunch: cmuxConfigAtLaunch,
+            observeConfig: () => observeCmuxConfig(cmuxConfigPath(homedir())),
+            verifyOwner: hostedCmuxOwnerCheck,
           },
         }),
       async dispose() {

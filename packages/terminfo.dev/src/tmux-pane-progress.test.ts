@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { muxProgressCommand, readTmuxPaneProgress } from "./linux-clipboard.ts"
+import { muxProgressCommand, readTmuxClient, readTmuxPaneProgress } from "./linux-clipboard.ts"
 
 // @failure A tmux pane's stored OSC 9;4 fields are parsed with a wrong state name or a lost percentage, or the
 // reader is installed for a mux that exposes no such field (#44175 B6).
@@ -29,4 +29,17 @@ test("muxProgressCommand installs a reader only for tmux", () => {
     args: ["-S", "/tmp/t.sock", "display-message", "-p", "-t", "s", "#{pane_pb_state}|#{pane_pb_progress}"],
   })
   expect(muxProgressCommand({ ...tmux, mux: "screen" as const })).toBeUndefined()
+})
+
+// @failure tmux hasn't recognized the terminal around it, or answers in another form, and the row takes an empty list
+// of features for tmux's word (#34529).
+// @level l1
+// @consumer sgr.overline and sgr.underline-color-indexed in tmux
+test("readTmuxClient names the terminal tmux has recognized and the features it gives it", () => {
+  expect(readTmuxClient("ghostty 1.4.0|256,RGB,overline,usstyle\n")).toEqual({
+    terminal: "ghostty 1.4.0",
+    features: ["256", "RGB", "overline", "usstyle"],
+  })
+  expect(readTmuxClient("ghostty 1.4.0|\n")).toEqual({ terminal: "ghostty 1.4.0", features: [] })
+  for (const raw of ["|256\n", "ghostty 1.4.0\n", "a|b|c\n", ""]) expect(readTmuxClient(raw)).toBeNull()
 })

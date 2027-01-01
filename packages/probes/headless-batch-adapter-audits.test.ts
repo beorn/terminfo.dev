@@ -62,6 +62,7 @@ test.runIf(process.platform === "linux" && process.arch === "x64").each([
         for (const sha256 of [
           "a73336ab6b1180ba6052f2a50c8c9455f729e0d7c3af37a9b1b1251f667162d9",
           "3950a57f66c12a82283111b9ed780c5b61d62e49ce7c1e44b0018e30ed85466e",
+          "84733298acf68f765352d55cc7a47cefbd2605bac520b21943c936ae45cea82f",
         ]) {
           const rebuilt = { ...runtimeIdentity, loadedBinary: { sha256 } } as LibProbeSource["runtimeIdentity"]
           expect(
@@ -85,5 +86,21 @@ test.runIf(process.platform === "linux" && process.arch === "x64").each([
     } finally {
       backend.destroy()
     }
+  },
+)
+
+// A pinned adapter nobody has read here takes answers away without a word: its rows just say "not tested".
+test.each(["vt100", "vt220", "vterm", "xtermjs", "libvterm", "ghostty", "wezterm", "kitty"])(
+  "knows the files of the pinned %s adapter",
+  async (name) => {
+    const [, create] = Object.entries(await import(`@termless/${name}`)).find(([key]) =>
+      /^create\w+Backend$/.test(key),
+    )!
+    const adapterSources = (create as typeof createAlacrittyBackend)().getAdapterSources()
+    const runtimeIdentity = { kind: "native", loadedBinary: {}, provenance: {}, adapterSources }
+    expect(adapterSources.length).toBeGreaterThan(0)
+    expect(
+      unauditedAdapterSourceDiagnostic(name, runtimeIdentity as unknown as LibProbeSource["runtimeIdentity"]),
+    ).toBeUndefined()
   },
 )

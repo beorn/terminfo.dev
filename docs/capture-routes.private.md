@@ -44,7 +44,9 @@ for verified owned Linux runs matching one of these routes:
 - **Direct Linux apps (`term/<id>/linux` with matching `app/<id>/linux` disposable target and no `muxAttachmentProof`)**:
   - `extensions.osc52-write` on all five apps (`kitty`, `ghostty`, `alacritty`, `wezterm`, `xterm`).
   - `extensions.clipboard-paste` through each app's default paste action, from the selection that action reads (`LINUX_PASTE_ROUTES` in `unified.ts`, each entry citing its source binding at the pinned version): `Ctrl+Shift+V` from `CLIPBOARD` on `kitty`, `ghostty`, `alacritty` and `wezterm`; `Shift+Insert` from `PRIMARY` on `xterm` 411 (`charproc.c:15024`), whose run alone also owns, restores and verifies a `PRIMARY` baseline. The launch refuses any resource that could rebind it.
-  - `extensions.osc52-read`, `extensions.osc52-clipboard` and `extensions.osc5522-clipboard` stay outside the default profile, so an unattended default run never meets an ask-first read prompt. They run under the read-allowed route below.
+  - `extensions.osc52-read`, `extensions.osc52-clipboard` and `extensions.osc5522-clipboard` stay outside the default profile, so an unattended default run never meets an ask-first read prompt. They run under the read-allowed route below. Two exceptions, both from `CLIPBOARD_READ_DEFAULTS`:
+    - `extensions.osc52-read` runs where this version's documentation turns reading off, so that silence is the answer.
+    - `extensions.osc52-read` or `extensions.osc5522-clipboard`, selected alone, runs where the documentation says the app asks first. The run keeps a picture of the window, answers no question, and the row stays open.
 - **Verified Linux multiplexers (`mux/{tmux,screen}/linux` with matching `mux/<id>/linux` disposable target and matching `muxAttachmentProof`)**:
   - `extensions.clipboard-paste`, `modes.bracketed-paste`, `extensions.osc52-write`, `extensions.osc52-read`, and `extensions.osc52-clipboard`.
   - On verified disposable `screen` 5.0.2 (`ansi.c:1186-1188` implements `2004` without `DECRQM`), `extensions.clipboard-paste` sets and restores `CSI ? 2004 l` blind in `finally` and records that blind setup in the observation.
@@ -190,7 +192,9 @@ The Linux owned adapter now exposes one optional public-title read through the e
 window receipt or mux attachment proof. The collector installs it only for the verified
 run/output owner and retains raw reads and read errors. Direct Apps use `xdotool
 getwindowname`; tmux reads its recorded session's pane title (`display-message -p '#{pane_title}'`);
-Screen's own query (`-Q title`) needs passing controls and never falls back to the outer window.
+Screen's own query (`-Q title`) needs passing controls and never falls back to the outer window. OSC 2 and the title
+push and pop on Screen 5.0.3 don't ask that query: they are read from the outer terminal's log, as a reading of their
+own whose record says so (@cpo/term, 2026-12-30).
 tmux's forwarding of the pane title to the outer window is what the `set-titles` mux profile
 is for (section above): in its placed run 23ecc74f the title reaches the outer terminal's record and decides
 `extensions.osc22-pointer`. The inert configuration found earlier was #33995.
@@ -295,10 +299,14 @@ These describe workflow and launcher code, not measured results.
   It also sets `PreventEscapeSequenceFromClearingHistory=true`, so the first CSI 3 J raises no in-window
   "clear scrollback history?" strip that would move the grid between capture calibrations. At 3.6.11 the unset
   default and `true` both refuse that clear (PTYSession.m `clearScrollbackAllowed`), so erase readings are unchanged.
+  A run for `erase.screen.scrollback` alone can ask for `setting=iterm2-clear-asks` (nothing written, iTerm2 asks as
+  delivered) or `setting=iterm2-clear-history` (the clear allowed, recorded in the run as a non-default setting).
   Before launch it writes a dynamic profile `terminfo-measure` that sets only `Show Offscreen Command line` false and
   makes it the default (`Default Bookmark Guid`); a copy is kept as `iterm2-dynamic-profile.json`. Otherwise the
   command our OSC 133 rows record is pinned as a bar over the grid's top rows once it scrolls off, and every
   calibration renewal after those rows refuses (run 44178738960).
+  The input `iterm_keypad_allowed` adds `Application Keypad Allowed`, which iTerm2 ships off, for a run of the keypad
+  test alone. Such a run shows what the setting does; the row's answer comes from a run without it.
 - For Alacritty, Cursor, VS Code and cmux, the workflow exports the bundle's
   `CFBundleShortVersionString` as `TERMINFO_TARGET_VERSION`; it also checks that Alacritty's
   binary version agrees. The app launcher reads WezTerm's version from `wezterm --version`
@@ -477,7 +485,7 @@ a window/collector with an OpenGL error; it supplies no successful WezTerm measu
 
 ## macOS text qualification remains separate
 
-On an owned Mac, pixel capture is window-only. When the window server refuses the selected
+On every Mac, pixel capture is window-only. When the window server refuses the selected
 window's image, the collector records the refusal. Capturing a screen region could include
 other apps' windows. [Darwin capture](../packages/terminfo.dev/src/darwin-capture.ts)
 

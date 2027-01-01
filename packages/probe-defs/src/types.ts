@@ -1,4 +1,5 @@
 import type { Cell } from "@termless/core/io"
+import type { DECIDED_ON } from "./deciding-calls.ts"
 
 /** A mode readback; null means this source does not expose the requested state. */
 export type ModeState = boolean | null
@@ -67,6 +68,23 @@ export type RetainedHostRecipeCause =
       }
     }
 
+/** Assertion types that parseObservationFrames allows to carry `frames`. */
+export type FrameBearingAssertionType = "screenshot" | "buffer_state"
+
+/**
+ * Callback-returned observation. `parseObservationFrames` accepts `frames` only for `"screenshot"` and
+ * `"buffer_state"`; every other assertionType forbids `frames` at compile time.
+ */
+export type MeasuredObservation =
+  | (Omit<Observation, "featureId" | "rawReplyRef" | "assertionType" | "frames"> & {
+      assertionType: FrameBearingAssertionType
+      frames?: ObservationFrame[]
+    })
+  | (Omit<Observation, "featureId" | "rawReplyRef" | "assertionType" | "frames"> & {
+      assertionType: Exclude<AssertionType, FrameBearingAssertionType>
+      frames?: never
+    })
+
 export interface MeasuredProbeCallbackResult extends ProbeExecutionTests {
   /** Callback-only intent; producers append actual request evidence to these failure reasons. */
   readonly replyFailureTestIds?: readonly string[]
@@ -76,8 +94,8 @@ export interface MeasuredProbeCallbackResult extends ProbeExecutionTests {
   note?: string
   response?: string
   /** The explicit measured result. Never promoted from pass. */
-  observation: Omit<Observation, "featureId" | "rawReplyRef">
-  assertions?: Array<Omit<ProbeAssertion, "featureId" | "rawReplyRef">>
+  observation: MeasuredObservation
+  assertions?: CallbackAssertion[]
   notTested?: never
 }
 
@@ -290,7 +308,10 @@ export interface RunNonDefaultSetting extends NonDefaultSettingDeclaration {
 export function launchEvidenceApplies(setting: NonDefaultSetting, launchEvidence: string): boolean {
   const name = setting.setting.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   const value = setting.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-  return new RegExp(`(^|[\\s{,=])${name}\\s*=\\s*${value}(\\s|[,}]|$)`).test(launchEvidence)
+  return (
+    new RegExp(`(^|[\\s{,=])${name}\\s*=\\s*${value}(\\s|[,}]|$)`).test(launchEvidence) ||
+    new RegExp(`"${name}"\\s*:\\s*${value}(\\s|[,}]|$)`).test(launchEvidence)
+  )
 }
 
 /** A private in-flight run; intended subject is never measured identity/provenance. */
@@ -417,6 +438,8 @@ export interface Observation {
 export interface ObservationFrameBase {
   role: "control" | "target"
   ref: string
+  /** Epoch ms recorded right before screencapture started on a timed series (#34529). */
+  captureStartedAt?: number
   capturedAt: number
   label: string
   /**
@@ -487,7 +510,21 @@ export interface PixelObservationFrame extends ObservationFrameBase {
   /** The answer to a request's `layoutGuard` with `against` (#34932): present only on such a frame. */
   layoutGuardComparison?: CaptureLayoutGuard
   /** Exact pixel changes against a retained whole-window baseline. */
-  windowComparison?: { against: string; changedPixels: number; totalPixels: number }
+  /**
+   * Whole-window comparison against an earlier retained frame of this row (#33204, #34529 Piece 17b).
+   * When calibrated text-area bounds are known, `changedInsideTextArea` and `changedOutsideTextArea`
+   * split the diff cleanly so window chrome outside the text area stays recorded with its rectangle
+   * instead of being hidden or poisoning an in-grid hold check.
+   */
+  windowComparison?: {
+    against: string
+    changedPixels: number
+    totalPixels: number
+    textArea?: CaptureRectangle
+    changedInsideTextArea?: number
+    changedOutsideTextArea?: number
+    outsideChangedBounds?: CaptureRectangle
+  }
   /**
    * Raw-pixel digest of the whole captured window, over raw pixel bytes at a fixed depth and
    * colorspace — never the encoded container, whose text chunks differ between identical frames.
@@ -775,6 +812,11 @@ export interface ViewportScroll {
    * Throws by name when asked from a row abandoned at its wall. Present wherever `returnToBottom` is.
    */
   adoptHold?(): void
+  /**
+   * Empty the history with the program's own command. Present where CSI 3 J leaves it alone: iTerm2 keeps its history
+   * until the person allows that. Posted like a step, so the caller looks at the view afterwards.
+   */
+  clearHistory?(): Promise<void>
 }
 
 /** Why a held-viewport read returned no candidate (34645). Each names the first check that failed. */
@@ -840,7 +882,46 @@ export interface HeldViewportCandidate {
   readonly b1: HeldViewportFrame
   /** Text rows the held view sits above the bottom: held row r shows bottom row r - shift. */
   readonly shift: number
+  /** Set only on Warp `erase.screen.scrollback` when post-ED3 foreign rows above our screen were painted over in memory (#34529 Piece 78). */
+  readonly redactedEraseAbove?: RedactedEraseAboveSummary
   readonly qualified: false
+}
+
+/**
+ * Warp `erase.screen.scrollback` post-ED3 foreign-block check (#34529 Piece 78): when wheeling up after
+ * CSI 3 J shows an earlier Warp block above our own shifted screen, verify our own shifted screen and zero
+ * hits against our pre-ED3 older lines in memory, paint over everything above our first own row in memory,
+ * and store only the painted-over pictures after the bottom returns.
+ */
+export interface RedactedEraseAboveRequest {
+  /** Reference taken right after `fixture.prepare()`, whose top `initialHistoryRows` were pushed into history. */
+  readonly initialScreenRef: string
+  /** Number of top rows of `initialScreenRef` pushed into history before CSI 3 J (`GROWTH = 10`). */
+  readonly initialHistoryRows: number
+  /** Both held frames from the pre-ED3 wheel control (`control.held[0]`, `control.held[1]`). */
+  readonly preHeldRefs: readonly [string, string]
+  /** Shift in text rows measured by the pre-ED3 wheel control. */
+  readonly preHeldShift: number
+}
+
+/** Numbers-only summary of a post-ED3 held view whose rows above our own screen were painted over in memory (#34529 Piece 78). */
+export interface RedactedEraseAboveSummary {
+  /** Unique pixel shift dy >= cellHeight of our own bottom rows in the held view. */
+  readonly shiftPx: number
+  /** Whole text rows shifted down (`Math.floor(shiftPx / cellHeight)`). */
+  readonly shiftRows: number
+  /** Full consecutive non-blank own bottom rows matched from row 0 down to the bottom of the grid. */
+  readonly matchedOwnRows: number
+  /** Number of cellHeight-tall integer-y bands checked above our first own row (`shiftPx - cellHeight + 1`). */
+  readonly bandsAboveChecked: number
+  /** How many of those bands above our first own row were non-blank (must be >= 1). */
+  readonly nonBlankBandsAbove: number
+  /** How many bands above our first own row matched any pre-ED3 history line (must be 0). */
+  readonly matchedHistoryRows: number
+  /** Exact scope of what was compared (#34529 Piece 78b). */
+  readonly comparison: "exact comparison of the text area without the scrollbar strip"
+  /** Fixed confirmation that every pixel above our first own row was painted over before storage. */
+  readonly paintedOver: "rows above ours painted over"
 }
 
 export type HeldViewportReading =
@@ -866,12 +947,40 @@ export type HeldViewportReferenceReading =
   | { readonly status: "reference"; readonly frame: HeldViewportFrame }
   | { readonly status: "unavailable"; readonly reason: HeldViewportUnavailable; readonly detail: string }
 
-export type ReadViewportReference = (label: string) => Promise<HeldViewportReferenceReading>
+export type ReadViewportReference = (
+  label: string,
+  options?: ReadHeldViewportOptions,
+) => Promise<HeldViewportReferenceReading>
+
+export interface ReadHeldViewportOptions {
+  /**
+   * When set, every picture of this read, the return to the bottom included, is checked in memory against these
+   * region digests before it is stored or recorded. Used by Warp `erase.screen.scrollback` (#34529 Piece 68 Rule 6) so scrolling into an
+   * earlier Warp shell block never stores that block's picture.
+   */
+  readonly allowedHeldDigests?: readonly string[]
+  /**
+   * Warp `erase.screen.scrollback` pre-ED3 control only (#34529 Piece 78b): hold the pre-ED3 control pictures in
+   * memory via `acquireRaw` and store them ONLY if every row of the settled held view is one of the
+   * `initialHistoryRows` distinct non-blank top rows of `initialScreenRef` or a row of the bottom screen.
+   */
+  readonly guardOwnRowsOnly?: {
+    readonly initialScreenRef: string
+    readonly initialHistoryRows: number
+  }
+  /**
+   * Warp `erase.screen.scrollback` post-ED3 only (#34529 Piece 78): when wheeling up after CSI 3 J shows rows
+   * above our own shifted screen, check our own rows and pre-ED3 history in memory, paint over everything above
+   * our first own row in memory, and commit only the painted-over pictures after the bottom returns.
+   */
+  readonly redactEraseAbove?: RedactedEraseAboveRequest
+}
 
 export type ReadHeldViewport = (
   hold: Exclude<ViewportStep, "bottom"> | "already-held",
   label: string,
   bottom?: HeldViewportFrame,
+  options?: ReadHeldViewportOptions,
 ) => Promise<HeldViewportReading>
 
 /**
@@ -887,6 +996,9 @@ export interface DeclaredViewportHold {
   /** The most rows that hold can have scrolled, from the fixture's own construction. */
   maxRows: number
 }
+
+/** Starts the message of a capture refused for `noOtherWindow`. */
+export const OTHER_WINDOW_OPENED = "The program opened a window of its own"
 
 /**
  * A capture checkpoint. `cells` asks the collector to digest one cell-aligned region of the same
@@ -919,6 +1031,16 @@ export interface CaptureRequest {
    * The adapter records what was asked, what the clock did, and when the frame was taken.
    */
   settleMs?: number
+  /**
+   * The Mac capture then refuses, as OTHER_WINDOW_OPENED, when the program has a visible window it did not have at the
+   * start, and keeps a picture of that window. For a query the program may answer with a question of its own.
+   */
+  noOtherWindow?: true
+  /**
+   * The one other background the window may show, for a test that has set it itself (OSC 11). The calibrated one stays
+   * allowed, and a picture with any third background is still refused.
+   */
+  otherBackground?: readonly [number, number, number]
   /** The region to digest, in cells. `pixelGeometry` is required with it. */
   cells?: CaptureCells
   /**
@@ -972,6 +1094,12 @@ export interface CaptureRequest {
    * requested mode refuses by name; it never reads it as normal.
    */
   screenMode?: CaptureScreenMode
+  /**
+   * Keep sentinel cells off the first and last column for this read even without a calibrated
+   * `screenMode` (e.g. `modes.altscreen-1047` on an alternate screen where edge-column backgrounds
+   * bleed into the side margins, #34529).
+   */
+  insetEdgeColumns?: true
 }
 
 export interface CaptureLayoutGuardRequest {
@@ -1213,6 +1341,30 @@ export interface ColourSiblingSeparationWitness {
   }
 }
 
+/**
+ * The two recorded calls a check was decided on (#48558, @cto 59fc1651): the one that sent the command and the one that
+ * read its effect, by the `id` each has in the call log its `rawReplyRef` names (`callLogKey`). One call that did both
+ * stands there twice. Only the collector writes it, from the replayed log. Absent when the run does not prove which
+ * calls decided: a reader then names no step.
+ */
+export interface DecidingCalls {
+  sent: number
+  read: number
+}
+
+/**
+ * What a verdict compared, as the code that writes it holds it: the value a context call returned, or an object inside
+ * it, and the exact text it sent for that. Leave `sent` out when the reading call asked its own question. Never an id:
+ * the collector finds the two calls itself (`withDecidingCalls`).
+ */
+export interface DecidedOn {
+  read: object | string | number
+  sent?: string
+}
+
+/** A callback's check: the stored one before the collector binds it to its feature, its reply and its deciding calls. */
+export type CallbackAssertion = Omit<ProbeAssertion, "featureId" | "rawReplyRef"> & { [DECIDED_ON]?: DecidedOn }
+
 export interface ProbeAssertion {
   featureId: string
   kind: "positive" | "negative"
@@ -1226,6 +1378,15 @@ export interface ProbeAssertion {
   note?: string
   /** Structured proof for one negative branch. Absent on every other assertion. */
   witness?: ProbeWitness
+  decidingCalls?: DecidingCalls
+}
+
+export interface DiagnosticObservationFrame {
+  readonly role: "diagnostic"
+  readonly ref: string
+  readonly capturedAt: number
+  readonly label: string
+  readonly sourceRef?: string
 }
 
 export type UngradedDiagnostic =
@@ -1249,6 +1410,8 @@ export type UngradedDiagnostic =
         changedOutside: number
         changedOutsideGrid?: number
         rowShift?: { rows: number; px: number }
+        changedBox?: CaptureRectangle
+        diagnosticFrames?: readonly DiagnosticObservationFrame[]
       }
     }
 
@@ -1449,6 +1612,15 @@ export interface UnhandledSequence {
   readonly code: string
 }
 
+/** What the run read as its locale without modifying the environment (#34529 Piece 71). */
+export interface LocaleReading {
+  readonly source: "env" | "windows-os"
+  readonly locale: string | null
+  readonly languageTag?: string | null
+  readonly outputCodePage?: number | null
+  readonly reason?: string
+}
+
 /** Source for library probing (synchronous cell-state access) */
 export interface LibProbeSource {
   /**
@@ -1488,6 +1660,8 @@ export interface LibProbeSource {
   /** Sequences this library reported as passed through without acting on them, in order; absent means no report on
    * this adapter, which stays missing evidence rather than a negative (@cto 2026-11-05 07:25 appendix, Case 1). */
   getUnhandledSequences?(): readonly UnhandledSequence[]
+  /** Every event the library sent to its app since the start, by the library's own name; absent means no reader. */
+  getEngineEvents?(): readonly { readonly name: string; readonly count: number }[]
   /** Copied entries selected by semantic-marks (starts) or semantic-command-end (raw completion); absent means no reader. */
   getSemanticMarks?(): readonly (
     | {
@@ -1549,7 +1723,12 @@ export interface LibProbeSource {
   getCursor(): { x: number; y: number; visible: boolean | null; style: string | null }
   getMode(mode: string): ModeState
   getText(): string
-  getScrollback(): { viewportOffset: number; totalLines: number; screenLines: number }
+  getScrollback(): {
+    viewportOffset: number
+    totalLines: number
+    screenLines: number
+    alternateRows?: number | undefined
+  }
   /**
    * Viewport scroll control, present only when the adapter can drive the backend's documented
    * `scrollViewport(delta)`. Both directions are needed to qualify a viewport observation: backends
@@ -1646,6 +1825,7 @@ export interface TerminalQueryOutcome {
 /** Library key-event input; the collector translates only these named fields. */
 export interface LibKeyEvent {
   key: string
+  action?: "press" | "release"
   shift?: boolean
   ctrl?: boolean
   alt?: boolean
@@ -1669,11 +1849,13 @@ export interface LibMouseEvent {
   alt?: boolean
 }
 
-/** A terminal's default paste action: the X11 selection it reads, the key that triggers it, and where that is defined. */
+/** A terminal's reviewed default paste action, bound to this run's verified window. */
 export interface PasteRoute {
   readonly selection: "clipboard" | "primary"
-  readonly key: string
-  /** The terminal's own source or manual, at the pinned version, that binds `key` to paste `selection`. */
+  /** The key or menu command named in the evidence. */
+  readonly label: string
+  press(): Promise<void>
+  /** The terminal's own source, menu or manual that binds the action to this selection. */
   readonly binding: string
 }
 
@@ -1713,7 +1895,7 @@ export interface ClipboardFixture {
   readonly writePollMs?: number
   /**
    * The App's default paste action, chosen by the collector (#32164, @cto a4ec8fe2): readText/writeText act on
-   * `selection`, and `key` is the keypress that pastes it. Present only on a clipboard-paste fixture.
+   * `selection`, and `press` pastes it. Present only on a paste fixture.
    */
   readonly paste?: PasteRoute
   readText(): Promise<string>
@@ -1741,6 +1923,13 @@ export interface NotificationFixture {
   readonly terminalSideControl?: { readonly nonce: string; readonly id: number; readonly latencyMs: number }
   /** Why the terminal-side control is absent, when the run tried and failed: named, never silent. */
   readonly terminalSideControlRefusal?: string
+  /**
+   * Sends the same control once more, after the wait for the target. A recorder that stopped after its first controls
+   * writes nothing down either, so an empty record counts only when this one still arrives (#34529).
+   */
+  closingControl(): Promise<
+    { readonly nonce: string; readonly id: number; readonly latencyMs: number } | { readonly refusal: string }
+  >
   readonly profile: { readonly state: "default" | "non-default" | "unknown"; readonly reason: string }
   /**
    * The hosting terminal's own measurement of this row, named, when it reads supported (#33333 condition 3).
@@ -1769,6 +1958,8 @@ export interface InputFixture {
    */
   readonly mechanism?: string
   injectKey(keys: string): Promise<void>
+  /** The app acts on this key itself, so it never reaches the program. Such a key is refused before it is sent. */
+  keepsForItself?(keys: string): boolean
   /**
    * Move focus to the owned helper window and back, verifying every X focus read. The middle read
    * must be the helper: GTK reports no focus change to the display root (#33305). Await optional
@@ -1782,10 +1973,14 @@ export interface InputFixture {
   injectClick(button: 1 | 4 | 5, position?: { x: number; y: number }): Promise<void>
   /** Resize the owned disposable window, returning its previous pixel size. */
   resizeWindow?(width: number, height: number): Promise<{ width: number; height: number }>
+  /** Hides the app's own side bar, or shows it again, with the app's own key. Only where the screen is too narrow. */
+  toggleSideBar?(): Promise<void>
   /** Buttonless motion in owned-window pixels; absent adapters stay click-only. */
   injectMove?(x: number, y: number): Promise<void>
   /** Button-event (1002) motion. Absent adapters stay click-only. */
   injectDrag?(button: 1): Promise<void>
+  /** Ctrl+primary-click in owned-window pixels (e.g. Windows OSC 8 link test). */
+  injectCtrlClick?(position: { readonly x: number; readonly y: number }): Promise<void>
 }
 
 export type TermFeaturesReading =
@@ -1843,6 +2038,10 @@ export type OuterCommandRead =
       target: string
       targetSent: boolean
       outer: { app: string; version: string }
+      /** What the multiplexer passed on after the target, besides drawing the printed text (#34529). */
+      passedOn?: "title" | "title-by-setting"
+      /** A row whose grade needs more than `targetSent`: what its matcher saw, by name. */
+      findings?: Readonly<Record<string, boolean>>
       /** Custody of the retained window: the bytes this read kept, never the row's evidence by itself. */
       trace?: { sha256: string; lines: number; window: { offset: number; endOffset?: number } }
       detail: object
@@ -1850,16 +2049,12 @@ export type OuterCommandRead =
   | {
       status: "unavailable"
       reason: string
-      /**
-       * Whether this run's mux config forwards a title to the outer terminal at all. `false` (the empty default tmux
-       * config) means no forwarding control can reach the record, so a row that needs one is untestable here, not
-       * probe-invalid (@cto 33919 condition 2). Absent when the reader cannot tell.
-       */
+      /** Whether this run's mux config forwards a title to the outer terminal. Absent when the reader cannot tell. */
       titlesForwarded?: boolean
-      /** The record was read and carried no forwarding-control line; only a config that forwards no title explains it. */
-      noForwardingControl?: boolean
       /** The reader is not made for this run's outer terminal or its version, so nothing was read: not tested. */
       noReader?: boolean
+      /** The log lacks the printed text, or any command passed on beside it: it can't show a gap, so not tested. */
+      noPrintedControl?: boolean
       detail?: object
     }
 
@@ -1872,6 +2067,7 @@ export type AppSemanticReading =
       unknown: { before: string; after: string }
       handled: { before: string; after: string; expected: string }
       target: { before: string; after: string; expected: string }
+      note?: string
       detail: object
     }
   | {
@@ -1883,7 +2079,133 @@ export type AppSemanticReading =
       target: { code: string; reports: string[] }
       detail: object
     }
-  | { status: "unavailable" | "invalid"; reason: string; detail?: object }
+  | {
+      status: "measured"
+      reader: "link-click"
+      runId: string
+      bare: string
+      unknown: string
+      beside: string
+      target: { opened: string; expected: string }
+      visible?: { opened: string; expected: string }
+      detail: object
+    }
+  | {
+      status: "measured"
+      reader: "mac-osc0"
+      runId: string
+      editorOnly: boolean
+      controls: {
+        before: string
+        first: string
+        second: string
+        expectedFirst: string
+        expectedSecond: string
+      }
+      unknown: { after: string }
+      target: { after: string; expected: string }
+      detail: object
+    }
+  | {
+      status: "measured"
+      reader: "mac-osc1"
+      runId: string
+      editorOnly: boolean
+      titleA: string
+      payloadB: string
+      unknown: { code: string; after: string }
+      windowTitle: { afterA: string; afterB: string }
+      tabTitle: {
+        hasPlace: boolean
+        source: string
+        afterA: string | null
+        afterB: string | null
+        matchedA: boolean
+        matchedB: boolean
+        /** True for picture-checked custom tab bars (Warp, cmux) when outside-text-area pixels changed after B. */
+        chromeChangedAfterB?: boolean
+        unreadableReason?: string
+      }
+      minimizedTitle: {
+        oursA?: "yes" | "no"
+        ourTextA?: "whole" | "part" | "none"
+        oursB?: "yes" | "no"
+        ourTextB?: "whole" | "part" | "none"
+        afterA?: string | null
+        afterB?: string | null
+        matchedA: boolean
+        matchedB: boolean
+        matchMode: "exact" | "substring" | "none"
+        unreadableReason?: string
+      }
+      /** The title bar of the open window as shown, where the app puts more into it than the title (Terminal.app). */
+      shownTitle?: { afterA: string; afterB: string }
+      outerWindowTitle?: {
+        afterA: string | null
+        afterB: string | null
+        matchedB: boolean
+        unreadableReason?: string
+      }
+      detail: object
+    }
+  | {
+      status: "measured"
+      reader: "mac-osc7"
+      runId: string
+      surface: "terminal-app-axdocument" | "iterm2-session-path"
+      programFolderUnchanged: "yes" | "no"
+      expectedA: string
+      expectedB: string
+      before: readonly [string | null, string | null]
+      unknown: readonly [string | null, string | null]
+      targetA: readonly [string | null, string | null]
+      targetB: readonly [string | null, string | null]
+      routeControl: { readonly kind: string; readonly verified: boolean; readonly detail?: string }
+      detail: object
+    }
+  | {
+      status: "measured"
+      reader: "warp-new-tab-osc7"
+      runId: string
+      programFolderUnchanged: "yes" | "no"
+      sameAsOurTab: "yes" | "no"
+      control: "start folder" | "A" | "B" | "another"
+      unknown: "start folder" | "A" | "B" | "another"
+      targetA: "start folder" | "A" | "B" | "another"
+      targetB: "start folder" | "A" | "B" | "another"
+      controlShellAppearMs: number
+      controlCwdSettleMs: number
+      allStepsOurTabActive: boolean
+      allTabsClosedBySighup: boolean
+      detail: object
+    }
+  | {
+      status: "unavailable" | "invalid"
+      reason: string
+      detail?: object
+      reader?: "link-click" | "mac-osc0" | "mac-osc1" | "mac-osc7" | "warp-new-tab-osc7"
+    }
+
+/** One OSC command in the console parser's trace: its verdict when it ended with BEL and with ESC \. Absent: not there. */
+export type TracedCommand = {
+  readonly body: string
+  readonly bel?: "OK" | "FAIL"
+  readonly st?: "OK" | "FAIL"
+}
+
+/** What a terminal's own parser trace or log reported about a row's commands and its two controls (#34529). */
+export type ParserTraceReading =
+  | { readonly unavailable: string }
+  | {
+      /** Human-facing name of the traced terminal ("VS Code", "Cursor"); absent for the classic Windows console. */
+      readonly source?: string
+      /** Card sentence when a command is unsupported; absent uses the classic console's sentence. */
+      readonly cardNote?: string
+      /** The known command, and whether its effect was read back as well. */
+      readonly known: TracedCommand & { readonly effect: boolean }
+      readonly unknown: TracedCommand
+      readonly commands: readonly TracedCommand[]
+    }
 
 /** Same-session terminal report. Unreported fields are absent, never inferred. */
 export type TerminalScrollbackReading = Readonly<{
@@ -1907,6 +2229,170 @@ export type TerminalScrollbackReset = Readonly<{
   status: "reset"
   capacity: number
 }>
+
+export type CmuxNotificationTextField = "title" | "subtitle" | "body"
+
+export type CmuxNotificationStepKey = "7999" | "99" | "99-title-body" | "99-doc-3part" | "99-doc-simple" | "777" | "9"
+
+/** Which field held this run's own text and whether the whole field equaled it (never stores raw text). */
+export interface CmuxNotificationFieldMatch {
+  readonly field: CmuxNotificationTextField
+  readonly exact: boolean
+}
+
+/** One matched entry from cmux's `notification.list` control socket (#34529 Piece 38c/38d). */
+export interface CmuxNotificationMatch {
+  readonly id: string
+  readonly surfaceId: string | null
+  readonly isRead: boolean
+  /** Field holding this step's text (`body` for 777/99-title-body/99-doc-3part; step nonce for 7999/99/99-doc-simple/9) and whether the whole field matched. */
+  readonly textMatch: CmuxNotificationFieldMatch | null
+  /** For OSC 777, Kitty title+body OSC 99, and cmux documented three-part OSC 99, field holding the title text and whether the whole field matched. */
+  readonly titleMatch?: CmuxNotificationFieldMatch | null
+  /** For cmux documented three-part OSC 99, field holding the subtitle text and whether the whole field matched. */
+  readonly subtitleMatch?: CmuxNotificationFieldMatch | null
+}
+
+/** Second attempt of a retryable cmux notification step (`9`, `99`, `99-title-body`, `99-doc-3part`, `99-doc-simple`) with fresh text (#34529). */
+export interface CmuxNotificationRetryReading {
+  readonly sequence: string
+  readonly nonce: string
+  readonly titleNonce?: string
+  readonly subtitleNonce?: string
+  readonly positionAnswered: boolean
+  readonly beforeCount: number
+  readonly afterCount: number
+  readonly matchedEntry: CmuxNotificationMatch | null
+  readonly arrivalMs: number | null
+  readonly waitedMs: number
+  readonly totalWaitedMs: number
+  readonly otherNewEntries: number
+  /** Quiet cooldown elapsed before this retry was sent. */
+  readonly cooldownWaitedMs: number
+}
+
+/** One step of the ordered cmux notification sequence (`7999 -> 99 -> 99-title-body -> 99-doc-3part -> 99-doc-simple -> 777 -> 9`). */
+export interface CmuxNotificationStepReading {
+  readonly selector: CmuxNotificationStepKey
+  readonly sequence: string
+  readonly nonce: string
+  readonly titleNonce?: string
+  readonly subtitleNonce?: string
+  readonly positionAnswered: boolean
+  readonly beforeCount: number
+  readonly afterCount: number
+  readonly matchedEntry: CmuxNotificationMatch | null
+  readonly arrivalMs: number | null
+  readonly waitedMs: number
+  readonly totalWaitedMs: number
+  /** Count of new notification entries appearing during this step that carried none of this run's sent nonces. */
+  readonly otherNewEntries: number
+  /** Quiet cooldown elapsed after an entry arrived on this step before sending the next command. */
+  readonly postArrivalCooldownMs?: number
+  /** Present only when the first try of a retryable step brought nothing and a second try with fresh text was sent. */
+  readonly retry?: CmuxNotificationRetryReading
+}
+
+export interface CmuxUnexpectedWindow {
+  readonly owner: string
+  readonly ownerPid?: number | null
+  readonly windowNumber: number
+  readonly width: number
+  readonly height: number
+}
+
+/** The cmux `notification.list` reading taken through the `cmuxOnly` control socket, window focused. */
+export type CmuxNotificationReading =
+  | {
+      readonly unavailable: string
+      readonly macOsPromptDetected?: boolean
+      readonly focused?: boolean
+      readonly unexpectedWindow?: CmuxUnexpectedWindow
+      readonly dismissedIds?: readonly string[]
+      readonly cleanupErrors?: readonly string[]
+    }
+  | {
+      readonly channel: "terminal-only"
+      readonly surface: string
+      readonly configGuard: "unchanged" | "changed"
+      readonly focused: boolean
+      readonly macOsPromptDetected: boolean
+      readonly promptOwner?: string
+      readonly unexpectedWindow?: CmuxUnexpectedWindow
+      readonly order: readonly CmuxNotificationStepKey[]
+      readonly minWaitMs: number
+      readonly cooldownMs?: number
+      readonly longestArrivalMs: number
+      readonly requiredWaitMs: number
+      readonly baselineCount: number
+      readonly steps: {
+        readonly "7999": CmuxNotificationStepReading
+        readonly "99": CmuxNotificationStepReading
+        readonly "99-title-body": CmuxNotificationStepReading
+        readonly "99-doc-3part": CmuxNotificationStepReading
+        readonly "99-doc-simple": CmuxNotificationStepReading
+        readonly "777": CmuxNotificationStepReading
+        readonly "9": CmuxNotificationStepReading
+      }
+      readonly dismissedIds: readonly string[]
+      readonly cleanupErrors: readonly string[]
+    }
+
+/** Stored direct outer-terminal control run proving the outer terminal draws images (red + blue) and/or hides text (`sgr.hidden`) (#34529 Piece 43 Step 1 & Piece 49 Part 3). */
+export interface OuterImageControlRun {
+  readonly terminalId: "wezterm"
+  readonly version: string
+  /** SHA-256 of the outer terminal's start settings (`wezterm-config.lua`), matching this run's start settings. */
+  readonly configSha256: string
+  /** Stored direct control run id where this WezTerm (same version + start-settings hash) proved those features directly. */
+  readonly controlRunId: string
+  /** Features verified Supported directly in that stored control run (`bothColorsVerified` for images, `supported` for `sgr.hidden`). */
+  readonly supportedFeatures: readonly ("extensions.iterm2-images" | "extensions.sixel" | "sgr.hidden")[]
+}
+
+/** Attribution witness passed to `finalizeVisualResult` for mux image negatives inside WezTerm (#34529 Piece 43 Step 1). */
+export interface MuxOuterImageContext {
+  readonly control?: OuterImageControlRun
+  readonly outerVersion?: string
+  readonly outerConfigSha256?: string
+  readonly redAndBlueVerified?: boolean
+}
+
+/** Stored direct outer-terminal control run proving the outer terminal plays Kitty animation (#34529 Piece 43 Step 3). */
+export interface OuterKittyAnimationControl {
+  readonly terminalId: string
+  readonly version: string
+  readonly controlRunId: string
+}
+
+/** One phase (ordinary or synchronized) of a multiplexer viewport-hold reading (#34529 Piece 43 Step 5). */
+export interface MuxViewportHoldPhaseReading {
+  readonly phase: "ordinary" | "synchronized"
+  readonly bottomBeforeFirstLine: number | null
+  readonly controlScrolledFirstLine: number | null
+  readonly controlRestoredFirstLine: number | null
+  readonly beforeOutputFirstLine: number | null
+  readonly beforeOutputRowIndex: number | null
+  readonly quietFirstLine: number | null
+  readonly quietWaitMs: number
+  readonly positionAnswered: boolean
+  readonly afterOutputFirstLine: number | null
+  readonly afterOutputRowIndex: number | null
+  readonly afterOutputFirstLineConfirm: number | null
+  readonly bottomAfterFirstLine: number | null
+}
+
+/** Multiplexer `scrollback.viewport-hold-output` reading across ordinary and synchronized output (#34529 Piece 43 Step 5). */
+export type MuxViewportHoldReading =
+  | { readonly unavailable: string; readonly route?: string }
+  | {
+      readonly mux: "tmux" | "screen" | "zellij" | "herdr"
+      readonly route: string
+      readonly phases: {
+        readonly ordinary: MuxViewportHoldPhaseReading
+        readonly synchronized: MuxViewportHoldPhaseReading
+      }
+    }
 
 export interface TermProbeSource {
   readonly kind: ProbeSourceKind
@@ -1932,11 +2418,17 @@ export interface TermProbeSource {
    * paths of their own; this says only that another terminal stands behind the one that answers.
    */
   insideMultiplexer?: true
+  /** This row's outer command log is ready to read: a multiplexer run in the Kitty the reader is made for (#34529). */
+  outerCommandLog?: true
   /**
    * The run subject's own id as the collector measured it ("wezterm", "xterm", …): the name an app-only rule may
    * read. Absent on a run whose subject names no app.
    */
   readonly backendName?: string
+  /** That app's version, for a rule somebody checked in the source of exactly one version (#34529). */
+  readonly backendVersion?: string
+  /** The background color, as rgb:, that this run started the terminal around the multiplexer with (#34529). */
+  outerBackground?: string
   /** Same-session owned history. Absent when the terminal exposes no complete reading. */
   getScrollback?: () => Promise<TerminalScrollbackReading>
   /** Reset owned window history to empty at the run's configured capacity before baseline read (#32801, #32874). */
@@ -1951,6 +2443,8 @@ export interface TermProbeSource {
   /** A tmux pane's stored OSC 9;4 progress (`#{pane_pb_state}`/`#{pane_pb_progress}`, #44175 B6); null is a
    * measured unreadable report, absent means no reader. Only the mux that exposes these fields installs it. */
   readMuxProgress?: () => Promise<{ state: number; value: number | null } | null>
+  /** The terminal around a tmux as tmux has recognized it, and the features it gives it (#34529). Absent: no reader. */
+  readMuxClient?: () => Promise<{ terminal: string; features: string[] } | null>
   /** The size the system gives this terminal's device: the collector's stty read on an owned terminal, else the
    * size of the run's own output stream (#44175 row 5). Undefined or absent: not read. Writes nothing. */
   readSystemSize?: () => Promise<{ rows: number; cols: number } | undefined>
@@ -1961,6 +2455,14 @@ export interface TermProbeSource {
    * own OSC 2 controls qualify it.
    */
   readTitleAbsenceDecides?: boolean
+  /** Set where the system gives a window one title and no icon name: the document that says so (Windows, #34529). */
+  oneWindowTitle?: string
+  /** The console parser's trace of this run, taken before the tests, for these commands. */
+  readParserTrace?: (commands: readonly string[]) => Promise<ParserTraceReading>
+  /** cmux's `notification.list` reading over the `cmuxOnly` control socket (#34529 Piece 38). */
+  readCmuxNotifications?: () => Promise<CmuxNotificationReading>
+  /** Owned Linux multiplexer viewport-hold reader reading exact first visible line numbers (#34529 Piece 43 Step 5). */
+  readMuxViewportHold?: () => Promise<MuxViewportHoldReading>
   /** One allowlisted export, qualified by the fresh launch and this child's run/PID/TTY. */
   readTermFeatures?: () => Promise<TermFeaturesReading>
   /** OSC7577_TOKEN from the same child read as TERM_FEATURES; never carries the token itself. */
@@ -2056,6 +2558,8 @@ export interface TermProbeSource {
    * text in this context reads its wcwidth from (#38772). null: none is set; absent: this source does not read it.
    */
   locale?: () => string | null
+  /** Full locale reading including Windows OS language tag and console output code page (#34529 Piece 71). */
+  localeReading?: () => LocaleReading
   /**
    * Present exactly when this run's owned capture pre-flight measured the cell-to-pixel geometry and
    * REFUSED it, by name (28785): a row that finds no capture adapter names this cause — the terminal
@@ -2078,26 +2582,16 @@ export interface TermProbeSource {
    */
   clipboardFixtureRefusal?: string
   /**
-   * Present exactly when the collector knows this run's subject app exposes no permitted read of its own
-   * pane — the app was measured and none exists, not "the first route failed" (#31741, @cto 20b9ffed).
-   * The history rows return this as their declared Untestable reason instead of falling back to a
-   * screenshot arm that cannot read retained history. A later app version that grows a read removes the
-   * field, which is what makes the declaration reversible.
-   */
-  scrollbackUnavailable?: string
-  /**
-   * Present when this arm cannot reach an owned read the app may well expose — a missing prerequisite on the
-   * collector's side, not a measured absence of a read (8c084f05, A0). The history rows return it as their
-   * PROBE TODO reason, so the row names what is missing instead of silently falling back to a screenshot arm.
-   * Distinct from `scrollbackUnavailable`: that one declares the app unreadable and is reversible by app
-   * version; this one says the arm, not the app, is the obstacle.
+   * Present when this run has no read of the app's retained history (8c084f05, A0). The history rows return it as
+   * their PROBE TODO reason, so the row names what is missing instead of silently falling back to a screenshot arm.
+   * Never Untestable: that needs a declaration with its own review (#34529).
    */
   scrollbackProbeTodo?: string
   /**
    * The viewport scroll route this run's subject owner installed (34313, @cto cf1ffd6d): present exactly
    * when the route APPLIES to the qualified subject, whether or not its input installed. A failed install
    * keeps the field and its `press` rejects by name, so the history rows report an apparatus TODO instead of
-   * falling back to `scrollbackUnavailable`. Only the viewport-history callbacks read it; it is not an
+   * falling back to `scrollbackProbeTodo`. Only the viewport-history callbacks read it; it is not an
    * input fixture and grants no other callback a route.
    */
   viewportScroll?: ViewportScroll
@@ -2112,8 +2606,62 @@ export interface TermProbeSource {
   withNotificationObserver?: (
     work: (fixture: NotificationFixture) => Promise<ProbeCallbackResult>,
   ) => Promise<ProbeCallbackResult>
+  /** Switches the desktop this run's terminal reads, never a person's own (#34529). Only modes.color-scheme-reporting. */
+  switchColorScheme?: (scheme: "light" | "dark") => Promise<void>
+  /**
+   * When true (hosted disposable macOS runs, #34529), `modes.color-scheme-reporting` always switches light/dark
+   * regardless of what the terminal answered to DECRPM 2031 (including Ps 0 + silence on CSI ? 996 n and no reply).
+   * Absent on Linux so existing Linux DECRPM-gated behavior stays unchanged.
+   */
+  switchColorSchemeAlways?: boolean
+  /** Stored direct outer-terminal control run proving Kitty animation playback for mux runs (#34529 Piece 43 Step 3). */
+  outerKittyAnimationControl?: OuterKittyAnimationControl
+  /**
+   * Installed only on Herdr's `extensions.osc9-progress` run (#34529 Piece 43 Step 6): requires whole-window
+   * capture unchanged + same-run OSC 52 clipboard control and printed marker in Kitty's outer log.
+   */
+  herdrProgressOuterCheck?: true
+  /** Stored direct WezTerm control run proving red and blue images for mux image rows (#34529 Piece 43 Step 1). */
+  outerImageControl?: OuterImageControlRun
+  /** In a multiplexer: the setting that lets the terminal around it follow that switch. Recorded, never a condition. */
+  outerColorSchemeSetting?: string
+  /** Color emoji font verified via fc-match before launch for `text.wide.emoji-flags` (#34529 Piece 86 B). */
+  emojiFont?: {
+    readonly family: string
+    readonly version: string
+    readonly path?: string
+    readonly sha256?: string
+  }
+  /**
+   * The ligature-capable font configured in the setup for `extensions.font-ligatures` (#34529), always recorded
+   * in the row's evidence even on a Yes (where the pair itself proves ligatures without a shape check).
+   */
+  configuredLigatureFont?: string
+  /**
+   * Same-run macOS font-in-use and CoreText ligature verifier (#34529). Called by `extensions.font-ligatures`
+   * ONLY on a candidate No (0/10 operator cells changed) after capturing the plain "0gQ1&" fingerprint.
+   */
+  verifyLigatureFont?: (args: {
+    readonly ref: string
+    readonly cellWidth: number
+    readonly cellHeight: number
+  }) => Promise<{
+    readonly font: string
+    readonly qualified: boolean
+    readonly qualifiedLigatureFont?: string
+    readonly reason: string
+    readonly proof: Record<string, unknown>
+  }>
   /** Present only when an owned OS capture adapter is installed for this run. */
   capture?: (request: CaptureRequest) => Promise<ObservationFrame>
+  /**
+   * Timed series capture on the same window (used ONLY by `sgr.blink` and `modes.synchronized-output`
+   * on macOS, #34529): checks the window once before and once after the whole series, optionally writes
+   * each shot's `write` bytes right before that shot is taken, and converts the retained PNGs at the end.
+   */
+  captureSeries?: (
+    requests: readonly { offsetMs: number; write?: string; request: CaptureRequest }[],
+  ) => Promise<ObservationFrame[]>
   /**
    * 34899 (@cto REVISE 1, r2 C1-C5): set only for a subject whose frame shows each prompt mark as a boundary of its
    * own — Warp's command-block chrome. That subject's App rows answer the OSC 133/633 mark cells from a same-run
@@ -2121,6 +2669,679 @@ export interface TermProbeSource {
    * other subject keeps the cursor arm, and the flag is the collector's statement about the frame, not a grade.
    */
   promptMarkBoundaryRendering?: true
+  /**
+   * #34529 Piece 45 point 2: Terminal.app 2.15 prompt-mark visual reader using whole-window captures and
+   * Terminal's delivered `Command-U` (`super+u`) mark key as opening and closing positive controls.
+   */
+  terminalAppPromptMark?: {
+    readonly markKey: "super+u"
+    readonly postMarkKey: () => Promise<void>
+  }
+  /**
+   * #34529 Piece 64 Commit 1: fast macOS ScreenCaptureKit stream driver for `extensions.osc555-flash`.
+   */
+  macOsc555Stream?: {
+    readonly run: (
+      execute: (session: {
+        readonly startedAtEpochMs: number
+        readonly mark: (phase: "still" | "own-flash" | "osc7999" | "osc555" | "idle") => void
+      }) => Promise<{
+        readonly stillStartMs: number
+        readonly stillEndMs: number
+        readonly rounds: readonly {
+          readonly round: number
+          readonly ownFlashBeforeStartMs: number
+          readonly ownFlashBeforeClearMs: number
+          readonly ownFlashBeforeEndMs: number
+          readonly osc7999SentMs: number
+          readonly osc7999PositionAnswered: boolean
+          readonly osc7999EndMs: number
+          readonly osc555SentMs: number
+          readonly osc555PositionAnswered: boolean
+          readonly osc555EndMs: number
+          readonly ownFlashAfterStartMs: number
+          readonly ownFlashAfterClearMs: number
+          readonly ownFlashAfterEndMs: number
+        }[]
+      }>,
+    ) => Promise<{
+      readonly permission: boolean
+      readonly promptDetected: boolean | null
+      readonly streamStopped: boolean
+      readonly errorCode: number | null
+      readonly refusal: string | null
+      readonly stillSha256: string | null
+      readonly startedAtEpochMs?: number
+      readonly stillStartMs: number
+      readonly stillEndMs: number
+      readonly frames: readonly {
+        readonly index: number
+        readonly status:
+          | "complete"
+          | "idle"
+          | "blank"
+          | "suspended"
+          | "started"
+          | "stopped"
+          | "decode-failed"
+          | "unknown"
+        readonly tMs: number
+        readonly tBeforeMs?: number
+        readonly tAfterMs?: number
+        readonly displayMs: number | null
+        readonly receivedMs: number
+        readonly sha256: string | null
+      }[]
+      readonly rounds: readonly {
+        readonly round: number
+        readonly ownFlashBeforeStartMs: number
+        readonly ownFlashBeforeClearMs: number
+        readonly ownFlashBeforeEndMs: number
+        readonly osc7999SentMs: number
+        readonly osc7999PositionAnswered: boolean
+        readonly osc7999EndMs: number
+        readonly osc555SentMs: number
+        readonly osc555PositionAnswered: boolean
+        readonly osc555EndMs: number
+        readonly ownFlashAfterStartMs: number
+        readonly ownFlashAfterClearMs: number
+        readonly ownFlashAfterEndMs: number
+      }[]
+      readonly stillPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly ownFlashPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly effectPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+    }>
+    /** Register the final observation frames (2 on No, 3 on Yes) into the run's screenshotRefs and captures. */
+    readonly commitFrames?: (frames: readonly ObservationFrame[]) => void | Promise<void>
+    /** Both go through the driver: a row is replayed from its recorded calls, and a clock read past it would differ. */
+    readonly waitMs: (ms: number) => Promise<void>
+    readonly epochNow: () => number
+    readonly ownFlashMs?: number
+    readonly targetWindowMs?: number
+    readonly unknownWindowMs?: number
+    readonly settleMs?: number
+    readonly stillSettleMs?: number
+  }
+  /**
+   * #34529 Piece 64 Commit 2: fast macOS ScreenCaptureKit stream driver for `modes.decsclm` (smooth scrolling, mode 4).
+   */
+  macSmoothScrollStream?: {
+    /** Read the hosted Mac terminal grid rows/cols without adding `termNeedsGeometry` to Linux/Windows runs. */
+    readonly readGrid: () => Promise<{ readonly rows: number; readonly cols: number } | null>
+    readonly run: (
+      execute: (session: {
+        readonly startedAtEpochMs: number
+        readonly mark: (phase: "blank" | "before" | "after" | "scroll-on" | "scroll-off" | "idle") => void
+      }) => Promise<{
+        readonly blankStartMs: number
+        readonly blankEndMs: number
+        readonly beforeStartMs: number
+        readonly beforeEndMs: number
+        readonly afterStartMs: number
+        readonly afterEndMs: number
+        readonly afterSet: 0 | 1 | 2 | 3 | 4 | null
+        readonly afterSetEndAnswered: boolean
+        readonly trials: readonly {
+          readonly pair: number
+          readonly modeOn: boolean
+          readonly orderIndex: 0 | 1
+          readonly beforeSettleStartMs: number
+          readonly sentMs: number
+          readonly posBeforeAnswered: boolean
+          readonly posAfterAnswered: boolean
+          readonly endMs: number
+        }[]
+      }>,
+    ) => Promise<{
+      readonly permission: boolean
+      readonly promptDetected: boolean | null
+      readonly streamStopped: boolean
+      readonly errorCode: number | null
+      readonly refusal: string | null
+      readonly startedAtEpochMs?: number
+      readonly afterSet: 0 | 1 | 2 | 3 | 4 | null
+      readonly afterSetEndAnswered: boolean
+      readonly blankStartMs: number
+      readonly blankEndMs: number
+      readonly beforeStartMs: number
+      readonly beforeEndMs: number
+      readonly afterStartMs: number
+      readonly afterEndMs: number
+      readonly beforeY: number | null
+      readonly afterY: number | null
+      readonly frames: readonly {
+        readonly index: number
+        readonly status:
+          | "complete"
+          | "idle"
+          | "blank"
+          | "suspended"
+          | "started"
+          | "stopped"
+          | "decode-failed"
+          | "unknown"
+        readonly tMs: number
+        readonly tBeforeMs?: number
+        readonly tAfterMs?: number
+        readonly displayMs: number | null
+        readonly receivedMs: number
+        readonly sha256: string | null
+        readonly markerY: number | null
+        readonly markerPixels: number | null
+      }[]
+      readonly trials: readonly {
+        readonly pair: number
+        readonly modeOn: boolean
+        readonly orderIndex: 0 | 1
+        readonly beforeSettleStartMs: number
+        readonly sentMs: number
+        readonly posBeforeAnswered: boolean
+        readonly posAfterAnswered: boolean
+        readonly endMs: number
+      }[]
+      readonly beforePicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly afterPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly midOnPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly midOffPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+    }>
+    /** Register the final observation frames (2 on No, 3 on Yes) into the run's screenshotRefs and captures. */
+    readonly commitFrames?: (frames: readonly ObservationFrame[]) => void | Promise<void>
+    /** Both go through the driver: a row is replayed from its recorded calls, and a clock read past it would differ. */
+    readonly waitMs: (ms: number) => Promise<void>
+    readonly epochNow: () => number
+    readonly settleMs?: number
+    readonly trialWindowMs?: number
+  }
+  /**
+   * #34529 Piece 67: fast macOS ScreenCaptureKit stream driver for `modes.synchronized-output` (mode 2026, Terminal & Warp).
+   */
+  macSyncOutputStream?: {
+    /** Display label for T record wording (e.g. "Warp", "Terminal", "Windows Console"). */
+    readonly appLabel?: string
+    /** Reader tag recorded in evidence (defaults to "scstream-sync-output"). */
+    readonly reader?: "scstream-sync-output" | "win32-printwindow-sync-output"
+    /** Require a 50 ms self-check flash before and after the series (#34529 Piece 74 Condition 1). */
+    readonly requireFlashChecks?: boolean
+    /** Skip cursor-position queries inside the hold; ask only after CSI ? 2026 l (#34529 Piece 74 Warp lesson). */
+    readonly noQueryInsideHold?: boolean
+    readonly flashDurationMs?: number
+    /** Maximum self-check flash tries per side before/after the series (#34529 Piece 79, Windows only). */
+    readonly flashMaxTries?: number
+    /** Read the hosted terminal grid rows/cols without adding `termNeedsGeometry` to Linux/Windows runs. */
+    readonly readGrid: () => Promise<{ readonly rows: number; readonly cols: number } | null>
+    readonly run: (
+      execute: (session: {
+        readonly startedAtEpochMs: number
+        readonly mark: (
+          phase: "sync-blank" | "sync-probe" | "sync-control" | "sync-held" | "sync-released" | "idle",
+        ) => void
+        /** Query the live helper for the first marker frame timestamp during `sync-probe` (null if none). */
+        readonly queryMarkerTMs: () => Promise<number | null>
+        /** Verify owned window before/after each round and flash try; purges all in-memory frames on failure. */
+        readonly checkOwnership?: (step: string) => Promise<void>
+        /** Check live whether a completed self-check flash try was caught (#34529 Piece 79, Windows only). */
+        readonly checkFlashCaught?: (flash: {
+          readonly sentMs: number
+          readonly flashEndMs: number
+          readonly clearSentMs: number
+          readonly clearPosAnswered: boolean
+          readonly clearEndMs: number
+        }) => Promise<boolean>
+      }) => Promise<{
+        readonly blankStartMs: number
+        readonly blankEndMs: number
+        readonly flashBefore?:
+          | {
+              readonly tryNumber?: number
+              readonly sentMs: number
+              readonly flashEndMs: number
+              readonly clearSentMs: number
+              readonly clearPosAnswered: boolean
+              readonly clearEndMs: number
+              readonly caught?: boolean
+            }
+          | readonly {
+              readonly tryNumber?: number
+              readonly sentMs: number
+              readonly flashEndMs: number
+              readonly clearSentMs: number
+              readonly clearPosAnswered: boolean
+              readonly clearEndMs: number
+              readonly caught?: boolean
+            }[]
+        readonly flashAfter?:
+          | {
+              readonly tryNumber?: number
+              readonly sentMs: number
+              readonly flashEndMs: number
+              readonly clearSentMs: number
+              readonly clearPosAnswered: boolean
+              readonly clearEndMs: number
+              readonly caught?: boolean
+            }
+          | readonly {
+              readonly tryNumber?: number
+              readonly sentMs: number
+              readonly flashEndMs: number
+              readonly clearSentMs: number
+              readonly clearPosAnswered: boolean
+              readonly clearEndMs: number
+              readonly caught?: boolean
+            }[]
+        readonly probeSentMs: number
+        readonly probePosAnswered: boolean
+        readonly probeEndMs: number
+        readonly probeClearSentMs: number
+        readonly probeClearPosAnswered: boolean
+        readonly probeClearEndMs: number
+        readonly rounds: readonly {
+          readonly round: number
+          readonly heldFirst: boolean
+          readonly controlSentMs: number
+          readonly controlPosAnswered: boolean
+          readonly controlEndMs: number
+          readonly controlClearSentMs: number
+          readonly controlClearPosAnswered: boolean
+          readonly controlClearEndMs: number
+          readonly heldSentMs: number
+          readonly releaseSentMs: number
+          readonly releasePosAnswered: boolean
+          readonly releaseEndMs: number
+          readonly heldClearSentMs: number
+          readonly heldClearPosAnswered: boolean
+          readonly heldClearEndMs: number
+        }[]
+      }>,
+    ) => Promise<{
+      readonly permission: boolean
+      readonly promptDetected: boolean | null
+      readonly streamStopped: boolean
+      readonly errorCode: number | null
+      readonly refusal: string | null
+      readonly startedAtEpochMs?: number
+      readonly reader?: "scstream-sync-output" | "win32-printwindow-sync-output"
+      readonly requireFlashChecks?: boolean
+      readonly flashBefore?:
+        | {
+            readonly tryNumber?: number
+            readonly sentMs: number
+            readonly flashEndMs: number
+            readonly clearSentMs: number
+            readonly clearPosAnswered: boolean
+            readonly clearEndMs: number
+            readonly caught?: boolean
+          }
+        | readonly {
+            readonly tryNumber?: number
+            readonly sentMs: number
+            readonly flashEndMs: number
+            readonly clearSentMs: number
+            readonly clearPosAnswered: boolean
+            readonly clearEndMs: number
+            readonly caught?: boolean
+          }[]
+      readonly flashAfter?:
+        | {
+            readonly tryNumber?: number
+            readonly sentMs: number
+            readonly flashEndMs: number
+            readonly clearSentMs: number
+            readonly clearPosAnswered: boolean
+            readonly clearEndMs: number
+            readonly caught?: boolean
+          }
+        | readonly {
+            readonly tryNumber?: number
+            readonly sentMs: number
+            readonly flashEndMs: number
+            readonly clearSentMs: number
+            readonly clearPosAnswered: boolean
+            readonly clearEndMs: number
+            readonly caught?: boolean
+          }[]
+      readonly ownershipChecks?: readonly { readonly step: string; readonly ok: boolean }[]
+      readonly blankStartMs: number
+      readonly blankEndMs: number
+      readonly probeSentMs: number
+      readonly probePosAnswered: boolean
+      readonly probeEndMs: number
+      readonly probeClearSentMs: number
+      readonly probeClearPosAnswered: boolean
+      readonly probeClearEndMs: number
+      readonly frames: readonly {
+        readonly index: number
+        readonly status:
+          | "complete"
+          | "idle"
+          | "blank"
+          | "suspended"
+          | "started"
+          | "stopped"
+          | "decode-failed"
+          | "unknown"
+        readonly tMs: number
+        readonly tBeforeMs?: number
+        readonly tAfterMs?: number
+        readonly displayMs: number | null
+        readonly receivedMs: number
+        readonly sha256: string | null
+        readonly markerY: number | null
+        readonly markerPixels: number | null
+      }[]
+      readonly rounds: readonly {
+        readonly round: number
+        readonly heldFirst: boolean
+        readonly controlSentMs: number
+        readonly controlPosAnswered: boolean
+        readonly controlEndMs: number
+        readonly controlClearSentMs: number
+        readonly controlClearPosAnswered: boolean
+        readonly controlClearEndMs: number
+        readonly heldSentMs: number
+        readonly releaseSentMs: number
+        readonly releasePosAnswered: boolean
+        readonly releaseEndMs: number
+        readonly heldClearSentMs: number
+        readonly heldClearPosAnswered: boolean
+        readonly heldClearEndMs: number
+      }[]
+      readonly blankPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly controlPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly heldPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly releasedPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+    }>
+    /** Register the final observation frames (3 on No, 4 on Yes) into the run's screenshotRefs and captures. */
+    readonly commitFrames?: (frames: readonly ObservationFrame[]) => void | Promise<void>
+    /** Both go through the driver: a row is replayed from its recorded calls, and a clock read past it would differ. */
+    readonly waitMs: (ms: number) => Promise<void>
+    readonly epochNow: () => number
+    readonly longHoldMs?: number
+    readonly controlWindowMs?: number
+    readonly releaseWindowMs?: number
+    readonly clearSettleMs?: number
+    readonly blankSettleMs?: number
+  }
+  /**
+   * #34529 Piece 74 Part C: fast Windows PrintWindow reader for `modes.synchronized-output` (mode 2026, classic conhost).
+   */
+  windowsSyncOutputStream?: TermProbeSource["macSyncOutputStream"]
+  /**
+   * #34529 Piece 45 point 6: four-surface OSC 9;4 progress reader (window, tab bar, title bar, Dock icon)
+   * for Terminal.app and Warp on macOS (read-only on the Dock).
+   */
+  macOsc9Progress?: {
+    readonly readAuxSurfaces: (label: string) => Promise<{
+      readonly windowReadable: boolean
+      readonly windowMissingReason?: string
+      readonly titleBar: string | null
+      readonly tabBar: string
+      readonly dockReadable: boolean
+      readonly dockFound: boolean
+      readonly dockFrame: {
+        readonly x: number
+        readonly y: number
+        readonly width: number
+        readonly height: number
+      } | null
+      readonly dockDigest: string | undefined
+      readonly dockOccluded: boolean
+      readonly dockOccludingWindows: readonly { readonly number: number; readonly layer: number }[]
+      readonly dockStatusLabelPresent: boolean
+      readonly dockStatusLabelEqualToStart: boolean
+      readonly dockProgressValues: readonly string[]
+      readonly dockMissingReason?: string
+    }>
+    readonly waitMs?: (ms: number) => Promise<void>
+  }
+  /**
+   * #34529 Piece 59: cmux 0.65.2 whole-window sidebar + `cmuxOnly` control-socket OSC 9;4 progress driver.
+   */
+  cmuxOsc9Progress?: {
+    readonly checkOwnershipAndFocus: () => Promise<{
+      readonly configOk: boolean
+      readonly configReason?: string
+      readonly focused: boolean
+      readonly promptOwner: string | null
+    }>
+    readonly readSidebarProgress: () => Promise<{
+      readonly readable: boolean
+      readonly present: boolean
+      readonly value: number | null
+      readonly error?: string
+    }>
+    readonly setProgressControl: (fraction: number) => Promise<{ readonly ok: boolean; readonly error?: string }>
+    readonly clearProgressControl: () => Promise<{ readonly ok: boolean; readonly error?: string }>
+    readonly waitMs?: (ms: number) => Promise<void>
+  }
+  /**
+   * #34529 Piece 80 point 6: generic hosted Windows OSC 8 picture + pointer + Ctrl+click +
+   * direct-catcher-last verification driver.
+   */
+  windowsOsc8Link?: {
+    readonly injectMove: (x: number, y: number) => Promise<void>
+    readonly injectClick: (button: 1, position: { readonly x: number; readonly y: number }) => Promise<void>
+    readonly injectCtrlClick: (position: { readonly x: number; readonly y: number }) => Promise<void>
+    readonly injectKey: (keys: string) => Promise<void>
+    /**
+     * Send one guarded key after Ctrl+click and read stdin back WITHOUT asking for the cursor (`CSI 6n`) first
+     * (#34529 Piece 89 A): with QuickEdit on, a mouse click with reports off may start a console selection
+     * (`CONSOLE_SELECTING`) that holds back every console write until a key arrives, so `readPressed`'s pre-press
+     * `CSI 6n` would hang before the key is sent.
+     */
+    readonly readKeyAfterClick: (
+      key: string,
+      timeoutMs: number,
+    ) => Promise<{ readonly raw: string; readonly reason: string }>
+    /** Write a plain diagnostic line to stderr (`collector.log`), never to the console. */
+    readonly logWarning?: (line: string) => void
+    readonly listVisibleWindows: () => Promise<
+      readonly {
+        readonly className: string
+        readonly height: number
+        readonly hwnd: string
+        readonly own: boolean
+        readonly ownerPid: number
+        readonly width: number
+      }[]
+    >
+    readonly startCatcher: () => Promise<{ readonly baseUrl: string }>
+    readonly readCatcherHits: () => Promise<readonly { readonly atMs: number; readonly pathname: string }[]>
+    readonly openDirect: (
+      pathname: string,
+      timeoutMs: number,
+    ) => Promise<{ readonly arrived: boolean; readonly elapsedMs: number }>
+    readonly closeCatcher: () => Promise<void>
+    readonly sleepMs?: (ms: number) => Promise<void>
+    readonly settleAfterWriteMs?: number
+    readonly waitAfterCtrlClickMs?: number
+    readonly directOpenTimeoutMs?: number
+  }
+  /**
+   * #34529 Piece 80 point 5: Windows visible-window and console-ownership check for classic `conhost`
+   * `extensions.osc52-read` (write invented text, read it back, ask twice BEL+ST with CPR, verify clipboard
+   * unchanged and no new window appeared).
+   */
+  conhostOsc52ReadWindowCheck?: {
+    readonly assertOwned: () => void
+    readonly listVisibleWindows: () => Promise<
+      readonly {
+        readonly hwnd: string
+        readonly own: boolean
+        readonly ownerPid: number
+        readonly className: string
+        readonly width: number
+        readonly height: number
+      }[]
+    >
+  }
+  conhostTaskbarProgress?: (w: (s: string) => void, q: () => Promise<unknown>) => Promise<ProbeCallbackResult>
+  /**
+   * #34529 Piece 80 point 4: read-only macOS visible-window check for VS Code and Cursor whole-window
+   * OSC 9 notification picture probe (OSC 99 opening/closing controls + two OSC 9 sends, zero clicks).
+   */
+  editorOsc9Notification?: {
+    readonly listVisibleWindows: () => Promise<
+      readonly {
+        readonly owner: string
+        readonly ownerPid?: number | null
+        readonly windowNumber: number
+        readonly width?: number
+        readonly height?: number
+      }[]
+    >
+    readonly sleepMs?: (ms: number) => Promise<void>
+    readonly appearTimeoutMs?: number
+    readonly closeTimeoutMs?: number
+    readonly minSilentWaitMs?: number
+    readonly pollIntervalMs?: number
+  }
+  /**
+   * #34529 Piece 45 point 5: read-only macOS CoreAudio output-running probe for OSC 440
+   * (`kAudioDevicePropertyDeviceIsRunningSomewhere` + `kAudioHardwarePropertyProcessObjectList`, zero TCC).
+   */
+  macOsc440Audio?: {
+    readonly readOutputDevices: () => Promise<{
+      readonly outputDeviceCount: number
+      readonly outputDevices: readonly {
+        readonly id: number
+        readonly name: string
+        readonly channels: number
+        readonly isDefault: boolean
+        readonly runningSomewhere: boolean
+      }[]
+      readonly defaultOutputId: number | null
+      readonly defaultRunningSomewhere: boolean
+      readonly anyRunningSomewhere: boolean
+      readonly runningOutputBundles: readonly string[]
+    }>
+    readonly pollOutputRunning: (
+      intervalMs: number,
+      durationMs: number,
+    ) => Promise<{
+      readonly outputDeviceCount: number
+      readonly outputDevices: readonly {
+        readonly id: number
+        readonly name: string
+        readonly channels: number
+        readonly isDefault: boolean
+        readonly runningSomewhere: boolean
+      }[]
+      readonly sampleCount: number
+      readonly anyRunningSomewhere: boolean
+      readonly runningSampleCount: number
+      readonly runningOutputBundles: readonly string[]
+      readonly firstRunningOffsetMs: number | null
+    }>
+    readonly waitOutputSilent: (
+      intervalMs: number,
+      maxWaitMs: number,
+    ) => Promise<{
+      readonly silent: boolean
+      readonly waitedMs: number
+      readonly sampleCount: number
+      readonly runningOutputBundles: readonly string[]
+    }>
+    readonly soundFileExists: (path: string) => Promise<boolean>
+  }
+  /**
+   * #34529 Piece 45 point 7: hosted macOS OSC 5522 write probe driver for Terminal.app & iTerm2
+   * (app's own Copy control + Kitty OSC 5522 write + CSI c + pbpaste + dialog check).
+   */
+  macOsc5522Write?: {
+    readonly copyFromApp: () => Promise<void>
+    readonly inspectDialogs: () => Promise<{
+      readonly frontmostOwnedApp: boolean
+      readonly focusedOwnedWindow: boolean
+      readonly ownedWindowInFront: boolean
+      readonly sheets: number | null
+      readonly otherWindowsCount: number | null
+      readonly excludedOtherWindowsCount?: number | null
+      readonly hasQuestion: boolean | null
+    }>
+    readonly waitMs?: (ms: number) => Promise<void>
+  }
+  /**
+   * #34529 Piece 46 Step 4: hosted macOS `NSCursor.currentSystem` pointer-shape driver for `extensions.osc22-pointer`
+   * (moving only inside our own window, zero PNGs, refused off a disposable GitHub-hosted Mac).
+   */
+  macOsc22Pointer?: {
+    readonly readPointerShape: () => Promise<{
+      readonly readable: boolean
+      readonly reason?: string
+      readonly frontmostOwnedApp: boolean
+      readonly ownedWindowInFront: boolean
+      readonly pointerInsideOwnedWindow: boolean
+      readonly width: number | null
+      readonly height: number | null
+      readonly hotSpot: { readonly x: number; readonly y: number } | null
+      readonly imageDigest: string | null
+      readonly matchedStandard: string | null
+      readonly windowFrame: {
+        readonly x: number
+        readonly y: number
+        readonly width: number
+        readonly height: number
+      } | null
+      readonly pointer: { readonly x: number; readonly y: number } | null
+    }>
+    readonly movePointer: (x: number, y: number) => Promise<void>
+    readonly waitMs?: (ms: number) => Promise<void>
+  }
   /** The owned synchronized-output route can attempt the hold-and-release comparison with captured pixels. */
   syncOutputRenderedHold?: true
   /**
@@ -2166,6 +3387,8 @@ export interface TermProbeSource {
    * installed, so a row never names another platform's mechanism (#31741 item 4).
    */
   inputMechanism?: string
+  /** Whether the machine has a font family installed; undefined when that could not be read. */
+  installedFont?: (family: string) => Promise<boolean | undefined>
   /** Read unsolicited stdin. `inject` runs after the stdin listener is attached. */
   readInput?: (pattern: RegExp, timeoutMs?: number, inject?: () => Promise<void>) => Promise<string[] | null>
   /** Like readInput, but returns the raw bytes. The listener is armed before inject runs. */

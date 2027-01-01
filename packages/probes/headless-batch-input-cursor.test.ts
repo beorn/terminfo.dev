@@ -16,33 +16,37 @@ function definitions(...ids: string[]) {
   })
 }
 
-test("CSI u retains the library coverage gap without claiming key behavior", async () => {
+test("CSI u on vterm.js leaves key encoding to the app", async () => {
   const id = "input.csi-u"
   const batch = await collectBatch(async () => createVtermBackend(), "vterm", definitions(id))
-  expect(batch.results).toMatchObject([{ featureId: id, status: "probe-todo", rawReplyRef: id }])
-  expect(batch.results[0]?.reason).toContain("key press")
-  expect(JSON.parse(batch.rawReplies[id]!)).toEqual({ keyEncoderAvailable: expect.any(Boolean) })
+  expect(batch.results).toMatchObject([{ featureId: id, status: "untestable", rawReplyRef: id }])
+  expect(batch.results[0]?.reason).toContain("vterm.js")
+  expect(JSON.parse(batch.rawReplies[id]!)).toMatchObject({ keyEncoderAvailable: false })
 })
 
 test.each([
   [null, "probe-todo"],
   ["block", "unsupported"],
   ["beam", "supported"],
-] as const)("cursor style %s grades %s and keeps the readback", async (style, status) => {
+] as const)("a beam that reads as %s grades %s beside a block and an underline", async (style, status) => {
   const id = "cursor.shape"
   const batch = await collectBatch(
     async () => {
       const backend = createVtermBackend()
       const read = backend.getCursor.bind(backend)
-      backend.getCursor = () => ({ ...read(), style })
+      backend.getCursor = () => {
+        const cursor = read()
+        return { ...cursor, style: style === null || cursor.style === "beam" ? style : cursor.style }
+      }
       return backend
     },
     "vterm",
     definitions(id),
   )
   expect(batch.results).toMatchObject([{ featureId: id, status, rawReplyRef: id }])
-  expect(JSON.parse(batch.rawReplies[id]!)).toEqual({ style })
-  if (style === null) expect(batch.results[0]?.reason).toContain("Cursor style readback is unavailable")
+  const controls = style === null ? { block: null, underline: null } : { block: "block", underline: "underline" }
+  expect(JSON.parse(batch.rawReplies[id]!)).toEqual({ ...controls, style })
+  if (style === null) expect(batch.results[0]?.reason).toContain("between the block and underline controls")
 })
 
 test("a failed cursor read remains Probe Invalid", async () => {

@@ -529,11 +529,135 @@ export async function createLinuxCapture(
     })
     return { decoded, result }
   }
+  /**
+   * Timed series capture on Linux Xvfb (Piece 43 Step 2, matching Piece 35 Step A): one full ownership/geometry/helper
+   * check before the series, N rapid `xwd` shots with `beforeShot` writes and zero 150 ms settle or inline conversion,
+   * one full check after the series (any change throws and discards the whole series), then convert and finishCapture.
+   */
+  const captureSeries = async (
+    requests: readonly {
+      offsetMs: number
+      checkpoint: Parameters<ProbeCapture>[0]
+      beforeShot?: () => void
+    }[],
+    origin: NamedTextOrigin | OriginResolver,
+    verifyEndOrigin?: () => Promise<void>,
+  ) => {
+    if (requests.length === 0) return []
+    const featureId = requests[0]!.checkpoint.featureId
+    for (const { checkpoint } of requests) {
+      if (checkpoint.duringSettle !== undefined) {
+        throw new Error(`${checkpoint.label}: duringSettle is not allowed on a timed Linux series capture`)
+      }
+      if (checkpoint.settleMs !== undefined) {
+        throw new Error(`${checkpoint.label}: settleMs is not allowed on a timed Linux series capture`)
+      }
+    }
+    const expectedGeometry = declaredGeometry
+    const expectedFeatureId = declaredByFeatureId
+    if (expectedGeometry !== startupGeometry && featureId !== expectedFeatureId) {
+      throw new Error(
+        `Capture window ${windowId} left resized by ${String(expectedFeatureId)} (${describeWindowGeometry(expectedGeometry)}, startup ${describeWindowGeometry(startupGeometry)}) during ${featureId}`,
+      )
+    }
+    const preStart = performance.now()
+    await assertOwned()
+    await assertFocusHelperIdentity()
+    const before = (await command("xdotool", ["getwindowgeometry", "--shell", windowId])).toString()
+    if (before !== expectedGeometry) throw geometryChangedError(windowId, featureId, expectedGeometry, before)
+    await assertFocusHelperClear(before)
+    const observedWindow = windowPixels(before)
+    if (observedWindow.width > screen.width || observedWindow.height > screen.height) {
+      throw new Error(
+        `window ${observedWindow.width}x${observedWindow.height} exceeds the ${screen.width}x${screen.height} screen`,
+      )
+    }
+    const preCheckMs = Math.round(performance.now() - preStart)
+    const shots: Array<{
+      checkpoint: Parameters<ProbeCapture>[0]
+      bytes: Buffer
+      captureStartedAt: number
+      capturedAt: number
+      imageMs: number
+    }> = []
+    const seriesStart = performance.now()
+    for (const { offsetMs, checkpoint, beforeShot } of requests) {
+      const waitMs = Math.round(seriesStart + offsetMs - performance.now())
+      if (waitMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, waitMs))
+      beforeShot?.()
+      const captureStartedAt = Date.now()
+      const imageStart = performance.now()
+      const bytes = await command("xwd", ["-id", windowId, "-nobdrs", "-silent"])
+      const imageMs = Math.round(performance.now() - imageStart)
+      const capturedAt = Date.now()
+      shots.push({ checkpoint, bytes, captureStartedAt, capturedAt, imageMs })
+    }
+    const postStart = performance.now()
+    await assertOwned()
+    await assertFocusHelperIdentity()
+    const after = (await command("xdotool", ["getwindowgeometry", "--shell", windowId])).toString()
+    if (after !== before) throw geometryChangedError(windowId, featureId, before, after)
+    await assertFocusHelperClear(after)
+    if (declaredGeometry !== expectedGeometry) {
+      throw geometryChangedError(windowId, featureId, expectedGeometry, declaredGeometry)
+    }
+    const postCheckMs = Math.round(performance.now() - postStart)
+    if (verifyEndOrigin) await verifyEndOrigin()
+    const results: Awaited<ReturnType<ProbeCapture>>[] = []
+    for (const shot of shots) {
+      const convertStart = performance.now()
+      const { png, frame: decoded } = await convertCapture({
+        bytes: shot.bytes,
+        format: "xwd",
+        extent: observedWindow,
+        retain: "normalized",
+        scratchDirectory: directory,
+        featureId: shot.checkpoint.featureId,
+      })
+      const convertMs = Math.round(performance.now() - convertStart)
+      const source = {
+        bytes: shot.bytes,
+        format: "xwd" as const,
+        width: observedWindow.width,
+        height: observedWindow.height,
+        captureStartedAt: shot.captureStartedAt,
+        capturedAt: shot.capturedAt,
+      }
+      const trace = {
+        featureId: shot.checkpoint.featureId,
+        collectorPid: process.pid,
+        kittyPid,
+        executable,
+        windowId,
+        geometry: before,
+        converter,
+        series: true,
+        preCheckMs,
+        imageMs: shot.imageMs,
+        postCheckMs,
+        convertMs,
+      }
+      results.push(
+        await finishCapture({
+          directory,
+          onRetained,
+          checkpoint: shot.checkpoint,
+          source,
+          png,
+          decoded,
+          origin,
+          trace,
+        }),
+      )
+    }
+    return results
+  }
   // #34632: the owned X window, so the held-view reader crops the same window the pixel route captures. A
   // private field: the capture's callers on this arm already resolve the same id through linux-input.
   return {
     capture,
     captureRaw,
+    captureSeries,
     declareWindowSize,
     windowId: ownedWindowId,
     settleMs: LINUX_CAPTURE_SETTLE_MS,

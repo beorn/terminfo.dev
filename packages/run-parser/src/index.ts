@@ -49,8 +49,8 @@ import {
   type TextQualificationShape,
   type TextSnapshotDiagnostic,
   type TextCellsObservationFrame,
+  decidingCallsProblem,
 } from "@terminfo/probe-defs"
-import { decidingCallsProblem } from "./deciding-calls.ts"
 import { parseObservation, parseObservationFrames, validateCurrentAssertions } from "./observations.ts"
 
 /**
@@ -74,7 +74,12 @@ export const RECORDED_SHARED_TREES: Readonly<Record<string, string | null>> = {
   "93248451adec7c250c1fc967baf10ab11d032b82": "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
 }
 
-export { parseObservationFrames, validateObservation, validateObservationOutcome } from "./observations.ts"
+export {
+  parseObservation,
+  parseObservationFrames,
+  validateObservation,
+  validateObservationOutcome,
+} from "./observations.ts"
 import { parseJsonStrict } from "./json.ts"
 import { COLLECTOR_RUNTIME_KEY, PROBE_DIGESTS_KEY, readCollectorRuntime, readProbeDigests } from "./harness-records.ts"
 export { parseJsonStrict, canonicalJson, FEATURE_ENTRY_PROSE_DENYLIST, boundFeatureEntry } from "./json.ts"
@@ -192,19 +197,13 @@ export function parseNonDefaultSetting(raw: unknown, path: string): RunNonDefaul
   if (new Set(value.features).size !== value.features.length) fail(path, `${where}.features cannot contain duplicates`)
   if (!nonempty(value.launchEvidence)) fail(path, `${where}.launchEvidence must be the config text or launch argv`)
   const setting = { setting: value.setting, value: value.value, default: value.default }
-  if (!launchEvidenceApplies(setting, value.launchEvidence) && !settingsFileApplies(setting, value.launchEvidence)) {
+  if (!launchEvidenceApplies(setting, value.launchEvidence)) {
     fail(
       path,
       `${where}.launchEvidence does not apply ${value.setting} = ${value.value}: ${JSON.stringify(value.launchEvidence)}`,
     )
   }
   return { ...setting, features: [...value.features], launchEvidence: value.launchEvidence }
-}
-
-/** An editor's settings file writes `"name":value` (#34529); the next test version accepts it in launchEvidenceApplies. */
-function settingsFileApplies(setting: { setting: string; value: string }, evidence: string): boolean {
-  const [name, value] = [setting.setting, setting.value].map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-  return new RegExp(`"${name}"\\s*:\\s*${value}(\\s|[,}]|$)`).test(evidence)
 }
 
 function fail(path: string, message: string): never {

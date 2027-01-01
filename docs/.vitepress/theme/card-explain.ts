@@ -173,7 +173,6 @@ const MADE_UP_SHAPE_WORDS = "Set a made-up shape, to compare"
 const UNSENT_ACTION: Readonly<Record<string, { after: RegExp; words: string }>> = {
   "extensions.reflow": { after: /./, words: "Change the window's width" },
   "input.kitty-click-events": { after: /click_events=1/, words: "Click inside the prompt" },
-  "reset.method": { after: /Hello World/, words: "Call reset()" },
 }
 
 /** The two window widths a run changed between, from the answers to its size questions. */
@@ -2397,8 +2396,6 @@ function untestableCauseExplanation(
       return "The terminal doesn’t answer questions about mode 2026, and the screen didn’t show whether it waited."
     case "no-separate-icon-label":
       return "The terminal keeps no icon label apart from the window title, so there’s nothing to read."
-    case "backend-api-only":
-      return "This is a library API call, not an escape sequence; running terminals are tested with the full reset command (RIS) instead."
     case "progress-outside-grid":
       return "Progress bars appear in the tab bar or taskbar outside the text grid, where our screenshots cannot observe them."
     case "progress-nowhere":
@@ -2522,7 +2519,6 @@ function unansweredColorQueryCode(exchange: ExchangeInput | undefined, parserSta
 function inferUntestableCauseFallback(featureId: string, subjectKind?: string): string | undefined {
   if (featureId === "extensions.osc555-flash") return subjectKind === "lib" ? "lib-no-window-flash" : "brief-flash"
   if (featureId === "extensions.osc9-progress") return "progress-outside-grid"
-  if (featureId === "reset.method") return "backend-api-only"
   if (featureId === "extensions.font-ligatures") return "renderer-ligatures-only"
   if (
     featureId === "extensions.osc8" ||
@@ -9840,7 +9836,6 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "modes.xtsave": unsaid,
   "reset.decaln": (s) => `The cell shows “${s.cell.char}”`,
   "reset.sgr": plainAgain,
-  "reset.method": textGone,
   "reset.ris": textGone,
   "reset.soft": (s) => (s.before === true && s.after === false ? "On before the reset, off after it" : undefined),
   "scrollback.accumulate": (s) => history(s.baseline, s.scroll),

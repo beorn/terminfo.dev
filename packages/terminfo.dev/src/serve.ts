@@ -39,6 +39,16 @@ import {
   recordCollectionFailure,
   recordCollectorSelection,
   recordCollectorAttempt,
+  EDITOR_LOG_TRACED_PROBES,
+  ITERM2_DEBUG_LOG_PROBES,
+  WARP_DEBUG_LOG_PROBES,
+  CMUX_NOTIFICATION_PROBES,
+  TERMINAL_APP_PROMPT_MARK_FEATURES,
+  MAC_OSC9_PROGRESS_APPS,
+  MAC_OSC440_AUDIO_APPS,
+  EDITOR_OSC9_NOTIFICATION_APPS,
+  MAC_OSC5522_WRITE_APPS,
+  TRACED_COMMANDS,
   collectorIds,
   resolveProbeIds,
   type ProbeSuiteManifest,
@@ -49,7 +59,17 @@ import {
   type OuterColourControl,
   type InputFixture,
   type ViewportScroll,
+  BLINK_CLASS_MAX_PERIOD_MS,
+  BLINK_CLASS_MIN_PERIOD_MS,
+  LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
+  LINUX_KITTY_HOLD_ROUTE,
+  WARP_WHEEL_VIEWPORT_ROUTE,
 } from "@terminfo/probe-defs"
+import type { ConsoleTraceLook } from "./windows-console-trace.ts"
+import type { EditorLogAppId, EditorParserLogLook } from "./editor-parser-log.ts"
+import type { ITerm2ParserLogLook } from "./iterm2-parser-log.ts"
+import type { WarpParserLogLook } from "./warp-parser-log.ts"
+import { createCmuxOsc9ProgressDriver } from "./cmux-osc9-progress.ts"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
 import { createPrePaintMeter, withPrePaintReading } from "./pre-paint-meter.ts"
@@ -78,13 +98,24 @@ import {
 import { createHeldViewportReader } from "./held-viewport.ts"
 import {
   ALL_PROBES,
+  resolveEnvXtermDeliveredBuild,
+  resolveEnvGhosttyDeliveredBuild,
   runProbeBatch,
   type GeometryCorroboration,
   type HeldViewportReaderFor,
   type ProbeCapture,
+  type ProbeCaptureSeries,
 } from "./probes/unified.ts"
 import { createLinuxCapture, type LiveExecutable } from "./linux-capture.ts"
-import { createDarwinCapture, type DarwinInstallCensus } from "./darwin-capture.ts"
+import {
+  createDarwinCapture,
+  DarwinCaptureProbeRefusalError,
+  createDarwinOsc555StreamDriver,
+  createDarwinSmoothScrollStreamDriver,
+  createDarwinSyncOutputStreamDriver,
+  runDarwinCaptureProbe,
+  type DarwinInstallCensus,
+} from "./darwin-capture.ts"
 import { createWindowsCapture } from "./windows-capture.ts"
 import { encodeRgbaPng } from "./png-decode.ts"
 import {
@@ -95,19 +126,47 @@ import {
   type ReverseScreenWitness,
 } from "./capture-calibration.ts"
 import { collectTextQualification, recordTextQualificationTests } from "./text-qualification.ts"
-import { encodeFramePng, retain } from "./capture-core.ts"
+import {
+  encodeFramePng,
+  getComparisonRegion,
+  retain,
+  type CapturedFrame,
+  type NamedTextOrigin,
+  type OriginResolver,
+} from "./capture-core.ts"
+import { createDarwinFontLigatureVerifier, type DarwinFontLigatureVerifier } from "./darwin-font-ligatures.ts"
+import { createWindowsFontLigatureVerifier, type WindowsFontLigatureVerifier } from "./windows-fonts.ts"
 import { muxAttachmentConfigMatches, muxAttachmentVersionMatches } from "./disposable-receipt.ts"
+import { createLinuxXtermLigatureVerifier, parseLinuxXtermLigatureFont } from "./linux-font-ligatures.ts"
 import { createLinuxInput } from "./linux-input.ts"
 import {
   buildDarwinInputHelper,
+  createDarwinCmuxShellMarksDriver,
+  createDarwinColorSchemeSwitcher,
   createDarwinInput,
+  createDarwinLinkClickDriver,
+  createDarwinOsc1WindowControl,
+  createDarwinProgressSurfaceReader,
+  createDarwinAudioOutputReader,
+  createDarwinOsc5522WriteDriver,
+  createDarwinPointerShapeDriver,
+  DarwinInputHelperBuildError,
+  type DarwinColorSchemeSwitcher,
+  type DarwinInputOptions,
   DARWIN_INPUT_HELPER_ENV,
   DARWIN_INPUT_SIGNING_IDENTITY_ENV,
+  isHostedGitHubDarwin,
   ownedHostHelperPath,
   viewportScrollRoute,
 } from "./darwin-input.ts"
+import { isMacLinkAppId } from "./mac-links.ts"
+import { CMUX_SHELL_MARK_FEATURES } from "./ghostty-shell-marks.ts"
+import { isMacTitleAppId } from "./mac-titles.ts"
+import { darwinPasteRoute } from "./darwin-clipboard.ts"
 import {
   createOwnedTerminal,
+  viewportKeyInput,
+  viewportWheelInput,
   parseProcessOwnerAssertion,
   parseTerminalAppOwner,
   RETIRED_OWNED_APP_REFUSAL,
@@ -118,7 +177,16 @@ import {
 } from "./owned-terminal.ts"
 import { cmuxHistoryEvidence } from "./cmux-history-record.ts"
 import type { ConsoleCellRead } from "./windows-console-cells.ts"
-import { installWindowsInput, WINDOWS_INPUT_ENV } from "./windows-input.ts"
+import type { OwnedConsole } from "./windows-clipboard.ts"
+import {
+  conhostInputSelection,
+  consoleScrollInput,
+  consoleStep,
+  consoleWindowInput,
+  installWindowsInput,
+  WINDOWS_INPUT_ENV,
+} from "./windows-input.ts"
+import { createWindowsOsc8LinkDriver } from "./windows-links.ts"
 import type { TerminalTextRead } from "./darwin-terminal-text.ts"
 import { holdLaunchSettle, stampMsAfterLaunchSettle } from "./launch-settle.ts"
 import {
@@ -466,7 +534,8 @@ export function readOuterColourControl(
   }
 }
 
-function qualifiedAlacrittyLigatureFont(font: string | undefined): string | undefined {
+/** The font a launch named and the font control proved to have ligatures, for the Apps that name it on their command line. */
+function launchedLigatureFont(font: string | undefined): string | undefined {
   if (!font) return undefined
   try {
     const receipt = JSON.parse(font) as {
@@ -483,7 +552,9 @@ function qualifiedAlacrittyLigatureFont(font: string | undefined): string | unde
     if (
       !Array.isArray(launch.args) ||
       !launch.args.some(
-        (arg, index, args) => arg === "--option" && args[index + 1] === `font.normal.family="${requestedFamily}"`,
+        (arg, index, args) =>
+          (arg === "--option" && args[index + 1] === `font.normal.family="${requestedFamily}"`) ||
+          (arg === "-fa" && args[index + 1] === requestedFamily),
       )
     )
       return undefined
@@ -491,7 +562,7 @@ function qualifiedAlacrittyLigatureFont(font: string | undefined): string | unde
     return `${requestedFamily} (${source.sha256})`
   } catch (error) {
     process.stderr.write(
-      `Alacritty ligature font receipt could not be read: ${error instanceof Error ? error.message : String(error)}\n`,
+      `Ligature font receipt could not be read: ${error instanceof Error ? error.message : String(error)}\n`,
     )
     return undefined
   }
@@ -967,6 +1038,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       throw new Error("Controlled Linux collection lacks measured executable")
     }
     let capture: ProbeCapture | undefined
+    /** Timed series capture on Darwin for `sgr.blink` only (#34529, @cpo/term 994b9426). */
+    let captureSeries: ProbeCaptureSeries | undefined
     // Native semantic reads retain the same owned window without a cell crop or calibration.
     let nativeAppCapture: ProbeCapture | undefined
     /** The installed pixel capture's fixed settle wait, when its adapter declares one. */
@@ -1131,6 +1204,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     let captureInstallationRefusal: string | undefined
     let input: InputFixture | undefined
     let disposeDarwinInputHelper: (() => void) | undefined
+    /** A hosted pointer proof requires this run's measured text grid. */
+    let proveClicks: Parameters<NonNullable<DarwinInputOptions["pointer"]>>[0] | undefined
     let darwinInputBuildEvidence: string | undefined
     let darwinInputGrantEvidence: string | undefined
     /**
@@ -1159,10 +1234,26 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     const sentinelFallbackRows = new Set<string>()
     /** The window the Darwin capture install selected; keys-only viewport input targets exactly it (34313). */
     let darwinCaptureWindowId: number | undefined
+    /** Other window IDs the app already owned when the run took over its own window, recorded once before any test (#34529 Piece 57). */
+    let darwinInitialOtherWindowIds: readonly number[] = []
+    let darwinInputHelperPath: string | undefined
+    let darwinCaptureResize: Awaited<ReturnType<typeof createDarwinCapture>>["ownResize"] | undefined
     /** The subject owner's viewport route, never the public input fixture: only the history rows read it (34313). */
     let viewportScroll: ViewportScroll | undefined
+    let captureChromeFrame:
+      | ((
+          featureId: string,
+          phase: "before-A" | "after-A" | "after-7999" | "after-B",
+        ) => Promise<import("./mac-titles.ts").MacOsc1ChromeShot>)
+      | undefined
     const installPixelCapture = (
-      adapter: Pick<Awaited<ReturnType<typeof createDarwinCapture>>, "capture" | "captureRaw" | "writesDuringSettle">,
+      adapter: Pick<
+        Awaited<ReturnType<typeof createDarwinCapture>>,
+        "capture" | "captureRaw" | "writesDuringSettle"
+      > & {
+        acquireRaw?: Awaited<ReturnType<typeof createDarwinCapture>>["acquireRaw"]
+        captureSeries?: Awaited<ReturnType<typeof createDarwinCapture>>["captureSeries"]
+      },
       installCensus?: DarwinInstallCensus,
       chromeBand?: CaptureChromeBand,
       /**
@@ -1211,13 +1302,47 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         label: string,
         deadline: number,
         role: ObservationFrame["role"] = "control",
+        noOtherWindow?: true,
       ) => {
-        const result = await adapter.captureRaw({ featureId, role, label }, deadline)
+        const result = await adapter.captureRaw({ featureId, role, label, noOtherWindow }, deadline)
         frameRecord?.(result.result)
         return result
       }
-      const captureRawFrame = async (featureId: string, label: string, deadline: number) =>
-        (await captureRawRecorded(featureId, label, deadline)).decoded
+      const captureRawFrame = async (featureId: string, label: string, deadline: number, noOtherWindow?: true) => {
+        const raw = await captureRawRecorded(featureId, label, deadline, "control", noOtherWindow)
+        // The frame itself, not a copy: a reading compares frames by identity.
+        return Object.assign(raw.decoded, {
+          retained: {
+            ref: raw.result.frame.ref,
+            ...(raw.result.frame.sourceRef !== undefined && { sourceRef: raw.result.frame.sourceRef }),
+            capturedAt: raw.result.frame.capturedAt,
+          },
+        })
+      }
+      captureChromeFrame = async (featureId, phase) => {
+        if (calibrationError) throw calibrationError
+        if (!textOrigin) {
+          throw new Error("calibrated text-area bounds unavailable for outside-text-area capture")
+        }
+        const raw = await adapter.captureRaw({
+          featureId,
+          role: phase === "after-B" ? "target" : "control",
+          label: `OSC 1 chrome ${phase}`,
+        })
+        return {
+          frame: raw.result.frame,
+          ref: raw.result.frame.ref,
+          width: raw.decoded.width,
+          height: raw.decoded.height,
+          rgba: raw.decoded.rgba,
+          textArea: {
+            x: textOrigin.origin.x,
+            y: textOrigin.origin.y,
+            width: textOrigin.pixelGeometry.textWidth,
+            height: textOrigin.pixelGeometry.textHeight,
+          },
+        }
+      }
       // A Windows Terminal row read as text keeps the window's picture beside it, for a person to compare. The text
       // decides; a row whose picture can't be taken stays open (#45872, @cpo/term b5827cc5).
       const readText = terminal.name === "windows-terminal" ? textCellsCapture : undefined
@@ -1243,7 +1368,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           // #34932 (@cto 34932-reverse-seam-ruling-2325 item 4): a read under the reverse screen mode selects the paint this
           // calibration witnessed under it, or fails by name. It never falls back to the normal paint, and
           // the adapter never sees the field: frames are unchanged.
-          const { screenMode, ...request } = checkpoint
+          const { screenMode, insetEdgeColumns, ...request } = checkpoint
           let reverse: Extract<ReverseScreenWitness, { status: "witnessed" }> | undefined
           let alternate:
             | {
@@ -1322,8 +1447,19 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           // Its preflight and post-resize raster witnesses bound this crop without painting in it.
           const listensForMuxReflow =
             checkpoint.featureId === "extensions.reflow" && (muxSubject?.id === "tmux" || muxSubject?.id === "screen")
+          // #34529: modes.color-scheme-reporting switches macOS light/dark, so its plain-cell background may
+          // legitimately differ from calibration's background and must not paint sentinels or refuse on mismatch.
+          const readsThemeSwitchArea = checkpoint.featureId === "modes.color-scheme-reporting"
+          // #34529 Piece 28: extensions.osc8 captures our own window before the word is written and while Cmd is
+          // held on the hovered link, so it crops against calibration without writing sentinel bytes into the PTY.
+          const readsOsc8LinkHover = checkpoint.featureId === "extensions.osc8"
           const wouldAnchor =
-            !listensForMuxReflow && sentinel !== undefined && source !== undefined && regions.length > 0
+            !listensForMuxReflow &&
+            !readsThemeSwitchArea &&
+            !readsOsc8LinkHover &&
+            sentinel !== undefined &&
+            source !== undefined &&
+            regions.length > 0
           if (sentinelUnusable && wouldAnchor) sentinelFallbackRows.add(checkpoint.featureId)
           if (sentinelUnusable || !wouldAnchor) {
             return adapter.capture(served, alternate ? settled : calibrated)
@@ -1356,6 +1492,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   checkpoint.featureId,
                   `${checkpoint.label}: pre-paint`,
                   Date.now() + DEFAULT_TIMEOUT_MS,
+                  checkpoint.noOtherWindow,
                 ),
               ),
             capture: (resolve) => adapter.capture(served, resolve),
@@ -1368,6 +1505,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             ...(carriedChooseOrigin !== undefined ? { chooseOrigin: carriedChooseOrigin } : {}),
             cell: { width: settledPixelGeometry.cellWidth, height: settledPixelGeometry.cellHeight },
             ...(checkpoint.avoid ? { avoid: checkpoint.avoid } : {}),
+            ...(checkpoint.otherBackground && { otherBackground: checkpoint.otherBackground }),
+            ...(insetEdgeColumns ? { insetEdgeColumns: true } : {}),
             deadline: Date.now() + DEFAULT_TIMEOUT_MS,
           }).catch((error: unknown) => {
             if (!(error instanceof SentinelPaintWiderThanCell)) throw error
@@ -1391,6 +1530,86 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             }
           }
           return withPrePaintReading(read, prePaintMeter.reading())
+        }
+        captureSeries = undefined
+        if (adapter.captureSeries) {
+          const seriesAdapter = adapter.captureSeries
+          captureSeries = async (requests) => {
+            if (requests.length === 0) return []
+            const featureId = requests[0]!.checkpoint.featureId
+            let calibrated: Awaited<ReturnType<typeof calibrateCaptureOrigin>> | undefined
+            for (const { checkpoint } of requests) {
+              if (checkpoint.featureId !== "sgr.blink" && checkpoint.featureId !== "modes.synchronized-output") {
+                throw new Error(
+                  `Timed series capture is reserved for sgr.blink and modes.synchronized-output; refused ${checkpoint.featureId}`,
+                )
+              }
+              if (checkpoint.featureId !== featureId) {
+                throw new Error(`Timed series capture cannot mix ${featureId} and ${checkpoint.featureId}`)
+              }
+              const checked = assertCalibratedCaptureGeometry(textOrigin, checkpoint, platform)
+              if (checked) calibrated = checked
+            }
+            const first = requests[0]!.checkpoint
+            if (featureId === "sgr.blink" && !calibrated) {
+              throw new Error(`${featureId} series capture requires calibrated capture geometry`)
+            }
+            if (!calibrated) {
+              // Whole-window series (modes.synchronized-output: locate + windowComparison, no cells/pixelGeometry)
+              // never demands a cell-aligned crop; pass calibrated textOrigin when present so finishCapture computes
+              // windowComparison.textArea / changedInsideTextArea, and fall back to a raw-capture guard otherwise.
+              const rawOrigin: NamedTextOrigin | OriginResolver =
+                textOrigin ??
+                (() => {
+                  throw new Error(`${platform} raw series capture cannot map cells without calibrated capture geometry`)
+                })
+              return seriesAdapter(requests, rawOrigin)
+            }
+            const sentinel = calibrated.sentinel
+            const source = pixelSource
+            const regions = chooserRegions(first)
+            const wouldAnchor =
+              !sentinelUnusable && sentinel !== undefined && source !== undefined && regions.length > 0
+            const measureOrigin = async (label: string): Promise<NamedTextOrigin> => {
+              const prePaintMeter = createPrePaintMeter()
+              let resolved: NamedTextOrigin | undefined
+              const read = await readThroughSentinel({
+                source: source!,
+                settled: calibrated,
+                prePaint: () =>
+                  prePaintMeter.run(() =>
+                    captureRawFrame(first.featureId, `${label}: pre-paint`, Date.now() + DEFAULT_TIMEOUT_MS),
+                  ),
+                capture: (resolve) =>
+                  adapter.capture({ ...first, role: "control", label }, async (arg) => {
+                    resolved = await resolve(arg)
+                    return resolved
+                  }),
+                label,
+                sentinel: sentinel!,
+                regions,
+                reading: calibrated.origin,
+                cell: { width: calibrated.pixelGeometry.cellWidth, height: calibrated.pixelGeometry.cellHeight },
+                ...(first.avoid ? { avoid: first.avoid } : {}),
+                deadline: Date.now() + DEFAULT_TIMEOUT_MS,
+              })
+              frameRecord?.(withPrePaintReading(read, prePaintMeter.reading()))
+              if (!resolved) throw new Error(`${label}: sentinel check returned no resolved origin`)
+              return resolved
+            }
+            const startOrigin = wouldAnchor ? await measureOrigin("sgr.blink series start origin") : calibrated
+            const verifyEndOrigin = wouldAnchor
+              ? async () => {
+                  const endOrigin = await measureOrigin("sgr.blink series end origin")
+                  if (endOrigin.origin.x !== startOrigin.origin.x || endOrigin.origin.y !== startOrigin.origin.y) {
+                    throw new Error(
+                      `sgr.blink series text origin moved from (${startOrigin.origin.x},${startOrigin.origin.y}) to (${endOrigin.origin.x},${endOrigin.origin.y})`,
+                    )
+                  }
+                }
+              : undefined
+            return seriesAdapter(requests, startOrigin, verifyEndOrigin)
+          }
         }
         prepareCapture = async ({ source: probeSource, featureId, recordCapture, row, screenMode, screenModes }) => {
           /**
@@ -1534,10 +1753,17 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             // renewal moves it too, and takes its frames through the same recorded raw route.
             const heldWindow = captureWindow
             if (viewportScroll && heldWindow !== undefined) {
+              const heldRoute = viewportScroll.route
               heldViewportReaderFor = ({ featureId: rowId, source: rowSource, record }) =>
                 createHeldViewportReader({
                   featureId: rowId,
                   route: () => rowSource.viewportScroll,
+                  ...(consoleSelection === "scroll" && {
+                    readConsoleWindow: async () => {
+                      const { readWindowsConsolePosition } = await import("./windows-console-ffi.ts")
+                      return readWindowsConsolePosition()
+                    },
+                  }),
                   geometry: () => {
                     if (!textOrigin) return undefined
                     const { cellWidth, cellHeight, textWidth, textHeight } = textOrigin.pixelGeometry
@@ -1550,6 +1776,11 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       cols,
                       rows,
                       window: `${process.platform === "linux" ? "linux" : process.platform === "win32" ? "windows" : "darwin"} window ${heldWindow}`,
+                      // Warp's floating jump-to-bottom button overlays the rightmost 19 px (cols 120..122 of 123,
+                      // rows 37..38) whenever scrolled up (measured in runs 52887884103 and 52899731722).
+                      ...(heldRoute === WARP_WHEEL_VIEWPORT_ROUTE && {
+                        excludeRightCols: Math.min(Math.max(0, cols - 12), Math.ceil(32 / cellWidth)),
+                      }),
                     }
                   },
                   captureRaw: async (label, deadline, role = "control") => {
@@ -1557,8 +1788,40 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                     record(result)
                     return { recorded: result.frame, decoded }
                   },
+                  ...(adapter.acquireRaw && {
+                    acquireRaw: async (label, deadline, role = "control") => {
+                      const acquired = await adapter.acquireRaw!({ featureId: rowId, role, label }, deadline)
+                      return {
+                        decoded: acquired.decoded,
+                        supportsRedactedCommit: acquired.supportsRedactedCommit,
+                        discard: acquired.discard,
+                        ...(acquired.writeRedacted && {
+                          writeRedacted: async (overrideDecoded: CapturedFrame) => {
+                            const staged = await acquired.writeRedacted!(overrideDecoded)
+                            return {
+                              recorded: staged.result.frame,
+                              storedPath: staged.storedPath,
+                              createdByThisWrite: staged.createdByThisWrite,
+                              readBackFromDisk: staged.readBackFromDisk,
+                              finalize: () => {
+                                staged.finalize()
+                                record(staged.result)
+                              },
+                              rollback: staged.rollback,
+                            }
+                          },
+                        }),
+                        commit: async () => {
+                          const result = await acquired.commit()
+                          record(result)
+                          return { recorded: result.frame, decoded: acquired.decoded }
+                        },
+                      }
+                    },
+                  }),
                   mark: currentTTYTraceMark,
-                  timeoutMs: DEFAULT_TIMEOUT_MS,
+                  // One wheel step takes 2.2 s on Warp, and the way back to the bottom is three (run 53047560961).
+                  timeoutMs: heldRoute === WARP_WHEEL_VIEWPORT_ROUTE ? 15_000 : DEFAULT_TIMEOUT_MS,
                 })
             }
             /**
@@ -1719,6 +1982,29 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               ...(refusalRenewals.length > 0 && { renewals: refusalRenewals }),
             }
           }
+          const prove = proveClicks
+          if (prove && textOrigin) {
+            proveClicks = undefined
+            const { readInjected } = probeSource
+            if (!readInjected) throw new Error("a hosted run has no reader for its own clicks")
+            const { cellWidth, cellHeight, textWidth, textHeight } = textOrigin.pixelGeometry
+            const fact = await prove(
+              {
+                write: (text) => probeSource.write(text),
+                queryCursorPosition: () => probeSource.queryCursorPosition(),
+                readInjected,
+                query: (seq, pat, timeoutMs) => probeSource.query(seq, pat, timeoutMs),
+              },
+              {
+                origin: textOrigin.origin,
+                cell: { width: cellWidth, height: cellHeight },
+                cols: Math.floor(textWidth / cellWidth),
+                rows: Math.floor(textHeight / cellHeight),
+              },
+            )
+            inputInstallFact = `${inputInstallFact ?? "installed"}; ${fact}`
+            process.stderr.write(`collector.inputInstall ${fact}\n`)
+          }
           return heldViewportReaderFor && { heldViewportReaderFor }
         }
       }
@@ -1813,6 +2099,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           if (process.stdin.isTTY && process.stdin.readableFlowing === true) process.stdin.pause()
         }
       }
+    let darwinColorScheme: DarwinColorSchemeSwitcher | undefined
+    let darwinColorSchemeRefusal: string | undefined
+    let darwinFontVerifier: DarwinFontLigatureVerifier | undefined
+    let darwinFontVerifierRefusal: string | undefined
+    let windowsFontVerifier: WindowsFontLigatureVerifier | undefined
+    let windowsFontVerifierRefusal: string | undefined
     const installDarwinInput = async (
       terminal: OwnedTerminal,
       owned: { windowId?: number; windowTty?: string },
@@ -1855,6 +2147,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           )
           return helper.path
         })
+        if (helperPath) darwinInputHelperPath = helperPath
         // #30723 (@cpo/term, runs L, M, N and O): the collector writes no Accessibility row on any route. Every one
         // of those runs recorded `databases=[]` here — the write never landed — and `accessibility=true` before the
         // app started, because the job's grant step writes the measured app's row before it launches it, which is
@@ -1882,6 +2175,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           // The owner assertion names the run's own window and tab; a hosted capture names only its window.
           ...owned,
           ...(route === "ownedHost" ? { ownedHost: true } : { keysOnly: true }),
+          ...(route === "keysOnly" && kind === "darwinHosted" && { pointer: (prove) => (proveClicks = prove) }),
+          ...(route === "keysOnly" && kind === "darwinHosted" && { resized: (size) => darwinCaptureResize?.(size) }),
           log: (line) => process.stderr.write(`collector.input ${line}\n`),
           // Both self-test probes post a printable key and expect its echo; the pattern covers
           // exactly those two (z, then x by bare keycode), so unrelated traffic cannot satisfy it.
@@ -1896,14 +2191,29 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         return { input: installed }
       } catch (error) {
         helper?.dispose()
+        // #34529 Piece 17(c): on a GitHub-hosted Mac, a helper that fails to build ends the run immediately
+        // with non-zero status and the compiler's first error line; on a kept Mac, nothing changes.
+        if (error instanceof DarwinInputHelperBuildError && isHostedGitHubDarwin(process.env, process.platform)) {
+          const summary = `macOS input helper build failed: ${error.firstErrorLine}`
+          inputInstallFact = `refused: ${summary}`
+          process.stderr.write(`collector.inputInstall fatal: ${summary}\n`)
+          throw new DarwinInputHelperBuildError(summary, error.firstErrorLine, { cause: error })
+        }
         return refuse(error instanceof Error ? error.message : String(error))
       }
     }
-    /**
-     * Hosted Windows input (#30723): SendInput into the run's own TermControl, keys only until the
-     * context qualifies. It is off unless a declared qualification job sets the opt-in, because @cto's
-     * PROCEED on the plan grants no native collection. Every outcome is recorded on the run.
-     */
+    const windowsInputMode = process.env[WINDOWS_INPUT_ENV]
+    // The launch receipt's version. Detection can name another installed Windows Terminal (run 52877649252).
+    const appVersion = process.env.TERMINFO_TARGET_VERSION || undefined
+    const consoleNames =
+      kind === "windowsHosted" && terminal.name === "conhost" ? conhostInputSelection(options.ids) : undefined
+    // The clipboard tests have their own switch: the job sets it only after it has emptied the machine's clipboard.
+    const consoleSelection =
+      windowsInputMode === (consoleNames === "clipboard" ? "conhost-clipboard" : "conhost") ? consoleNames : undefined
+    let ownedConsole: OwnedConsole | undefined
+    const consoleStop = consoleSelection ? new AbortController() : undefined
+    let consoleCapture: Awaited<ReturnType<typeof createWindowsCapture>> | undefined
+    let windowsTitle: (() => string) | undefined
     const installWindowsHostedInput = async (terminal: OwnedTerminal): Promise<InputFixture | undefined> => {
       const record = (fact: string, screen: boolean) => {
         inputInstallFact = fact
@@ -1911,31 +2221,71 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         process.stderr.write(`collector.inputInstall ${fact}\n`)
         return undefined
       }
-      if (process.env[WINDOWS_INPUT_ENV] !== "1") {
+      const consoleWindow =
+        consoleStop && terminal.hostedAppId === "conhost" ? consoleCapture?.consoleWindow : undefined
+      if (windowsInputMode?.startsWith("conhost") && !consoleWindow) {
+        return record("refused: classic console input needs its captured window and a selection of input tests", true)
+      }
+      if (!consoleWindow && windowsInputMode !== "1") {
         return record(
           `not installed: ${WINDOWS_INPUT_ENV} is not 1, so hosted Windows input is switched off for this run ` +
             "(windows-measurement windows_input=false, #30723)",
           false,
         )
       }
-      if (terminal.hostedAppId !== "windows-terminal") {
+      if (!consoleWindow && terminal.hostedAppId !== "windows-terminal") {
         return record(
           `refused: no Windows input route for ${terminal.hostedAppId ?? "this app"}; only Windows Terminal's TermControl is bound (#30723)`,
           true,
         )
       }
-      if (!terminal.appPid) return record("refused: the verified Windows Terminal has no measured app PID", true)
+      const pid = consoleWindow?.ownerPid ?? terminal.appPid
+      if (!pid) return record("refused: the verified Windows window has no owner PID", true)
       try {
-        return await installWindowsInput({
-          pid: terminal.appPid,
-          selfTest: echoSelfTest(/z/),
+        if (consoleSelection === "scroll") {
+          if (!consoleWindow || !consoleStop || !terminal.viewportKeys) {
+            return record("refused: scrolling needs the owned console on build 10.0.26100.34029", true)
+          }
+          const { loadWin32InputOs } = await import("./windows-user32.ts")
+          const { readWindowsConsolePosition } = await import("./windows-console-ffi.ts")
+          const scroll = consoleScrollInput({
+            pid,
+            consoleWindow: { ...consoleWindow, lost: consoleStop },
+            os: loadWin32InputOs(),
+            readConsole: () => readWindowsConsolePosition(),
+          })
+          viewportScroll = viewportScrollRoute(terminal.viewportKeys, { input: scroll })
+          return record(`installed: ${viewportScroll.route}`, false)
+        }
+        const installed = await installWindowsInput({
+          pid,
+          appVersion,
+          ...(consoleWindow && consoleStop && { consoleWindow: { ...consoleWindow, lost: consoleStop } }),
+          ...(consoleWindow && consoleSelection === "pointer" && { pointer: (prove) => (proveClicks = prove) }),
+          selfTest: echoSelfTest(consoleWindow ? /^z$/ : /z/),
           report: (fact) => {
             inputInstallFact = `installed: ${fact}`
             out.write(`${fact}\n`)
             process.stderr.write(`collector.inputInstall ${fact}\n`)
           },
         })
+        if (consoleSelection === "clipboard" && consoleWindow && consoleStop) {
+          const { loadWin32ClipboardOs, loadWin32InputOs } = await import("./windows-user32.ts")
+          ownedConsole = {
+            hwnd: consoleWindow.hwnd,
+            os: loadWin32ClipboardOs(),
+            assertOwned: consoleWindow.assertOwned,
+            step: consoleStep({ pid, os: loadWin32InputOs(), consoleWindow: { ...consoleWindow, lost: consoleStop } }),
+          }
+        }
+        if ((consoleSelection === "keys" || consoleSelection === "pointer") && consoleWindow && consoleStop) {
+          const { loadWin32InputOs } = await import("./windows-user32.ts")
+          const owned = { ...consoleWindow, lost: consoleStop }
+          return { ...installed, ...consoleWindowInput({ pid, os: loadWin32InputOs(), consoleWindow: owned }) }
+        }
+        return installed
       } catch (error) {
+        consoleStop?.signal.throwIfAborted()
         return record(`refused: ${error instanceof Error ? error.message : String(error)}`, true)
       }
     }
@@ -1985,8 +2335,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         expectedWindowId: terminal.expectedWindowId,
         windowSelection: terminal.captureWindowSelection ?? "unique",
         ...(windowTitleToken !== undefined && { windowTitleToken }),
-        // Only a hosted runner's disposable VM may fall back to a region capture.
-        ownedHost: kind !== "darwinHosted",
         // The title callback shares this exact owner. Hosted declaration refusals are checked by
         // OwnedTerminal before calling it, so those subjects never request a title census.
         onRetained,
@@ -1995,6 +2343,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       // #30723 rev 2 (@cto 914b7e68): keys-only input also targets the window the capture install selected, so the
       // id is kept for a hosted run with no viewport route; the pixel route still declares it only when qualified.
       darwinCaptureWindowId = darwinCapture.installCensus.window.id
+      darwinInitialOtherWindowIds = darwinCapture.installCensus.ownedWindows
+        .map((w) => w.window.id)
+        .filter((id) => Number.isSafeInteger(id) && id > 0 && id !== darwinCaptureWindowId)
+      darwinCaptureResize = darwinCapture.ownResize
       if (nativeAppRead) nativeAppCapture = async (checkpoint) => (await darwinCapture.captureRaw(checkpoint)).result
       installPixelCapture(
         darwinCapture,
@@ -2018,6 +2370,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         },
         onRetained,
       })
+      windowsTitle = windowsCapture.readTitle
+      if (windowsCapture.consoleWindow) consoleCapture = windowsCapture
       installPixelCapture(windowsCapture, undefined, undefined, windowsCapture.windowId)
     }
     if (captureDirectory && process.platform === "linux") {
@@ -2054,10 +2408,26 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         // XTEST adapter installed above is what it presses. A run whose adapter was not installed keeps the route and
         // names the missing apparatus on every press instead of dropping back to no pane read.
         const viewportKeys = ownedTerminal.viewportKeys
+        if (
+          viewportKeys?.route === LINUX_KITTY_HOLD_ROUTE &&
+          (JSON.stringify(selectedIds) !== process.env.TERMINFO_PROBE_IDS ||
+            selectedIds.length !== 1 ||
+            selectedIds[0] !== "scrollback.viewport-hold-output")
+        ) {
+          throw new Error("The hidden-scrollbar Kitty window can only measure held output")
+        }
+        if (
+          viewportKeys?.route === LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE &&
+          JSON.stringify(selectedIds) !== process.env.TERMINFO_PROBE_IDS
+        ) {
+          throw new Error("The hidden-scrollbar Ghostty window can only measure its original history selection")
+        }
         if (viewportKeys) {
           viewportScroll = viewportScrollRoute(
             viewportKeys,
-            input === undefined ? { refusal: "the Linux input adapter was not installed for this run" } : { input },
+            input === undefined
+              ? { refusal: "the Linux input adapter was not installed for this run" }
+              : { input: viewportKeyInput(viewportKeys.route, input) },
           )
         }
       } else if (kind === "terminalApp") {
@@ -2169,10 +2539,44 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           "keysOnly",
         )
         if ("input" in installed) input = installed.input
+        if (!muxSubject && selectedIds.includes("modes.color-scheme-reporting")) {
+          const switcherResult = createDarwinColorSchemeSwitcher({ helperPath: darwinInputHelperPath })
+          if (switcherResult.status === "ready") {
+            darwinColorScheme = switcherResult.switcher
+          } else {
+            darwinColorSchemeRefusal = switcherResult.reason
+          }
+        }
+        if (
+          !muxSubject &&
+          selectedIds.includes("extensions.font-ligatures") &&
+          process.env.TERMINFO_LIGATURE_FONT_TTF
+        ) {
+          const verifierResult = createDarwinFontLigatureVerifier({
+            helperPath: darwinInputHelperPath,
+            ttfPath: process.env.TERMINFO_LIGATURE_FONT_TTF,
+            expectedSha256: process.env.TERMINFO_LIGATURE_FONT_SHA256,
+            appId: measuredTerminal.name,
+          })
+          if (verifierResult.status === "ready") {
+            darwinFontVerifier = verifierResult.verifier
+          } else {
+            darwinFontVerifierRefusal = verifierResult.reason
+          }
+        }
         if (viewportKeys !== undefined) {
           viewportScroll = viewportScrollRoute(
             viewportKeys,
-            viewportKeys.input === undefined ? installed : { input: viewportKeys.input },
+            viewportKeys.input !== undefined
+              ? { input: viewportKeys.input }
+              : "input" in installed
+                ? {
+                    input:
+                      viewportKeys.route === WARP_WHEEL_VIEWPORT_ROUTE
+                        ? viewportWheelInput(installed.input)
+                        : viewportKeyInput(viewportKeys.route, installed.input),
+                  }
+                : installed,
           )
         }
       } else if (kind === "windowsHosted") {
@@ -2182,7 +2586,22 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           captureRunId,
           out,
           expectedLaunchRunId: process.env.TERMINFO_RUN_ID ?? "",
-          windowsHosted: { receiptPath: hostedReceipt },
+          windowsHosted: {
+            receiptPath: hostedReceipt,
+            ...(captureDirectory &&
+              ["conhost", "windows-terminal"].includes(terminal.name) && {
+                async readCaption() {
+                  if (!windowsTitle) throw new Error("Windows title read has no owned window")
+                  return windowsTitle()
+                },
+              }),
+            ...(consoleSelection === "clipboard" && {
+              ownedConsole() {
+                if (!ownedConsole) throw new Error(`No console window for the clipboard: ${inputInstallFact}`)
+                return ownedConsole
+              },
+            }),
+          },
         })
         assertHostedIdentity(terminal.name, ownedTerminal, "Windows")
         if (["alacritty", "conhost", "windows-terminal"].includes(ownedTerminal.hostedAppId ?? "")) {
@@ -2199,8 +2618,31 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         }
         const windowsInput = await installWindowsHostedInput(ownedTerminal)
         if (windowsInput) input = windowsInput
+        if (
+          !muxSubject &&
+          ownedTerminal.hostedAppId === "conhost" &&
+          selectedIds.includes("extensions.font-ligatures") &&
+          process.env.TERMINFO_LIGATURE_FONT_TTF
+        ) {
+          const verifierResult = createWindowsFontLigatureVerifier({
+            ttfPath: process.env.TERMINFO_LIGATURE_FONT_TTF,
+            expectedSha256: process.env.TERMINFO_LIGATURE_FONT_SHA256,
+            appId: measuredTerminal.name,
+          })
+          if (verifierResult.status === "ready") {
+            windowsFontVerifier = verifierResult.verifier
+          } else {
+            windowsFontVerifierRefusal = verifierResult.reason
+          }
+        }
       }
       clipboard = ownedTerminal?.clipboard
+      if (kind === "darwinHosted" && clipboard && input) {
+        const keys = input
+        const pasteRoute = darwinPasteRoute(ownedTerminal?.hostedAppId, (keysym) => keys.injectKey(keysym))
+        // The batch reads the owner's own adapter, so the route goes on that one.
+        if (pasteRoute) Object.assign(clipboard, { pasteRoute })
+      }
       attachment = ownedTerminal?.muxAttachmentProof
       const observers = ownedTerminal?.observers?.length
         ? [...ownedTerminal.observers]
@@ -2272,6 +2714,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         startedAt: collectionStartedAt,
         ids: selectedIds,
       })
+      if (darwinColorSchemeRefusal) draft.rawReplies["collector.darwinColorSchemeRefusal"] = darwinColorSchemeRefusal
+      if (darwinFontVerifierRefusal) draft.rawReplies["collector.darwinFontProofRefusal"] = darwinFontVerifierRefusal
+      if (windowsFontVerifierRefusal) draft.rawReplies["collector.windowsFontProofRefusal"] = windowsFontVerifierRefusal
       // #45040: from here a wall that cuts the run off keeps what it measured, because the checkpoint
       // already carries the measured identity the finalizer needs (the client fills the app's version).
       checkpointMeasuredIdentity(
@@ -2286,7 +2731,57 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         collectionStartedAt,
       )
       checkpoint()
-      batch = await withRawMode(
+      // A delivered ASCII z cannot show whether the runtime translates special keys. Check the
+      // mode on the actual measuring lease, before any test and again before leaving raw mode.
+      const withBatchRawMode = (work: () => Promise<typeof batch>, stream: NodeJS.WriteStream) =>
+        withRawMode(async () => {
+          if (!consoleSelection || !consoleCapture?.consoleWindow) return work()
+          const { readConsoleInputMode } = await import("./windows-console-ffi.ts")
+          const key = "collector.consoleInputMode"
+          const vt = 0x0200 // ENABLE_VIRTUAL_TERMINAL_INPUT
+          const start = readConsoleInputMode()
+          // Without these effects the console keeps blinking text still, and that would look like a missing feature.
+          // It reads the switch when its window opens, so the job turns it on before that and names what it found.
+          let animationEffects: { found?: boolean; measured: boolean; caretBlinkMs: number } | undefined
+          let blinkRefusal: string | undefined
+          if (options.ids?.includes("sgr.blink")) {
+            const os = (await import("./windows-user32.ts")).loadWin32InputOs()
+            const measured = os.animationEffects!()
+            const before = process.env.TERMINFO_ANIMATION_EFFECTS_FOUND
+            const caretBlinkMs = os.caretBlinkMs!()
+            // Without the job's word nothing is known about the state as delivered, and the record names none.
+            animationEffects = { ...(before && { found: before === "true" }), measured, caretBlinkMs }
+            // Text goes on and off at half the cursor's rate (ToggleBlinkRendition, microsoft/terminal v1.22.10352.0).
+            const period = caretBlinkMs * 4
+            if (!measured) {
+              blinkRefusal = "Windows' animation effects are off, and the console blinks text only with them on"
+            } else if (period < BLINK_CLASS_MIN_PERIOD_MS || period > BLINK_CLASS_MAX_PERIOD_MS) {
+              blinkRefusal = `the cursor's blink time is ${caretBlinkMs} ms, and the pictures can't rule out text blinking every ${period} ms`
+            }
+          }
+          draft.rawReplies[key] = JSON.stringify({ start, animationEffects })
+          const refusal = start & vt ? blinkRefusal : `VT input is off (mode ${start})`
+          if (refusal) {
+            input = undefined
+            proveClicks = undefined
+            if (consoleSelection === "scroll") viewportScroll = undefined
+            inputInstallFact = `refused: ${refusal}. ${inputInstallFact ?? ""}`.trim()
+            process.stderr.write(`collector.inputInstall ${inputInstallFact}\n`)
+          }
+          let result: typeof batch | undefined
+          try {
+            result = await work()
+            return result
+          } finally {
+            const end = readConsoleInputMode()
+            const evidence = JSON.stringify({ start, end, animationEffects })
+            draft.rawReplies[key] = evidence
+            if (result) result.rawReplies[key] = evidence
+            if (result && (start ^ end) & vt)
+              throw new Error(`VT input changed during the console run (${start} to ${end})`)
+          }
+        }, stream)
+      batch = await withBatchRawMode(
         () =>
           withTTYOperation(
             async () => {
@@ -2372,30 +2867,602 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               // row is handed an adapter that can only throw: every probe takes its own no-capture branch,
               // names the refusal in its row, and the suite completes (28785). Only a timeout aborts.
               if (preflightPixelCapture) await preflightPixelCapture()
+              const { lookAtConsoleTrace, parserTraceReading } = await import("./windows-console-trace.ts")
+              const traced = [...new Set(selectedIds.flatMap((id) => TRACED_COMMANDS[id] ?? []))]
+              const editorAppId: EditorLogAppId | undefined =
+                ownedTerminal?.hostedAppId === "com.microsoft.VSCode" || ownedTerminal?.hostedAppId === "cursor"
+                  ? ownedTerminal.hostedAppId
+                  : undefined
+              const editorTraced = editorAppId
+                ? [
+                    ...new Set(
+                      selectedIds
+                        .filter((id) => EDITOR_LOG_TRACED_PROBES.includes(id))
+                        .flatMap((id) => TRACED_COMMANDS[id] ?? []),
+                    ),
+                  ]
+                : []
+              const iterm2Traced =
+                ownedTerminal?.hostedAppId === "iterm2"
+                  ? [
+                      ...new Set(
+                        selectedIds
+                          .filter((id) => ITERM2_DEBUG_LOG_PROBES.includes(id))
+                          .flatMap((id) => TRACED_COMMANDS[id] ?? []),
+                      ),
+                    ]
+                  : []
+              const warpTraced =
+                ownedTerminal?.hostedAppId === "warp"
+                  ? [
+                      ...new Set(
+                        selectedIds
+                          .filter((id) => WARP_DEBUG_LOG_PROBES.includes(id))
+                          .flatMap((id) => TRACED_COMMANDS[id] ?? []),
+                      ),
+                    ]
+                  : []
+              let readParserTrace: TermProbeSource["readParserTrace"]
+              // Only the hosted receipt names this app id, so no machine that stays is ever traced.
+              if (options.ids && traced.length > 0 && ownedTerminal?.hostedAppId === "conhost") {
+                const { readTitle } = ownedTerminal
+                // What goes wrong in the look is recorded, the tests still run, and no result comes from it.
+                const look: ConsoleTraceLook = await lookAtConsoleTrace({
+                  nonce: captureRunId,
+                  commands: traced,
+                  readTitle: async () => readTitle?.(),
+                  // The console answers in order, so a reply says that it has read everything before the question.
+                  send: async (output) => {
+                    const reply = await queryWithSentinelOutcome(`${output}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000)
+                    if (!reply.match) throw new Error("the console did not answer after the traced commands")
+                  },
+                }).catch((error: unknown) => ({ steps: {}, note: String(error) }))
+                draft.rawReplies["collector.consoleTrace"] = JSON.stringify(look)
+                readParserTrace = async (commands) => parserTraceReading(look, commands)
+                checkpoint()
+              } else if (options.ids && editorTraced.length > 0 && terminal.os === "macos" && editorAppId) {
+                const { editorDisplayName, editorParserTraceReading, lookAtEditorParserLog } =
+                  await import("./editor-parser-log.ts")
+                const logLevel = process.env.TERMINFO_EDITOR_LOG_LEVEL
+                const look: EditorParserLogLook = await lookAtEditorParserLog({
+                  appId: editorAppId,
+                  nonce: captureRunId,
+                  commands: editorTraced,
+                  editorRunDirectory: process.env.TERMINFO_EDITOR_RUN_DIRECTORY,
+                  launchRunId: process.env.TERMINFO_RUN_ID,
+                  logLevel,
+                  send: async (output) => {
+                    const reply = await queryWithSentinelOutcome(`${output}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000)
+                    if (!reply.match) {
+                      throw new Error(`${editorDisplayName(editorAppId)} did not answer after the traced commands`)
+                    }
+                  },
+                  queryColor200: async (terminator) => {
+                    const reply = await queryWithSentinelOutcome(
+                      `\x1b]4;200;?${terminator}`,
+                      /\x1b\]4;200;(rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4})(?:\x07|\x1b\\)/i,
+                      2000,
+                    )
+                    return reply.match?.[1]
+                  },
+                }).catch((error: unknown) => ({
+                  app: editorDisplayName(editorAppId),
+                  ...(logLevel === "debug" && { logSwitch: ["--log", "debug"] as const }),
+                  logLevel: logLevel === "debug" ? ("debug" as const) : ("not-enabled" as const),
+                  logFile: "absent" as const,
+                  note: String(error),
+                }))
+                draft.rawReplies["collector.editorParserLog"] = JSON.stringify(look)
+                readParserTrace = async (commands) => editorParserTraceReading(look, commands)
+                checkpoint()
+              } else if (options.ids && iterm2Traced.length > 0 && terminal.os === "macos") {
+                const { iterm2ParserTraceReading } = await import("./iterm2-parser-log.ts")
+                const logJsonPath = process.env.TERMINFO_ITERM2_PARSER_LOG_PATH
+                const expectedNonce = process.env.TERMINFO_RUN_ID ?? captureRunId
+                let look: ITerm2ParserLogLook
+                if (!logJsonPath || !existsSync(logJsonPath)) {
+                  look = {
+                    app: "iTerm2",
+                    nonce: expectedNonce,
+                    logSwitch: "not-enabled",
+                    logFile: "absent",
+                    note: "TERMINFO_ITERM2_PARSER_LOG_PATH was not provided by the launcher",
+                  }
+                } else {
+                  try {
+                    look = JSON.parse(readFileSync(logJsonPath, "utf8")) as ITerm2ParserLogLook
+                  } catch (error) {
+                    look = {
+                      app: "iTerm2",
+                      nonce: expectedNonce,
+                      logSwitch: "not-enabled",
+                      logFile: "absent",
+                      note: `Could not parse iTerm2 parser-log record: ${error instanceof Error ? error.message : String(error)}`,
+                    }
+                  }
+                }
+                draft.rawReplies["collector.iterm2ParserLog"] = JSON.stringify(look)
+                readParserTrace = async (commands) =>
+                  iterm2ParserTraceReading(look, commands, {
+                    nonce: expectedNonce,
+                    ...(terminal.version && { appVersion: terminal.version }),
+                  })
+                checkpoint()
+              } else if (options.ids && warpTraced.length > 0 && terminal.os === "macos") {
+                const { lookAtWarpParserLog, warpParserTraceReading, WarpLogLeftBehind } =
+                  await import("./warp-parser-log.ts")
+                const expectedNonce = process.env.TERMINFO_RUN_ID ?? captureRunId
+                const logSwitch = process.env.TERMINFO_WARP_LOG_SWITCH
+                const rawLogPath = process.env.TERMINFO_WARP_RAW_LOG_PATH
+                const look: WarpParserLogLook = await lookAtWarpParserLog({
+                  nonce: expectedNonce,
+                  commands: warpTraced,
+                  logSwitch,
+                  ...(rawLogPath && { rawLogPath }),
+                  send: async (output) => {
+                    const reply = await queryWithSentinelOutcome(`${output}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000)
+                    return Boolean(reply.match)
+                  },
+                }).catch((error: unknown) => {
+                  if (error instanceof WarpLogLeftBehind) throw error
+                  return {
+                    app: "Warp" as const,
+                    nonce: expectedNonce,
+                    logSwitch: "not-enabled" as const,
+                    logFile: "absent" as const,
+                    positionAnswersOk: false,
+                    note: "The look at Warp's debug log stopped before its end",
+                  }
+                })
+                draft.rawReplies["collector.warpParserLog"] = JSON.stringify(look)
+                readParserTrace = async (commands) => warpParserTraceReading(look, commands, { nonce: expectedNonce })
+                checkpoint()
+              }
+              let readCmuxNotifications: TermProbeSource["readCmuxNotifications"]
+              if (
+                terminal.os === "macos" &&
+                ownedTerminal?.hostedAppId === "cmux" &&
+                ownedTerminal.cmuxNotifications &&
+                selectedIds.some((id) => CMUX_NOTIFICATION_PROBES.includes(id))
+              ) {
+                const cmuxInfo = ownedTerminal.cmuxNotifications
+                const { lookAtCmuxNotifications } = await import("./cmux-notifications.ts")
+                const look = await cmuxInfo
+                  .verifyOwner()
+                  .then(() =>
+                    lookAtCmuxNotifications({
+                      executable: cmuxInfo.executable,
+                      surface: cmuxInfo.surface,
+                      appPid: cmuxInfo.appPid,
+                      configAtLaunch: cmuxInfo.configAtLaunch,
+                      observeConfig: cmuxInfo.observeConfig,
+                      sendAndConfirm: async (sequence) => {
+                        const reply = await queryWithSentinelOutcome(`${sequence}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000)
+                        return Boolean(reply.match)
+                      },
+                    }),
+                  )
+                  .catch((error: unknown) => ({ unavailable: String(error) }))
+                draft.rawReplies["collector.cmuxNotifications"] = JSON.stringify(look)
+                readCmuxNotifications = async () => look
+                checkpoint()
+              }
               const sessionBus = terminal.os === "linux" ? readSessionBus() : undefined
               const fontVersion =
                 declarationVersion ?? declaredAppVersion(measuredTerminal.version, process.env.TERMINFO_TARGET_VERSION)
+              const linuxProvenanceFont =
+                capture && provenancePath && !muxSubject && terminal.os === "linux" && fontVersion !== "unknown"
+                  ? parseRunProvenance(
+                      provenanceSource,
+                      { ...appSubject, version: fontVersion },
+                      { probeHash, sourceRevision },
+                      provenancePath,
+                    )?.fixture.font
+                  : undefined
               const qualifiedLigatureFont =
-                capture &&
-                provenancePath &&
-                !muxSubject &&
-                terminal.os === "linux" &&
+                linuxProvenanceFont &&
                 terminal.name === "alacritty" &&
-                fontVersion !== "unknown" &&
                 selectedIds.includes("extensions.font-ligatures")
-                  ? qualifiedAlacrittyLigatureFont(
-                      parseRunProvenance(
-                        provenanceSource,
-                        { ...appSubject, version: fontVersion },
-                        { probeHash, sourceRevision },
-                        provenancePath,
-                      )?.fixture.font,
-                    )
+                  ? launchedLigatureFont(linuxProvenanceFont)
+                  : undefined
+              const linuxXtermLigatureReceipt =
+                linuxProvenanceFont &&
+                terminal.name === "xterm" &&
+                selectedIds.length === 1 &&
+                selectedIds[0] === "extensions.font-ligatures"
+                  ? parseLinuxXtermLigatureFont(linuxProvenanceFont)
+                  : undefined
+              const linuxFontVerifier = linuxXtermLigatureReceipt
+                ? createLinuxXtermLigatureVerifier(linuxXtermLigatureReceipt)
+                : undefined
+              const xtermBuildPreset =
+                !muxSubject && terminal.os === "linux" && measuredTerminal.name === "xterm"
+                  ? process.env.TERMINFO_TARGET_PRESET
+                  : undefined
+              const xtermTraceCapture = xtermBuildPreset === "trace" && process.env.TERMINFO_XTERM_TRACE_BUILD === "1"
+              const xtermDeliveredBuild =
+                !muxSubject && terminal.os === "linux" && measuredTerminal.name === "xterm"
+                  ? resolveEnvXtermDeliveredBuild(declarationVersion)
+                  : undefined
+              const xtermConfigureFlagsRaw =
+                !muxSubject && terminal.os === "linux" && measuredTerminal.name === "xterm"
+                  ? process.env.TERMINFO_XTERM_CONFIGURE_FLAGS
+                  : undefined
+              if (xtermConfigureFlagsRaw) {
+                try {
+                  const parsedFlags: unknown = JSON.parse(xtermConfigureFlagsRaw)
+                  if (Array.isArray(parsedFlags) && parsedFlags.every((flag) => typeof flag === "string")) {
+                    draft.rawReplies["collector.xtermBuild"] = JSON.stringify({
+                      preset: xtermBuildPreset ?? "default",
+                      configureFlags: parsedFlags,
+                    })
+                  }
+                } catch {
+                  // Malformed flags are not recorded; trace control comparison will refuse and stay open.
+                }
+              }
+              const xtermTraceControlRecordPath =
+                !xtermTraceCapture && !muxSubject && terminal.os === "linux" && measuredTerminal.name === "xterm"
+                  ? process.env.TERMINFO_XTERM_TRACE_CONTROL_RECORD?.trim() || undefined
+                  : undefined
+              const ghosttyDeliveredBuild =
+                !muxSubject && terminal.os === "linux" && measuredTerminal.name === "ghostty"
+                  ? resolveEnvGhosttyDeliveredBuild(declarationVersion)
+                  : undefined
+              const ghosttyParserControlRecordPath =
+                !muxSubject && terminal.os === "linux" && measuredTerminal.name === "ghostty"
+                  ? process.env.TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD?.trim() || undefined
+                  : undefined
+              const warpTabStop = new AbortController()
+              const activeSignals = [options.signal, consoleStop?.signal, warpTabStop.signal].filter(
+                (entry): entry is AbortSignal => entry !== undefined,
+              )
+              const signal =
+                activeSignals.length === 0
+                  ? undefined
+                  : activeSignals.length === 1
+                    ? activeSignals[0]
+                    : AbortSignal.any(activeSignals)
+              const macLinkClick =
+                kind === "darwinHosted" &&
+                isMacLinkAppId(measuredTerminal.name) &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                input !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("extensions.osc8")
+                  ? createDarwinLinkClickDriver({
+                      appId: measuredTerminal.name,
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      ...(capture && {
+                        captureDialog: async (label) => {
+                          const shot = await capture!({
+                            featureId: "extensions.osc8",
+                            role: "control",
+                            label,
+                            noOtherWindow: true,
+                          }).catch(() => undefined)
+                          return shot?.frame.ref
+                        },
+                      }),
+                      log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                    })
+                  : undefined
+              const macCmuxMarks =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "cmux" &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                input !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                ownedTerminal.clipboard?.pasteboard === "darwin" &&
+                ownedTerminal.clipboard.pasteboardApp === "cmux" &&
+                selectedIds.some((id) => CMUX_SHELL_MARK_FEATURES.has(id))
+                  ? createDarwinCmuxShellMarksDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                    })
+                  : undefined
+              const macTerminalAppMark =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "terminal-app" &&
+                capture !== undefined &&
+                input !== undefined &&
+                selectedIds.some((id) => TERMINAL_APP_PROMPT_MARK_FEATURES.has(id))
+                  ? {
+                      markKey: "super+u" as const,
+                      postMarkKey: async () => {
+                        await input!.injectKey("super+u")
+                      },
+                    }
+                  : undefined
+              const macOsc9Progress =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                MAC_OSC9_PROGRESS_APPS.has(measuredTerminal.name) &&
+                capture !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("extensions.osc9-progress")
+                  ? createDarwinProgressSurfaceReader({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                    })
+                  : undefined
+              const cmuxOsc9Progress =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "cmux" &&
+                capture !== undefined &&
+                ownedTerminal?.cmuxNotifications !== undefined &&
+                selectedIds.includes("extensions.osc9-progress")
+                  ? createCmuxOsc9ProgressDriver({
+                      executable: ownedTerminal.cmuxNotifications.executable,
+                      surface: ownedTerminal.cmuxNotifications.surface,
+                      ...(ownedTerminal.cmuxNotifications.workspaceId !== undefined && {
+                        workspaceId: ownedTerminal.cmuxNotifications.workspaceId,
+                      }),
+                      appPid: ownedTerminal.cmuxNotifications.appPid,
+                      configAtLaunch: ownedTerminal.cmuxNotifications.configAtLaunch,
+                      observeConfig: ownedTerminal.cmuxNotifications.observeConfig,
+                      verifyOwner: ownedTerminal.cmuxNotifications.verifyOwner,
+                    })
+                  : undefined
+              const conhostOsc52ReadWindowCheck =
+                kind === "windowsHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "conhost" &&
+                consoleSelection === "clipboard" &&
+                consoleCapture?.consoleWindow !== undefined &&
+                selectedIds.includes("extensions.osc52-read")
+                  ? {
+                      assertOwned: consoleCapture.consoleWindow.assertOwned,
+                      listVisibleWindows: async () => consoleCapture!.consoleWindow!.listVisibleWindows(),
+                    }
+                  : undefined
+              const windowsOsc8Link =
+                kind === "windowsHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "conhost" &&
+                consoleSelection === "pointer" &&
+                consoleCapture?.consoleWindow !== undefined &&
+                input !== undefined &&
+                input.injectMove !== undefined &&
+                input.injectCtrlClick !== undefined &&
+                selectedIds.includes("extensions.osc8")
+                  ? createWindowsOsc8LinkDriver({
+                      injectMove: input.injectMove.bind(input),
+                      injectClick: (button, position) => input!.injectClick(button, position),
+                      injectCtrlClick: input.injectCtrlClick.bind(input),
+                      injectKey: input.injectKey.bind(input),
+                      listVisibleWindows: async () => consoleCapture!.consoleWindow!.listVisibleWindows(),
+                    })
+                  : undefined
+              const editorOsc9Notification =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                EDITOR_OSC9_NOTIFICATION_APPS.has(measuredTerminal.name) &&
+                capture !== undefined &&
+                !textCapture &&
+                selectedIds.includes("extensions.notifications")
+                  ? {
+                      listVisibleWindows: async () => {
+                        const { readMacOsNotificationWindowState } = await import("./cmux-notifications.ts")
+                        return readMacOsNotificationWindowState().visibleWindows
+                      },
+                    }
+                  : undefined
+              const macOsc440Audio =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                MAC_OSC440_AUDIO_APPS.has(measuredTerminal.name) &&
+                darwinInputHelperPath !== undefined &&
+                selectedIds.includes("extensions.osc440-audio")
+                  ? createDarwinAudioOutputReader({
+                      helperPath: darwinInputHelperPath,
+                      log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                    })
+                  : undefined
+              const macOsc5522Write =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                MAC_OSC5522_WRITE_APPS.has(measuredTerminal.name) &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                input !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                ownedTerminal.clipboard?.pasteboard === "darwin" &&
+                selectedIds.includes("extensions.osc5522-clipboard")
+                  ? createDarwinOsc5522WriteDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      initialOtherWindowIds: darwinInitialOtherWindowIds,
+                      postKey: async (keysym) => {
+                        await input!.injectKey(keysym)
+                      },
+                      log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                    })
+                  : undefined
+              const macOsc22PointerSetup =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("extensions.osc22-pointer")
+                  ? createDarwinPointerShapeDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                    })
+                  : undefined
+              const macOsc22Pointer = macOsc22PointerSetup?.status === "ready" ? macOsc22PointerSetup.driver : undefined
+              const macOsc555Stream =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                process.env.GITHUB_ACTIONS === "true" &&
+                process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+                captureDirectory !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("extensions.osc555-flash")
+                  ? createDarwinOsc555StreamDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      captureDirectory,
+                      onRetained,
+                    })
+                  : undefined
+              const macSmoothScrollStream =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                process.env.GITHUB_ACTIONS === "true" &&
+                process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+                captureDirectory !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("modes.decsclm")
+                  ? createDarwinSmoothScrollStreamDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      captureDirectory,
+                      onRetained,
+                      readGrid: async () => {
+                        const measured = await ownedTerminal?.readGeometry()
+                        return measured?.status === "measured" ? { rows: measured.rows, cols: measured.cols } : null
+                      },
+                    })
+                  : undefined
+              // #34529 Piece 67 Rule 7: runs that stand as Yes today (cmux, iTerm2, VS Code, Cursor) aren't touched;
+              // use the fast SCStream for mode 2026 only in Terminal.app and Warp for now.
+              // #34529 Piece 74 Part C: fast PrintWindow reader for mode 2026 in classic Windows console (conhost).
+              const windowsSyncOutputStream =
+                kind === "windowsHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "conhost" &&
+                captureDirectory !== undefined &&
+                consoleCapture?.createSyncOutputStream !== undefined &&
+                selectedIds.includes("modes.synchronized-output")
+                  ? consoleCapture.createSyncOutputStream({
+                      captureDirectory,
+                      appLabel: "Windows Console",
+                      readGrid: async () => {
+                        const measured = await ownedTerminal?.readGeometry()
+                        return measured?.status === "measured" ? { rows: measured.rows, cols: measured.cols } : null
+                      },
+                    })
+                  : undefined
+              const macSyncOutputStream =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                (measuredTerminal.name === "terminal-app" || measuredTerminal.name === "warp") &&
+                process.env.GITHUB_ACTIONS === "true" &&
+                process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+                captureDirectory !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("modes.synchronized-output")
+                  ? createDarwinSyncOutputStreamDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      captureDirectory,
+                      onRetained,
+                      appLabel: measuredTerminal.name === "warp" ? "Warp" : "Terminal",
+                      readGrid: async () => {
+                        const measured = await ownedTerminal?.readGeometry()
+                        return measured?.status === "measured" ? { rows: measured.rows, cols: measured.cols } : null
+                      },
+                    })
+                  : undefined
+              const macOsc0 =
+                kind === "darwinHosted" &&
+                isMacTitleAppId(measuredTerminal.name) &&
+                ownedTerminal?.readMacWindowTitle !== undefined &&
+                selectedIds.includes("extensions.osc0-icon-title")
+                  ? {
+                      appId: measuredTerminal.name,
+                      readTitle: ownedTerminal.readMacWindowTitle.bind(ownedTerminal),
+                    }
+                  : undefined
+              const macOsc1 =
+                kind === "darwinHosted" &&
+                isMacTitleAppId(measuredTerminal.name) &&
+                ownedTerminal?.readMacWindowTitle !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("extensions.osc1-icon")
+                  ? {
+                      appId: measuredTerminal.name,
+                      readTitle: ownedTerminal.readMacWindowTitle.bind(ownedTerminal),
+                      ...(ownedTerminal.readMacOuterWindowTitle && {
+                        readOuterWindowTitle: ownedTerminal.readMacOuterWindowTitle.bind(ownedTerminal),
+                      }),
+                      ...(ownedTerminal.readITermTabTitleState && {
+                        readITermTabState: ownedTerminal.readITermTabTitleState.bind(ownedTerminal),
+                      }),
+                      ...(captureChromeFrame && {
+                        captureChrome: (phase: "before-A" | "after-A" | "after-7999" | "after-B") =>
+                          captureChromeFrame!("extensions.osc1-icon", phase),
+                      }),
+                      windowControl: createDarwinOsc1WindowControl({
+                        helperPath: darwinInputHelperPath,
+                        appPid: ownedTerminal.appPid,
+                        windowId: darwinCaptureWindowId,
+                        log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                      }),
+                    }
+                  : undefined
+              const warpNewTabOsc7 =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "warp" &&
+                input !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                captureDirectory !== undefined &&
+                isAbsolute(captureDirectory) &&
+                selectedIds.includes("extensions.osc7-cwd")
+                  ? {
+                      warpPid: ownedTerminal.appPid,
+                      ...(ownedTerminal.tabTty ? { ownTty: ownedTerminal.tabTty } : {}),
+                      folderParent: dirname(captureDirectory),
+                      privateWrite: (text: string) => {
+                        out.write(text)
+                      },
+                      postActiveLetterKey: async () => {
+                        await input!.injectKey("z")
+                      },
+                      postNewTabKey: async () => {
+                        await input!.injectKey("super+t")
+                      },
+                      onStopRun: (reason: string) => {
+                        process.stderr.write(`collector.warpNewTabOsc7 stopRun: ${reason}\n`)
+                        warpTabStop.abort(new Error(reason))
+                      },
+                    }
                   : undefined
               const result = await runProbeBatch({
                 ids: options.ids === undefined ? undefined : selectedIds,
+                askReader: true,
                 out,
-                ...(options.signal === undefined ? {} : { signal: options.signal }),
+                ...(signal && { signal }),
                 captureRunId,
                 // #44175 12 (@cpo/term, Zellij 0.46.1 in Kitty): the messages of this run go to the log beside its
                 // draft, never to stderr — inside a multiplexer the pane shows stderr too, so a diagnostic written
@@ -2403,10 +3470,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 runMessage: (line) => {
                   appendFileSync(join(dirname(probeDraftPath(captureRunId)), "daemon.log"), `${captureRunId} ${line}`)
                 },
-                draft,
+                // The batch mutates the supplied rows. Hold console input results until the
+                // second mode read succeeds, even if the collector is cut off at a checkpoint.
+                draft: consoleSelection ? { ...draft, results: structuredClone(draft.results) } : draft,
                 onCheckpoint: (progress) => {
                   Object.assign(draft, {
-                    results: progress.results,
+                    results: consoleSelection ? draft.results : progress.results,
                     rawReplies: { ...draft.rawReplies, ...progress.rawReplies },
                     assertions: progress.assertions,
                     screenshotRefs: progress.screenshotRefs,
@@ -2434,22 +3503,116 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                           os: terminal.os,
                         },
                         sessionBus,
+                        undefined,
+                        {
+                          hasOsc8ClickReader: macLinkClick !== undefined,
+                          hasCmuxShellMarksReader: macCmuxMarks !== undefined,
+                        },
                       ),
                 ...(capture && { capture }),
+                ...(capture && !textCapture && captureSeries && { captureSeries }),
                 ...(qualifiedLigatureFont && { qualifiedLigatureFont }),
+                ...(darwinFontVerifier && {
+                  darwinLigatureFont: {
+                    family: darwinFontVerifier.fontFamily,
+                    verify: async ({ ref, cellWidth, cellHeight }) => {
+                      const region = getComparisonRegion(ref)
+                      if (!region) {
+                        throw new Error(`No retained RGBA region for font fingerprint capture ${ref}`)
+                      }
+                      return darwinFontVerifier!.verify({
+                        rgba: region.rgba,
+                        stripWidth: region.width,
+                        cellWidth,
+                        cellHeight,
+                      })
+                    },
+                  },
+                }),
+                ...(windowsFontVerifier && {
+                  windowsLigatureFont: {
+                    family: windowsFontVerifier.fontFamily,
+                    verify: async ({ ref, cellWidth, cellHeight }) => {
+                      const region = getComparisonRegion(ref)
+                      if (!region) {
+                        throw new Error(`No retained RGBA region for font fingerprint capture ${ref}`)
+                      }
+                      return windowsFontVerifier!.verify({
+                        rgba: region.rgba,
+                        stripWidth: region.width,
+                        cellWidth,
+                        cellHeight,
+                      })
+                    },
+                  },
+                }),
+                ...(linuxFontVerifier && {
+                  linuxLigatureFont: {
+                    family: linuxFontVerifier.fontFamily,
+                    verify: async ({ ref, cellWidth, cellHeight }) => {
+                      const region = getComparisonRegion(ref)
+                      if (!region) {
+                        throw new Error(`No retained RGBA region for font fingerprint capture ${ref}`)
+                      }
+                      return linuxFontVerifier!.verify({
+                        rgba: region.rgba,
+                        stripWidth: region.width,
+                        cellWidth,
+                        cellHeight,
+                      })
+                    },
+                  },
+                }),
                 ...(captureInstallationRefusal && { captureGeometryRefusal: captureInstallationRefusal }),
                 ...(capture && !textCapture && captureSettleMs !== undefined && { captureSettleMs }),
                 ...(capture && !textCapture && captureDuringSettle !== undefined && { captureDuringSettle }),
                 ...(textCapture && { captureKind: "text-cells" as const }),
                 ...(!textCapture && textCellsCapture && { textCellsCapture }),
                 ...(input && { input }),
+                ...(macLinkClick && { macLinkClick }),
+                ...(macCmuxMarks && { macCmuxMarks }),
+                ...(macTerminalAppMark && { macTerminalAppMark }),
+                ...(macOsc9Progress && { macOsc9Progress }),
+                ...(cmuxOsc9Progress && { cmuxOsc9Progress }),
+                ...(conhostOsc52ReadWindowCheck && { conhostOsc52ReadWindowCheck }),
+                ...(kind === "windowsHosted" &&
+                  !muxSubject &&
+                  measuredTerminal.name === "conhost" &&
+                  process.env.GITHUB_ACTIONS === "true" &&
+                  process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+                  selectedIds.includes("extensions.osc9-progress") &&
+                  consoleCapture?.createTaskbarProgress && {
+                    conhostTaskbarProgress: consoleCapture.createTaskbarProgress(),
+                  }),
+                ...(windowsOsc8Link && { windowsOsc8Link }),
+                ...(editorOsc9Notification && { editorOsc9Notification }),
+                ...(macOsc440Audio && { macOsc440Audio }),
+                ...(macOsc5522Write && { macOsc5522Write }),
+                ...(macOsc22Pointer && { macOsc22Pointer }),
+                ...(macOsc555Stream && { macOsc555Stream }),
+                ...(macSmoothScrollStream && { macSmoothScrollStream }),
+                ...(macSyncOutputStream && { macSyncOutputStream }),
+                ...(windowsSyncOutputStream && { windowsSyncOutputStream }),
+                ...(macOsc0 && { macOsc0 }),
+                ...(macOsc1 && { macOsc1 }),
+                ...(warpNewTabOsc7 && { warpNewTabOsc7 }),
                 ...(viewportScroll && { viewportScroll }),
+                ...(darwinColorScheme && { darwinColorScheme }),
                 ...(ownedTerminal && { ownedTerminal }),
+                ...(xtermTraceCapture && { xtermTraceCapture: true }),
+                ...(xtermTraceControlRecordPath && { xtermTraceControlRecordPath }),
+                ...(xtermDeliveredBuild && { xtermDeliveredBuild }),
+                ...(ghosttyParserControlRecordPath && { ghosttyParserControlRecordPath }),
+                ...(ghosttyDeliveredBuild && { ghosttyDeliveredBuild }),
+                ...(readParserTrace && { readParserTrace }),
+                ...(readCmuxNotifications && { readCmuxNotifications }),
                 ...(ownedTerminal?.observeWrite && { onWrite: ownedTerminal.observeWrite.bind(ownedTerminal) }),
                 ...(geometryCorroboration && { geometryCorroboration }),
                 ...(prepareCapture && { prepareCapture }),
                 ...(finishCapture && { finishCapture }),
               })
+              consoleStop?.signal.throwIfAborted()
+              warpTabStop.signal.throwIfAborted()
               if (sessionBus) result.rawReplies["collector.sessionBus"] = JSON.stringify(sessionBus)
               const drift =
                 declarationVersion === undefined
@@ -2484,6 +3647,86 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 result.rawReplies["collector.captureCalibration"] = JSON.stringify(captureCalibration)
               }
               if (preflightCallLog !== undefined) result.rawReplies[CAPTURE_PREFLIGHT_LOG] = preflightCallLog
+              // Cut 0 SCStream diagnostic (#34529 Piece 48): hosted Mac only, after the last row, only when
+              // modes.synchronized-output ran. Writes ONLY numbers to $OUT/scstream-cut0.json, cleans the
+              // screen afterwards, and never alters any probe row or exit code. Removed once the number is read.
+              if (
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                process.env.GITHUB_ACTIONS === "true" &&
+                process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+                captureDirectory !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("modes.synchronized-output")
+              ) {
+                const cut0OutDir = dirname(captureDirectory)
+                try {
+                  await runDarwinCaptureProbe({
+                    helperPath: darwinInputHelperPath,
+                    appPid: ownedTerminal.appPid,
+                    windowId: darwinCaptureWindowId,
+                    outDir: cut0OutDir,
+                    durationMs: 1_500,
+                    fps: 60,
+                    sentinelRgb: [255, 0, 255],
+                    sentinelCycles: 10,
+                    sentinelIntervalMs: 100,
+                    writeSentinel: (_cycle, on) => {
+                      if (on) {
+                        out.write(
+                          "\x1b[?25l\x1b[48;2;255;0;255m" +
+                            Array.from({ length: 5 }, (_, row) => `\x1b[${row + 2};2H          `).join("") +
+                            "\x1b[0m",
+                        )
+                      } else {
+                        out.write("\x1b[0m\x1b[2J\x1b[H")
+                      }
+                    },
+                  })
+                } catch (error) {
+                  if (!(error instanceof DarwinCaptureProbeRefusalError)) {
+                    const refusal = error instanceof Error ? error.message : String(error)
+                    writeFileSync(
+                      join(cut0OutDir, "scstream-cut0.json"),
+                      `${JSON.stringify(
+                        {
+                          cut: "scstream-cut0",
+                          hostedOnly: true,
+                          permission: false,
+                          promptDetected: null,
+                          helperState: "unknown",
+                          errorCode: null,
+                          refusal,
+                          targetWindowId: darwinCaptureWindowId,
+                          durationMs: 1_500,
+                          requestedFps: 60,
+                          elapsedMs: 0,
+                          preCensusMs: null,
+                          postCensusMs: null,
+                          frameCount: 0,
+                          achievedFps: 0,
+                          gapsMs: null,
+                          attemptedCycles: 10,
+                          countedCycles: 0,
+                          droppedCycles: 10,
+                          sufficientSamples: false,
+                          statement: "no-statement",
+                          writeToDisplayedMs: null,
+                          writeToReceivedMs: null,
+                          probeResultsEmitted: 0,
+                        },
+                        null,
+                        2,
+                      )}\n`,
+                      "utf8",
+                    )
+                  }
+                } finally {
+                  out.write("\x1b[0m\x1b[2J\x1b[H\x1b[?25h")
+                }
+              }
               if (!disposeQualifiedWindow) await drainStdin(1000)
               return result
             },
@@ -2492,6 +3735,21 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           ),
         out,
       )
+    } catch (error) {
+      if (consoleStop?.signal.aborted && consoleCapture?.consoleWindow) {
+        // The foreground may now belong to another app. Only the original console may be pictured.
+        const featureId = "collector.consoleInputStopped"
+        try {
+          consoleCapture.consoleWindow.assertOwned()
+          const { result } = await consoleCapture.captureRaw({ featureId, role: "control", label: featureId })
+          draft.screenshotRefs = [...(draft.screenshotRefs ?? []), result.frame.ref]
+          draft.rawReplies[featureId] = result.frame.ref
+        } catch (captureError) {
+          draft.rawReplies[featureId] = `Owned window picture refused: ${String(captureError)}`
+        }
+        consoleStop.signal.throwIfAborted()
+      }
+      throw error
     } finally {
       darwinTitleRead = undefined
       try {

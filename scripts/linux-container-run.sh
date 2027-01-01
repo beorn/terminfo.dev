@@ -81,7 +81,7 @@ prepare_font_control() {
   local output=$1 family=$2
   shift 2
   local font='' font_sha='' matched='' pin='' config='' version='' reason='' status=probe-todo proof_state=absent
-  local sample='!= -> => <= ==' args style styled_font
+  local usual_mono='' sample='!= -> => <= ==' args style styled_font
   mkdir -p "$output/font-source"
   : > "$output/font-on.json"
   : > "$output/font-off.json"
@@ -104,6 +104,10 @@ prepare_font_control() {
       styled_font=$(fc-match -f '%{file}\n' "$family:style=$style" 2>> "$output/font-control.stderr")
       ln -s "$(readlink -f "$styled_font")" "$output/font-source/${style// /-}.ttf"
     done
+    if [[ "$family" != 'DejaVu Sans Mono' ]]; then
+      usual_mono=$(fc-match -f '%{file}\n' 'DejaVu Sans Mono:style=Regular' 2>> "$output/font-control.stderr" || true)
+      [[ -z "$usual_mono" || ! -r "$usual_mono" ]] || usual_mono=$(readlink -f "$usual_mono")
+    fi
     config="$output/fontconfig.xml"
     printf '<fontconfig><dir>%s</dir><cachedir>%s</cachedir></fontconfig>\n' \
       "$output/font-source" "$output/font-cache" > "$config"
@@ -139,11 +143,13 @@ prepare_font_control() {
   if [[ -n "$reason" ]]; then printf '%s; font remains PROBE TODO, no typed review\n' "$reason" >&2; fi
   jq -n --arg status "$status" --arg reason "$reason" --arg proofState "$proof_state" --arg family "$family" --arg sample "$sample" \
     --arg path "$font" --arg sha "$font_sha" --arg pin "$pin" --arg config "$config" --arg matched "$matched" \
+    --arg usualMono "$usual_mono" \
     --argjson args "$args" --rawfile configBytes "$output/fontconfig.xml" \
     --arg version "$version" --rawfile on "$output/font-on.json" \
     --rawfile off "$output/font-off.json" --rawfile stderr "$output/font-control.stderr" '
     {control:"font control #32062",status:$status,reason:$reason,proofState:$proofState,
       requestedFamily:$family,face:$path,sample:$sample,source:{path:$path,sha256:$sha},
+      usualMono:(if $usualMono == "" then null else {family:"DejaVu Sans Mono",path:$usualMono} end),
       launch:{args:$args,path:$pin,fontconfig:$config,fontconfigBytes:$configBytes,matched:$matched},
       harfbuzz:{version:$version,featuresOn:"liga=1,calt=1",featuresOff:"liga=0,calt=0",on:$on,off:$off,stderr:$stderr}}
     ' > "$output/font.txt"
@@ -219,6 +225,455 @@ compose_receipt() {
     return 2
   }
   mv "$output.partial" "$output"
+}
+
+# #34529 Piece 43 Step 1 & Piece 49 Part 3: extract WezTerm direct control facts from ONE stored control-run file.
+# Reads runId, subject.version, sha256(nonDefaultSetting.launchEvidence), image rows that proved BOTH red and blue
+# (bothColorsVerified == true), and sgr.hidden when supported strictly from that record; zero fallback. Missing or
+# mismatched fields yield {missing: ...}, so mux demotion stays in force.
+extract_outer_image_control_record() {
+  local control_run=$1 output=$2
+  if [[ -z "$control_run" || ! -r "$control_run" ]]; then
+    jq -n --arg reason "stored outer image control run is missing or unreadable" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  local summary
+  if ! summary=$(jq -ce '
+    def has_both_colors($run; $fid):
+      (($run.results // []) | any(.featureId == $fid and .status == "supported"))
+      and (
+        (($run.rawReplies[$fid + ".callbackResponse"] // null) | if type == "string" then (try fromjson catch null) else null end)
+        | (type == "object" and .bothColorsVerified == true)
+      );
+    def has_sgr_hidden($run):
+      (($run.results // []) | any(.featureId == "sgr.hidden" and .status == "supported"));
+    . as $run |
+    if (.runId | type) != "string" or (.runId | length) == 0 then
+      {missing: "control run lacks runId"}
+    elif (.subject.kind // null) != "term" or (.subject.mux // null) != null or (.subject.outerTerminal // null) != null then
+      {missing: "control run is not a direct terminal run"}
+    elif (.subject.id // null) != "wezterm" then
+      {missing: "control run terminal is not wezterm"}
+    elif (.subject.version | type) != "string" or (.subject.version | length) == 0 then
+      {missing: "control run lacks subject.version"}
+    elif (.nonDefaultSetting.launchEvidence | type) != "string" or (.nonDefaultSetting.launchEvidence | length) == 0 then
+      {missing: "control run lacks nonDefaultSetting.launchEvidence for start-settings hash"}
+    else
+      (
+        (["extensions.iterm2-images", "extensions.sixel"] | map(select(has_both_colors($run; .))))
+        + (if has_sgr_hidden($run) then ["sgr.hidden"] else [] end)
+      ) as $features |
+      if ($features | length) == 0 then
+        {missing: "control run proved none of extensions.iterm2-images, extensions.sixel (both colors), or sgr.hidden"}
+      else
+        {
+          terminalId: "wezterm",
+          controlRunId: .runId,
+          version: .subject.version,
+          launchEvidence: .nonDefaultSetting.launchEvidence,
+          supportedFeatures: $features
+        }
+      end
+    end
+  ' "$control_run" 2>/dev/null); then
+    jq -n --arg reason "stored outer image control run is not valid JSON" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  if jq -e 'has("missing")' <<<"$summary" >/dev/null; then
+    printf '%s\n' "$summary" > "$output"
+    return 0
+  fi
+  local config_sha
+  config_sha=$(jq -j '.launchEvidence' <<<"$summary" | sha256sum | cut -d ' ' -f 1)
+  jq -c --arg sha "$config_sha" 'del(.launchEvidence) + {configSha256: $sha}' <<<"$summary" > "$output"
+}
+
+# #34529 Piece 43 Step 3: extract direct outer-terminal Kitty animation control facts from ONE stored control-run file.
+# Reads runId, subject.id, subject.version, and supported status on extensions.kitty-graphics.animation; zero fallback.
+extract_outer_kitty_animation_control_record() {
+  local control_run=$1 output=$2
+  if [[ -z "$control_run" || ! -r "$control_run" ]]; then
+    jq -n --arg reason "stored outer kitty animation control run is missing or unreadable" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  if ! jq -ce '
+    if (.runId | type) != "string" or (.runId | length) == 0 then
+      {missing: "control run lacks runId"}
+    elif (.subject.kind // null) != "term" or (.subject.mux // null) != null or (.subject.outerTerminal // null) != null then
+      {missing: "control run is not a direct terminal run"}
+    elif (.subject.id | type) != "string" or (.subject.id | length) == 0 then
+      {missing: "control run lacks subject.id"}
+    elif (.subject.version | type) != "string" or (.subject.version | length) == 0 then
+      {missing: "control run lacks subject.version"}
+    elif ((.results // []) | any(.featureId == "extensions.kitty-graphics.animation" and .status == "supported")) | not then
+      {missing: "control run did not prove extensions.kitty-graphics.animation supported"}
+    else
+      {
+        terminalId: .subject.id,
+        controlRunId: .runId,
+        version: .subject.version
+      }
+    end
+  ' "$control_run" > "$output" 2>/dev/null; then
+    jq -n --arg reason "stored outer kitty animation control run is not valid JSON" '{missing: $reason}' > "$output"
+  fi
+}
+
+# #34529 Piece 50 step 4 & Piece 87 Part C: extract direct Kitty control facts for editing.decrqcra
+# (raw bytes in kitty-bytes.bin) or modes.synchronized-output (screen_set_mode 2026 1 in daemon.log).
+extract_outer_kitty_bytes_control_record() { extract_outer_kitty_control_record bytes "$1" "$2"; }
+extract_outer_kitty_sync_control_record() { extract_outer_kitty_control_record sync "$1" "$2"; }
+
+extract_outer_kitty_control_record() {
+  local kind=$1 control_input=$2 output=$3
+  local label="sync-output" control_run=""
+  [[ "$kind" == "bytes" ]] && label="raw-bytes"
+  if [[ "$kind" == "bytes" ]]; then
+    if [[ -z "$control_input" || ! -r "$control_input" ]]; then
+      jq -n --arg reason "stored direct Kitty raw-bytes control run is missing or unreadable" '{missing: $reason}' > "$output"
+      return 0
+    fi
+    control_run="$control_input"
+  elif [[ -z "$control_input" ]]; then
+    jq -n --arg reason "stored direct Kitty sync-output control run path is empty" '{missing: $reason}' > "$output"
+    return 0
+  elif [[ -d "$control_input" ]]; then
+    if [[ -r "$control_input/v3-run.draft.json" ]]; then
+      control_run="$control_input/v3-run.draft.json"
+    elif [[ -r "$control_input/raw/v3-run.draft.json" ]]; then
+      control_run="$control_input/raw/v3-run.draft.json"
+    else
+      jq -n --arg reason "stored direct Kitty sync-output control directory lacks readable v3-run.draft.json" '{missing: $reason}' > "$output"
+      return 0
+    fi
+  elif [[ -r "$control_input" ]]; then
+    control_run="$control_input"
+  else
+    jq -n --arg reason "stored direct Kitty sync-output control run is missing or unreadable" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  local summary
+  if ! summary=$(jq -ce '
+    if (.runId | type) != "string" or (.runId | length) == 0 then
+      {missing: "control run lacks runId"}
+    elif (.subject.kind // null) != "term" or (.subject.mux // null) != null or (.subject.outerTerminal // null) != null then
+      {missing: "control run is not a direct terminal run"}
+    elif (.subject.id // null) != "kitty" then
+      {missing: "control run terminal is not kitty"}
+    elif (.subject.version | type) != "string" or (.subject.version | length) == 0 then
+      {missing: "control run lacks subject.version"}
+    else
+      {
+        terminalId: "kitty",
+        controlRunId: .runId,
+        version: .subject.version,
+        executableSha256: (.provenance.executable.sha256 // null)
+      }
+    end
+  ' "$control_run" 2>/dev/null); then
+    jq -n --arg reason "stored direct Kitty $label control run is not valid JSON" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  if jq -e 'has("missing")' <<<"$summary" >/dev/null; then
+    printf '%s\n' "$summary" > "$output"
+    return 0
+  fi
+  local artifact_name="daemon.log"
+  [[ "$kind" == "bytes" ]] && artifact_name="kitty-bytes.bin"
+  local artifact_path
+  artifact_path="$(dirname "$control_run")/$artifact_name"
+  if [[ ! -r "$artifact_path" ]]; then
+    jq -n --arg reason "direct Kitty control $artifact_name is missing or unreadable" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  local artifact_sha
+  if [[ "$kind" == "bytes" ]]; then
+    local bytes_len
+    bytes_len=$(wc -c < "$artifact_path" | tr -d '[:space:]')
+    if [[ -z "$bytes_len" || "$bytes_len" -le 0 ]]; then
+      jq -n --arg reason "direct Kitty control kitty-bytes.bin is empty" '{missing: $reason}' > "$output"
+      return 0
+    fi
+    if ! LC_ALL=C grep -a -F -q $'\x1b[1;1;1;1;1;5*y' "$artifact_path"; then
+      jq -n --arg reason "direct Kitty control kitty-bytes.bin does not contain the DECRQCRA command" '{missing: $reason}' > "$output"
+      return 0
+    fi
+    artifact_sha=$(sha256sum "$artifact_path" | cut -d ' ' -f 1)
+    jq -c --argjson len "$bytes_len" --arg sha "$artifact_sha" \
+      '. + {bytesFileLength: $len, bytesFileSha256: $sha, commandPresent: true}' <<<"$summary" > "$output"
+  else
+    if ! grep -qE '^screen_set_mode 2026 1$' "$artifact_path"; then
+      jq -n --arg reason "direct Kitty control daemon.log does not contain screen_set_mode 2026 1" '{missing: $reason}' > "$output"
+      return 0
+    fi
+    artifact_sha=$(sha256sum "$artifact_path" | cut -d ' ' -f 1)
+    jq -c --arg sha "$artifact_sha" \
+      '. + {daemonLogSha256: $sha, commandPresent: true}' <<<"$summary" > "$output"
+  fi
+}
+
+# #34529 Piece 54: extract xterm --enable-trace control facts from ONE stored control run and its sibling
+# Trace-parent.out (beside daemon.log). Never guesses or falls back: any missing/invalid run, build metadata,
+# or trace file yields {missing: ...}, so delivered xterm rows stay open.
+extract_xterm_trace_control_record() {
+  local control_input=$1 output=$2
+  local control_run=""
+  if [[ -z "$control_input" ]]; then
+    jq -n --arg reason "stored xterm trace control run path is empty" '{missing: $reason}' > "$output"
+    return 0
+  elif [[ -d "$control_input" ]]; then
+    if [[ -r "$control_input/v3-run.draft.json" ]]; then
+      control_run="$control_input/v3-run.draft.json"
+    elif [[ -r "$control_input/raw/v3-run.draft.json" ]]; then
+      control_run="$control_input/raw/v3-run.draft.json"
+    else
+      jq -n --arg reason "stored xterm trace control directory lacks readable v3-run.draft.json" '{missing: $reason}' > "$output"
+      return 0
+    fi
+  elif [[ -r "$control_input" ]]; then
+    control_run="$control_input"
+  else
+    jq -n --arg reason "stored xterm trace control run is missing or unreadable" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  local trace_file
+  trace_file="$(dirname "$control_run")/Trace-parent.out"
+  if [[ ! -s "$trace_file" || ! -r "$trace_file" ]]; then
+    jq -n --arg reason "stored xterm trace control lacks readable non-empty Trace-parent.out beside daemon.log" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  local meta
+  if ! meta=$(jq -ce '
+    ((.rawReplies["collector.xtermBuild"] // null) | if type == "string" then (try fromjson catch null) else null end) as $build |
+    if (.runId | type) != "string" or (.runId | length) == 0 then
+      {missing: "xterm trace control run lacks runId"}
+    elif (.subject.kind // null) != "term" or (.subject.mux // null) != null or (.subject.outerTerminal // null) != null then
+      {missing: "xterm trace control run is not a direct terminal run"}
+    elif (.subject.id // null) != "xterm" then
+      {missing: "xterm trace control run terminal is not xterm"}
+    elif (.subject.version | type) != "string" or (.subject.version | length) == 0 then
+      {missing: "xterm trace control run lacks subject.version"}
+    elif (.provenance.sourceArtifact.sha256 | type) != "string" or (.provenance.sourceArtifact.sha256 | test("^[0-9a-f]{64}$") | not) then
+      {missing: "xterm trace control run lacks provenance.sourceArtifact.sha256"}
+    elif (.nonDefaultSetting.setting // null) != "configureFlag" or (.nonDefaultSetting.value // null) != "--enable-trace" then
+      {missing: "xterm trace control run lacks configureFlag = --enable-trace nonDefaultSetting"}
+    elif ($build | type) != "object" or ($build.preset // null) != "trace" or ($build.configureFlags | type) != "array" or (($build.configureFlags | all(type == "string")) | not) then
+      {missing: "xterm trace control run lacks collector.xtermBuild trace configureFlags"}
+    elif (($build.configureFlags | index("--enable-trace")) == null) then
+      {missing: "xterm trace control run configureFlags do not include --enable-trace"}
+    elif ((.nonDefaultSetting.launchEvidence // "") | contains(($build.configureFlags | tojson))) | not then
+      {missing: "xterm trace control run nonDefaultSetting.launchEvidence disagrees with collector.xtermBuild configureFlags"}
+    else
+      {
+        terminalId: "xterm",
+        controlRunId: .runId,
+        version: .subject.version,
+        sourceArchiveSha256: .provenance.sourceArtifact.sha256,
+        configureFlags: $build.configureFlags
+      }
+    end
+  ' "$control_run" 2>/dev/null); then
+    jq -n --arg reason "stored xterm trace control run is not valid JSON" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  if jq -e 'has("missing")' <<<"$meta" >/dev/null; then
+    printf '%s\n' "$meta" > "$output"
+    return 0
+  fi
+  local trace_sha parsed_trace
+  trace_sha=$(sha256sum "$trace_file" | cut -d ' ' -f 1)
+  if ! parsed_trace=$(jq -Rsc '
+    def merge_verdict($cur; $next):
+      if $cur == null then $next
+      elif $cur == $next then $cur
+      else "mixed" end;
+    def merge_cpr($cur; $next):
+      if $cur == null then $next
+      else ($cur and $next) end;
+    split("\n")
+    | map(rtrimstr("\r") | sub("[ \t]+$"; ""))
+    | reduce .[] as $line (
+        {prev: "", lastIdx: null, entries: []};
+        if $line == "do_osc - unrecognized code" then
+          (if .lastIdx != null and .entries[.lastIdx].verdictOpen then
+            .entries[.lastIdx].verdict = "unrecognized" | .entries[.lastIdx].verdictOpen = false
+           else . end)
+          | .prev = $line
+        elif $line == "do_osc found no data" then
+          (if .lastIdx != null and .entries[.lastIdx].verdictOpen then
+            .entries[.lastIdx].verdict = "found-no-data" | .entries[.lastIdx].verdictOpen = false
+           else . end)
+          | .prev = $line
+        elif $line == "...request CPR" then
+          (if .lastIdx != null then
+            .entries[.lastIdx].verdictOpen = false | .entries[.lastIdx].sawCprReq = true
+           else . end)
+          | .prev = $line
+        elif ($line | test("^writePtyData [0-9]+:\\\\033\\[[0-9]+;[0-9]+R$")) then
+          (if .lastIdx != null and .entries[.lastIdx].sawCprReq then
+            .entries[.lastIdx].cpr = true | .entries[.lastIdx].sawCprReq = false
+           else . end)
+          | .prev = $line
+        elif ($line | startswith("do_osc ")) then
+          ($line[7:]) as $payload |
+          (if (.prev | startswith("CASE_ST:")) then "st"
+           elif (.prev | startswith("CASE_BELL")) then "bel"
+           else "unknown" end) as $term |
+          .lastIdx = (.entries | length)
+          | .entries += [{payload: $payload, terminator: $term, verdict: "known", verdictOpen: true, sawCprReq: false, cpr: false}]
+          | .prev = $line
+        elif ($line | length) > 0 then
+          .prev = $line
+        else
+          .
+        end
+      )
+    | .entries
+    | reduce .[] as $e (
+        {};
+        ($e.payload) as $p |
+        .[$p] = ((.[$p] // {payload: $p})
+          | if $e.terminator == "st" then
+              .st = merge_verdict(.st // null; $e.verdict)
+              | .stCpr = merge_cpr(.stCpr; $e.cpr)
+            elif $e.terminator == "bel" then
+              .bel = merge_verdict(.bel // null; $e.verdict)
+              | .belCpr = merge_cpr(.belCpr; $e.cpr)
+            else . end)
+      )
+    | {
+        controls: {
+          osc2: (.["2;known-title-2"] // {payload: "2;known-title-2"}),
+          madeUp7999: (.["7999;made-up"] // {payload: "7999;made-up"}),
+          bareMadeUp7999: (.["7999"] // {payload: "7999"}),
+          bareKnown4: (.["4"] // {payload: "4"}),
+          osc555WithText: (.["555;made-up"] // {payload: "555;made-up"})
+        },
+        commands: .
+      }
+  ' "$trace_file" 2>/dev/null); then
+    jq -n --arg reason "could not parse xterm Trace-parent.out" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  jq -c --arg traceSha "$trace_sha" --argjson parsed "$parsed_trace" \
+    '. + {traceSha256: $traceSha, controls: $parsed.controls, commands: $parsed.commands}' <<<"$meta" > "$output"
+}
+
+# #34529 Piece 56A: the zone rows count as delivered, so a direct WezTerm run of them leaves the keyboard setting out,
+# unless a row that needs the setting is asked for too. Every other WezTerm run keeps its start file: the image runs
+# compare its SHA-256 with the one of the WezTerm around a multiplexer.
+wezterm_setting_declaration() {
+  local declaration=$1 ids=$2 mux=$3
+  if [[ -n "$declaration" && -z "$mux" ]]; then
+    jq -cn --argjson decl "$declaration" --argjson ids "$ids" '
+      if ($ids != null)
+        and ($ids | any(test("^extensions\\.(osc133-[abcdp]|semantic-prompts)$")))
+        and ($ids - ($ids - ($decl.features // [])) == [])
+      then empty else $decl end'
+  elif [[ -n "$declaration" ]]; then
+    printf '%s\n' "$declaration"
+  fi
+}
+
+# #34529 Piece 56A: write WezTerm's return {} start file with only a file-triggered reader for our pane's
+# semantic zones. Changes no key, no colour, no other option; counts as delivered, with this file and its
+# SHA-256 recorded on the run.
+write_wezterm_zones_config() {
+  local target_file=$1
+  cat <<'EOF' > "$target_file"
+local wezterm = require "wezterm"
+local dir = os.getenv("TERMINFO_WEZTERM_ZONES_DIR") or "/out/wezterm-zones"
+if dir and dir ~= "" then
+  local req_path = dir .. "/request.json"
+  local res_path = dir .. "/response.json"
+  local tmp_path = dir .. "/response.json.tmp"
+  local last_nonce = nil
+  local started = false
+
+  local function handle_request()
+    local f = io.open(req_path, "r")
+    if not f then
+      return
+    end
+    local raw = f:read("*a")
+    f:close()
+    if not raw or raw == "" then
+      return
+    end
+    local ok_dec, req = pcall(wezterm.json_parse, raw)
+    if not ok_dec or type(req) ~= "table" or type(req.nonce) ~= "string" or req.nonce == "" or req.nonce == last_nonce then
+      return
+    end
+    local pane_id = tonumber(req.pane_id)
+    if not pane_id then
+      return
+    end
+    local ok_pane, pane = pcall(wezterm.mux.get_pane, pane_id)
+    if not ok_pane or not pane then
+      return
+    end
+    local ok_dims, dims = pcall(function() return pane:get_dimensions() end)
+    local ok_zones, zones = pcall(function() return pane:get_semantic_zones() end)
+    local at = {}
+    if type(req.points) == "table" and ok_dims and type(dims) == "table" and type(dims.physical_top) == "number" then
+      for i, pt in ipairs(req.points) do
+        if type(pt) == "table" and type(pt.x) == "number" and type(pt.row) == "number" then
+          local sy = dims.physical_top + pt.row
+          local ok_at, z = pcall(function() return pane:get_semantic_zone_at(pt.x, sy) end)
+          at[i] = {
+            x = pt.x,
+            row = pt.row,
+            stable_y = sy,
+            zone = (ok_at and z) or nil,
+          }
+        end
+      end
+    end
+    local payload = {
+      nonce = req.nonce,
+      pane_id = pane:pane_id(),
+      title = pane:get_title(),
+      dimensions = ok_dims and dims or nil,
+      zones = ok_zones and zones or {},
+      at = at,
+    }
+    local ok_enc, encoded = pcall(wezterm.json_encode, payload)
+    if not ok_enc then
+      return
+    end
+    local out = io.open(tmp_path, "w")
+    if not out then
+      return
+    end
+    out:write(encoded)
+    out:close()
+    os.rename(tmp_path, res_path)
+    last_nonce = req.nonce
+  end
+
+  local function poll()
+    pcall(handle_request)
+    wezterm.time.call_after(0.05, poll)
+  end
+
+  local function ensure_started()
+    if started then
+      return
+    end
+    started = true
+    wezterm.time.call_after(0.05, poll)
+  end
+
+  wezterm.on("gui-attached", function()
+    ensure_started()
+  end)
+  wezterm.on("update-status", function()
+    ensure_started()
+    pcall(handle_request)
+  end)
+end
+return {}
+EOF
 }
 
 # Write the host-measured facts once, before the container is created. Inputs below
@@ -471,13 +926,14 @@ await_owned_daemon() {
 }
 
 # A multiplexer takes some answers from the terminal around it, so those are measured inside a terminal that has the
-# feature: Kitty by default, WezTerm for Sixel, xterm for the key and mouse modes Kitty lacks (#44175 row 20). Such a
-# run selects only the tests it was made for (docs/capture-routes.private.md, Multiplexer boundaries).
+# feature: Kitty by default, WezTerm for Sixel, xterm for the key and mouse modes Kitty lacks (#44175 row 20), and
+# Ghostty for tmux overline / indexed underline color (#34529 Piece 46 step 4). Such a run selects only the tests it
+# was made for (docs/capture-routes.private.md, Multiplexer boundaries).
 validate_mux_outer() {
   local target=$1 mux=$2
   case "$target:$mux" in
-    *:|kitty:*|wezterm:*|xterm:*) return 0 ;;
-    *) echo "Owned Linux mux outer must be Kitty, WezTerm or xterm; got $target for $mux" >&2; return 2 ;;
+    *:|kitty:*|wezterm:*|xterm:*|ghostty:tmux) return 0 ;;
+    *) echo "Owned Linux mux outer must be Kitty, WezTerm, xterm, or Ghostty for tmux; got $target for $mux" >&2; return 2 ;;
   esac
 }
 
@@ -513,8 +969,22 @@ mux_profile_config() {
       fi
       printf '%s\n' 'tmux: focus-events on; set-titles on; set-titles-string "#T"'
       ;;
+    clipboard-read)
+      if [[ "$mux" != zellij ]]; then
+        echo "mux profile $profile has no declared option on mux ${mux:-(none)}" >&2
+        return 2
+      fi
+      printf '%s\n' 'zellij: dangerously_enable_paste_buffer_read true'
+      ;;
     *) echo "Unknown mux profile $profile on mux ${mux:-(none)}" >&2; return 2 ;;
   esac
+}
+
+# The exact bytes Zellij starts with for PROFILE. clipboard-read (#34529): Zellij 0.46.1 answers a program that asks for
+# the clipboard only with this option, which its own sample config lists with "Default: false".
+zellij_config_content() {
+  printf 'show_startup_tips false\nshow_release_notes false\n'
+  if [[ "$1" == clipboard-read ]]; then printf 'dangerously_enable_paste_buffer_read true\n'; fi
 }
 
 # The exact bytes Screen starts with for PROFILE: the unchanged default line, then the profile's documented options
@@ -773,6 +1243,63 @@ verify_container_identity() {
   }
 }
 
+needs_emoji_fontconfig() {
+  local target_id=$1
+  local mux_kind=${2:-}
+  local selected_ids=${3:-null}
+  [[ -z "$mux_kind" && ( "$target_id" == kitty || "$target_id" == xterm || "$target_id" == alacritty ) ]] || return 1
+  [[ "$selected_ids" == '["text.wide.emoji-flags"]' ]]
+}
+
+activate_emoji_fontconfig() {
+  local output=$1
+  local emoji_conf=${TERMINFO_EMOJI_FONTCONFIG:-}
+  local emoji_ver=${TERMINFO_EMOJI_FONT_VERSION:-}
+  [[ -n "$emoji_conf" && -r "$emoji_conf" ]] || {
+    echo "Emoji fontconfig is missing or unreadable: ${emoji_conf:-unset}" >&2
+    return 2
+  }
+  export FONTCONFIG_FILE="$emoji_conf"
+  local match_line family file sha
+  if ! match_line=$(fc-match -f '%{family}|%{file}\n' 'Noto Color Emoji' 2>"$output/emoji-font.stderr"); then
+    echo "fc-match failed for Noto Color Emoji under $FONTCONFIG_FILE" >&2
+    cat "$output/emoji-font.stderr" >&2
+    return 2
+  fi
+  family=${match_line%%|*}
+  file=${match_line#*|}
+  if [[ "$family" != *'Noto Color Emoji'* || -z "$file" || ! -r "$file" ]]; then
+    echo "Noto Color Emoji not found by fontconfig ($FONTCONFIG_FILE): got ${match_line:-empty}" >&2
+    return 2
+  fi
+  file=$(readlink -f "$file")
+  sha=$(sha256sum "$file" | cut -d ' ' -f 1)
+  jq -cn --arg family "$family" --arg version "$emoji_ver" --arg path "$file" --arg sha "$sha" --arg fontconfig "$FONTCONFIG_FILE" \
+    '{family:$family,version:$version,path:$path,sha256:$sha,fontconfig:$fontconfig}' > "$output/emoji-font.json"
+  export TERMINFO_EMOJI_FONT="$(cat "$output/emoji-font.json")"
+}
+
+needs_direct_link_recorder() {
+  local target_id=$1
+  local mux_kind=${2:-}
+  local selected_ids=${3:-null}
+  [[ -z "$mux_kind" && ( "$target_id" == alacritty || "$target_id" == ghostty ) ]] || return 1
+  [[ "$selected_ids" == null ]] || jq -e 'type == "array" and index("extensions.osc8") != null' <<<"$selected_ids" >/dev/null
+}
+
+setup_link_recorder() {
+  local dir=$1
+  export TERMINFO_LINK_RECORD="$dir/opened-links.txt"
+  mkdir -p -m 700 "$dir/link-recorder"
+  printf '#!%s\nprintf "%%s\\n" "$1" >> %q\n' "$(command -v bash)" "$TERMINFO_LINK_RECORD" \
+    > "$dir/link-recorder/xdg-open"
+  chmod 700 "$dir/link-recorder/xdg-open"
+  PATH="$dir/link-recorder:$PATH" xdg-open try && [[ "$(cat "$TERMINFO_LINK_RECORD")" == try ]] || {
+    echo "The link recorder does not run" >&2; return 2
+  }
+  : > "$TERMINFO_LINK_RECORD"
+}
+
 # The launcher uses this same function after Docker exits. Shell-level checks
 # can source it with owned temporary receipts without starting an image.
 if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
@@ -858,6 +1385,16 @@ enabled = false
 [ui.sound]
 enabled = false
 EOF
+      # #34529: the outer log needs one command that Herdr writes out beside the pane's text. As delivered it writes no
+      # pane title and no link (its manual: links go out only without mouse capture). This setting adds the pane's title
+      # to Herdr's own. It is a means of seeing in the log and decides nothing, so it is set under Kitty only.
+      if [[ "${TERMINFO_TARGET_ID:-}" == kitty ]]; then
+        sed -i '/^\[ui\]$/a window_title = "{hostname}: {workspace} | {terminal_title}"' "$mux_config"
+        # Herdr's client opens a Ctrl-clicked link with xdg-open. This recorder writes the address down and opens
+        # nothing; only the client below finds it on its PATH. It stands beside the record: Docker lets nothing run
+        # from the private HOME (noexec), so it is tried once here.
+        setup_link_recorder "$mux_output" || exit 2
+      fi
       unset TERM_PROGRAM TERM_PROGRAM_VERSION
       export XDG_CONFIG_HOME="$HOME/.config" HERDR_CONFIG_PATH="$mux_config"
       # herdr.sock is the API socket the CLI verbs use; an attached client connects to herdr-client.sock, so that is
@@ -935,7 +1472,7 @@ EOF
         herdr --session "$mux_session" server stop >>"$mux_output/mux-server.log" 2>&1
       ) 2>>"$mux_output/mux-server.log" &
       mux_watcher=$!
-      herdr --session "$mux_session"
+      PATH="${TERMINFO_LINK_RECORD:+$mux_output/link-recorder:}$PATH" herdr --session "$mux_session"
       wait "$mux_watcher" || { echo "Owned herdr collector watcher failed" >&2; exit 2; }
       wait "$mux_server"
       ;;
@@ -952,7 +1489,7 @@ EOF
       unset TERM_PROGRAM TERM_PROGRAM_VERSION
       export XDG_CONFIG_HOME="$HOME/.config" ZELLIJ_SOCKET_DIR="$HOME/$mux_session-sockets" SHELL="$(command -v bash)"
       mkdir -m 700 "$ZELLIJ_SOCKET_DIR"
-      printf 'show_startup_tips false\nshow_release_notes false\n' > "$mux_config"
+      zellij_config_content "${TERMINFO_MUX_PROFILE:-default}" > "$mux_config"
       mkdir "$mux_output/zellij-config"
       ln -s "$mux_config" "$mux_output/zellij-config/config.kdl"
       mux_layout="$mux_output/mux-layout.kdl"
@@ -1057,12 +1594,40 @@ if [[ "${1:-}" == "--inside" ]]; then
         -o remember_window_size=no -o initial_window_width=800 -o initial_window_height=600
         -o 'font_family=JetBrains Mono' -o font_size=16
         -o allow_remote_control=socket-only --listen-on "unix:/out/kitty-${TERMINFO_RUN_ID}.sock")
+      # The scrolled overlay covers the last pixels of the calibrated grid.
+      # Keep the exact whole-row comparison and record the isolated launch.
+      if [[ "$target_version" == 0.51.1 && "$target_preset" == current &&
+            "$TERMINFO_CLIPBOARD_PROFILE" == default && -z "${TERMINFO_MUX_KIND:-}" &&
+            "${TERMINFO_PROBE_IDS:-}" == '["scrollback.viewport-hold-output"]' ]]; then
+        target_launch_args+=(-o scrollbar=never)
+        target_render_pin=scrollbar-never
+      fi
       # Retain commands received by the outer Kitty in the existing daemon.log. A mux run always
       # asks for the trace; a direct run asks for it explicitly through TERMINFO_DUMP_COMMANDS=1,
       # so the #33630 gate can read what the outer terminal received with no multiplexer between
       # the sequence and the terminal.
       if [[ -n "${TERMINFO_MUX_KIND:-}" || "${TERMINFO_DUMP_COMMANDS:-}" == 1 ]]; then
         target_launch_args+=(--dump-commands)
+      fi
+      # #34529 Piece 50 step 4: retain Kitty's raw child-PTY bytes ONLY for editing.decrqcra
+      # inside screen or tmux (or a direct Kitty control run opting in via TERMINFO_DUMP_COMMANDS=1).
+      # File is mode 0600 (closed to others), deleted by nobody; only length and SHA-256 go in the record.
+      if [[ "${TERMINFO_MUX_KIND:-}" == screen || "${TERMINFO_MUX_KIND:-}" == tmux ||
+            ( -z "${TERMINFO_MUX_KIND:-}" && "${TERMINFO_DUMP_COMMANDS:-}" == 1 ) ]] &&
+         jq -e 'type == "array" and index("editing.decrqcra") != null' <<<"${TERMINFO_PROBE_IDS:-null}" >/dev/null; then
+        : > /out/kitty-bytes.bin
+        chmod 600 /out/kitty-bytes.bin
+        target_launch_args+=(--dump-bytes /out/kitty-bytes.bin)
+        export TERMINFO_KITTY_DUMP_BYTES=/out/kitty-bytes.bin
+      fi
+      # Who answers a question for the background color inside a multiplexer? A color of this run's own tells: only this
+      # Kitty has it. The color stack rows go with it, also when they run alone; any other selection keeps Kitty's black.
+      if [[ -n "${TERMINFO_MUX_KIND:-}" ]] && jq -e 'type == "array" and length > 0 and
+            all(IN("extensions.osc11-bg-color", "modes.xtpushcolors", "modes.xtpopcolors"))' \
+            <<<"${TERMINFO_PROBE_IDS:-null}" >/dev/null; then
+        target_launch_args+=(-o background=#102a43)
+        target_render_pin=background-102a43
+        export TERMINFO_OUTER_BACKGROUND=1010/2a2a/4343
       fi
       # kitty --version prints one line, "kitty 0.49.2 created by Kovid Goyal": the version is the
       # SECOND word, so the default last-word parse would read "Goyal" and refuse the run (27929 D1).
@@ -1091,7 +1656,11 @@ if [[ "${1:-}" == "--inside" ]]; then
       # antialiasing off makes the target frame byte-identical to the expected frame — measured
       # locally on xterm 411 + DejaVu Sans Mono 16 at window 1304x814: AA on 1 px differing at
       # (28,76), AA off 0 px. Exact equality only: no tolerance, no similarity (CTO ruling #28752).
-      target_launch_args=(-name "terminfo-$target_id-container-daemon" -u8 -fa 'DejaVu Sans Mono'
+      # A No for ligatures needs a font that has them. Only a run of that test alone takes JetBrains Mono, whose
+      # ligatures prepare_font_control proves; every other xterm picture keeps its font.
+      xterm_font='DejaVu Sans Mono'
+      [[ "${TERMINFO_PROBE_IDS:-}" != '["extensions.font-ligatures"]' ]] || xterm_font='JetBrains Mono'
+      target_launch_args=(-name "terminfo-$target_id-container-daemon" -u8 -fa "$xterm_font"
         -fs 16 -geometry 100x30 -xrm 'Xft.antialias: false'
         -xrm "$xterm_viewport_override")
       target_command_lead=(-e)
@@ -1105,6 +1674,25 @@ if [[ "${1:-}" == "--inside" ]]; then
       # Measured 2026-10-07 in xterm-visual-default-image: XTVERSION "XTerm(411)", DA1 "?64;...".
       target_xtversion_mode=require
       target_xtversion_expect="XTerm($target_version)"
+      if [[ "$target_preset" == trace ]]; then
+        [[ "${TERMINFO_XTERM_TRACE_BUILD:-}" == 1 ]] || {
+          echo "xterm trace preset requires the --enable-trace control image (TERMINFO_XTERM_TRACE_BUILD=1)" >&2
+          exit 2
+        }
+        [[ -n "${TERMINFO_NON_DEFAULT_SETTING_DECLARATION:-}" ]] || {
+          echo "xterm trace preset requires its nonDefaultSetting declaration" >&2
+          exit 2
+        }
+        jq -e 'type == "array" and index("--enable-trace") != null' <<<"${TERMINFO_XTERM_CONFIGURE_FLAGS:-null}" >/dev/null || {
+          echo "xterm trace preset requires TERMINFO_XTERM_CONFIGURE_FLAGS including --enable-trace" >&2
+          exit 2
+        }
+        TERMINFO_NON_DEFAULT_SETTING=$(jq -c --arg flags "$TERMINFO_XTERM_CONFIGURE_FLAGS" \
+          '. + {launchEvidence: "\(.setting) = \(.value), configureFlags = \($flags)"}' \
+          <<<"$TERMINFO_NON_DEFAULT_SETTING_DECLARATION")
+        export TERMINFO_NON_DEFAULT_SETTING
+        non_default_setting_consumed=1
+      fi
       ;;
     ghostty)
       # A forced --title ignores application title sequences, including OSC 7's title fallback.
@@ -1119,6 +1707,14 @@ if [[ "${1:-}" == "--inside" ]]; then
         --window-padding-x=2 --window-padding-y=2 --window-padding-balance=false)
       target_command_lead=(-e)
       target_render_pin=freetype-monochrome,padding-2x2-unbalanced
+      # The overlay covered the next calibration corner after Page Up (#37276). Isolate
+      # the five history rows and the picture that verifies the final calibration renewal.
+      if [[ "$target_version" == 1.4.0 && "${TERMINFO_CLIPBOARD_PROFILE:-}" == default &&
+            -z "${TERMINFO_MUX_KIND:-}" &&
+            "${TERMINFO_PROBE_IDS:-}" == '["scrollback.accumulate","scrollback.total-lines","scrollback.alt-screen","scrollback.viewport-hold-output","erase.screen.scrollback","sgr.bold"]' ]]; then
+        target_launch_args+=(--scrollbar=never)
+        target_render_pin+=,scrollbar-never
+      fi
       # Measured 2026-10-07 in ghostty-visual-default-image: XTVERSION "ghostty 1.3.1", DA1 "?62;...".
       target_xtversion_mode=require
       target_xtversion_expect="ghostty $target_version"
@@ -1134,6 +1730,20 @@ if [[ "${1:-}" == "--inside" ]]; then
       if [[ -n "${TERMINFO_NON_DEFAULT_SETTING_DECLARATION:-}" ]]; then
         jq -r '"return { \(.setting) = \(.value) }"' <<<"$TERMINFO_NON_DEFAULT_SETTING_DECLARATION" > "$HOME/wezterm-config.lua"
         non_default_setting_consumed=1
+      elif [[ "$target_version" == "0-unstable-2026-12-10" && -z "${TERMINFO_MUX_KIND:-}" &&
+              "${TERMINFO_PROBE_IDS:-}" =~ \"extensions\.(osc133-[abcdp]|semantic-prompts)\" ]]; then
+        mkdir -p /out/wezterm-zones
+        chmod 700 /out/wezterm-zones
+        export TERMINFO_WEZTERM_ZONES_DIR=/out/wezterm-zones
+        write_wezterm_zones_config "$HOME/wezterm-config.lua"
+        cp "$HOME/wezterm-config.lua" /out/wezterm-config.lua
+        chmod 600 /out/wezterm-config.lua
+        export TERMINFO_WEZTERM_ZONES_CONFIG=/out/wezterm-config.lua
+      fi
+      TERMINFO_OUTER_CONFIG_SHA256=$(sha256sum "$HOME/wezterm-config.lua" | cut -d ' ' -f 1)
+      export TERMINFO_OUTER_CONFIG_SHA256
+      if [[ -n "${TERMINFO_WEZTERM_ZONES_CONFIG:-}" ]]; then
+        export TERMINFO_WEZTERM_ZONES_CONFIG_SHA256="$TERMINFO_OUTER_CONFIG_SHA256"
       fi
       target_launch_args=(--config-file "$HOME/wezterm-config.lua" --config log_unknown_escape_sequences=true)
       target_command_lead=(start --)
@@ -1144,7 +1754,10 @@ if [[ "${1:-}" == "--inside" ]]; then
       target_xtversion_mode=record
       ;;
     alacritty)
-      target_launch_args=(--option 'font.normal.family="JetBrains Mono"')
+      # Alacritty's log names each OSC its parser has no handler for, and app-semantic-state.ts reads those lines
+      # from daemon.log. They are Debug lines of the parser's crate, so the launch asks for both (#34529).
+      target_launch_args=(-vv --option 'font.normal.family="JetBrains Mono"')
+      export ALACRITTY_EXTRA_LOG_TARGETS=vte
       target_command_lead=(-e)
       # Measured 2026-10-07: alacritty resolves the run user from USER/HOME/SHELL before its passwd
       # fallback, and refuses with `pw not found` only when that lookup fails. No passwd entry for
@@ -1162,9 +1775,11 @@ if [[ "${1:-}" == "--inside" ]]; then
       exit 2
     }
     # The collector records this as the run's nonDefaultSetting, with the config text as its launch evidence.
-    TERMINFO_NON_DEFAULT_SETTING=$(jq -c --rawfile evidence "$HOME/wezterm-config.lua" '. + {launchEvidence: $evidence}' \
-      <<<"$TERMINFO_NON_DEFAULT_SETTING_DECLARATION")
-    export TERMINFO_NON_DEFAULT_SETTING
+    if [[ -z "${TERMINFO_NON_DEFAULT_SETTING:-}" ]]; then
+      TERMINFO_NON_DEFAULT_SETTING=$(jq -c --rawfile evidence "$HOME/wezterm-config.lua" '. + {launchEvidence: $evidence}' \
+        <<<"$TERMINFO_NON_DEFAULT_SETTING_DECLARATION")
+      export TERMINFO_NON_DEFAULT_SETTING
+    fi
   fi
 
   case "$TERMINFO_CLIPBOARD_PROFILE" in
@@ -1268,16 +1883,30 @@ if [[ "${1:-}" == "--inside" ]]; then
   # several numbers is refused by name. The line kept is the one parse_version reads, and the full
   # report stays in /out/executable-version.txt and in the app's own daemon log.
   executable_version=$(head -n 1 /out/executable-version.txt)
-  case "$target_id" in
-    kitty|ghostty|alacritty) prepare_font_control /out 'JetBrains Mono' "${target_launch_args[@]}" ;;
-    *) fc-match -f '%{family} | %{file}\n' 'DejaVu Sans Mono' > /out/font.txt ;;
-  esac
+  if needs_emoji_fontconfig "$target_id" "${TERMINFO_MUX_KIND:-}" "$selected_ids"; then
+    activate_emoji_fontconfig /out || exit 2
+    primary_font='JetBrains Mono'
+    [[ "$target_id" != xterm ]] || primary_font='DejaVu Sans Mono'
+    {
+      fc-match -f '%{family} | %{file}\n' "$primary_font"
+      jq -r '"emoji: \(.family) \(.version) | \(.path) (\(.sha256))"' /out/emoji-font.json
+    } > /out/font.txt
+  fi
+  if [[ -z "${TERMINFO_EMOJI_FONT:-}" ]]; then
+    case "$target_id:${xterm_font:-}" in
+      kitty:*|ghostty:*|alacritty:*|xterm:'JetBrains Mono')
+        prepare_font_control /out 'JetBrains Mono' "${target_launch_args[@]}" ;;
+      *) fc-match -f '%{family} | %{file}\n' 'DejaVu Sans Mono' > /out/font.txt ;;
+    esac
+  fi
 
   xvfb_pid=
   focus_helper_pid=
   helper_pid=
   session_bus_pid=
   notify_recorder_pid=
+  portal_pid=
+  portal_gtk_pid=
   primary_helper_pid=
   daemon_pid=
   collector_pid=
@@ -1287,6 +1916,7 @@ if [[ "${1:-}" == "--inside" ]]; then
     trap - EXIT
     record_teardown_witness "$status" "${batch_status:-}" "$daemon_pid" "$xvfb_pid" "$collector_pid" || true
     stop_owned_processes "$daemon_pid" "$focus_helper_pid" "$helper_pid" "$primary_helper_pid" "$notify_recorder_pid" "$xvfb_pid" "$collector_pid"
+    stop_owned_processes "${portal_pid:-}" "${portal_gtk_pid:-}"
     # The bus stops after its recorder, so a recorder stopped by SIGTERM never reads a closed bus as fatal.
     stop_owned_processes "$session_bus_pid"
     exit "$status"
@@ -1457,8 +2087,74 @@ if [[ "${1:-}" == "--inside" ]]; then
       nameHeldBeforeTerminal:true,verifiedAt:$verifiedAt}' > /out/session-bus.json
   chmod 600 /out/session-bus.json
 
+  # Mode 2031 reports a switch of the desktop between light and dark, and terminals read that setting from the desktop
+  # portal (#34529, @cpo/term 00cda484). Only a run that names the row starts one, on this run's own bus. The portal
+  # reads the setting from a file in this container's HOME, and the row's test switches it by rewriting that file.
+  if [[ "${selected_ids-null}" == *'"modes.color-scheme-reporting"'* && -n "${TERMINFO_PORTAL_GTK:-}" ]]; then
+    portal_home="$HOME/portal"
+    export TERMINFO_COLOR_SCHEME_FILE="$portal_home/glib-2.0/settings/keyfile"
+    mkdir -p "$portal_home/portals" "${TERMINFO_COLOR_SCHEME_FILE%/*}"
+    cp "$TERMINFO_PORTAL_GTK/share/xdg-desktop-portal/portals/gtk.portal" "$portal_home/portals/"
+    printf '[preferred]\ndefault=none\norg.freedesktop.impl.portal.Settings=gtk\n' > "$portal_home/portals/portals.conf"
+    printf "[org/gnome/desktop/interface]\ncolor-scheme='prefer-light'\n" > "$TERMINFO_COLOR_SCHEME_FILE"
+    portal_owner() {
+      dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus.GetNameOwner "string:$1" >/dev/null 2>&1
+    }
+    portal_wait() {
+      local name="$1" pid="$2" log="$3"
+      for _ in $(seq 1 100); do
+        portal_owner "$name" && return 0
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+      done
+      echo "The desktop portal did not take the name $name" >&2; cat "$log" >&2; exit 2
+    }
+    XDG_CONFIG_HOME="$portal_home" GSETTINGS_BACKEND=keyfile \
+      "$TERMINFO_PORTAL_GTK/libexec/xdg-desktop-portal-gtk" --verbose </dev/null >/out/portal-gtk.log 2>&1 &
+    portal_gtk_pid=$!
+    portal_wait org.freedesktop.impl.portal.desktop.gtk "$portal_gtk_pid" /out/portal-gtk.log
+    XDG_CONFIG_HOME="$portal_home" XDG_DESKTOP_PORTAL_DIR="$portal_home/portals" \
+      "$TERMINFO_PORTAL" --verbose </dev/null >/out/portal.log 2>&1 &
+    portal_pid=$!
+    portal_wait org.freedesktop.portal.Desktop "$portal_pid" /out/portal.log
+    dbus-send --session --print-reply --dest=org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop \
+      org.freedesktop.portal.Settings.Read string:org.freedesktop.appearance string:color-scheme \
+      > /out/portal-setting.txt 2>&1 || { echo "The desktop portal answers no color scheme" >&2; cat /out/portal-setting.txt /out/portal.log >&2; exit 2; }
+    grep -q 'uint32 2' /out/portal-setting.txt || {
+      echo "The desktop portal does not say light at the start" >&2; cat /out/portal-setting.txt >&2; exit 2;
+    }
+    # Kitty reports whether its own background is dark, and that follows the desktop only once its user has saved a dark
+    # and a light theme (https://sw.kovidgoyal.net/kitty/kittens/themes/, "Change color themes automatically"). It
+    # ignores both files under --config NONE, so this run starts it on a config folder of its own with an empty config.
+    if [[ "$target_id" == kitty ]]; then
+      [[ "${target_launch_args[0]} ${target_launch_args[1]}" == "--config NONE" && ! -e "$HOME/.config/kitty" ]] || {
+        echo "Kitty's config folder is not this run's own" >&2; exit 2;
+      }
+      mkdir -p "$HOME/.config/kitty"
+      : > "$HOME/.config/kitty/kitty.conf"
+      printf 'background #000000\nforeground #dddddd\n' > "$HOME/.config/kitty/dark-theme.auto.conf"
+      printf 'background #ffffff\nforeground #000000\n' > "$HOME/.config/kitty/light-theme.auto.conf"
+      cp "$HOME/.config/kitty/"*-theme.auto.conf /out/
+      # The run records both files as its setting, by the names that lie in that folder; the collector refuses the run
+      # when they are not the declared ones.
+      theme_files=$(cd "$HOME/.config/kitty" && printf '%s\n' *-theme.auto.conf | jq -Rrs 'split("\n") | map(select(. != "")) | join(" and ")')
+      TERMINFO_NON_DEFAULT_SETTING=$(jq -c --arg files "$theme_files" '. + {launchEvidence: "\(.setting) = \($files)"}' \
+        <<<"$TERMINFO_THEME_FILES_DECLARATION")
+      export TERMINFO_NON_DEFAULT_SETTING
+      # Around a multiplexer the setting is Kitty's, not the multiplexer's: the row records it, its result doesn't.
+      if [[ -n "${TERMINFO_MUX_KIND:-}" ]]; then
+        TERMINFO_OUTER_COLOR_SCHEME_SETTING="Kitty: $(jq -r .launchEvidence <<<"$TERMINFO_NON_DEFAULT_SETTING")"
+        export TERMINFO_OUTER_COLOR_SCHEME_SETTING
+        unset TERMINFO_NON_DEFAULT_SETTING
+      fi
+      target_launch_args=("${target_launch_args[@]:2}")
+      target_render_pin=dark-and-light-theme-files
+    fi
+  fi
+
   # xterm's default paste (Shift+Insert) reads X11 PRIMARY, not CLIPBOARD (#32164, @cto a4ec8fe2), so an
-  # xterm run also owns a PRIMARY baseline; every other target owns CLIPBOARD alone. The route is believed
+  # xterm run also owns a PRIMARY baseline. The route is believed
   # only while nothing rebinds it: the launch must carry no translation or selectToClipboard resource, and
   # the display, environment and private HOME no resource database. Refused, never recorded and continued.
   primary_receipt=null
@@ -1479,6 +2175,11 @@ if [[ "${1:-}" == "--inside" ]]; then
     for file in "$HOME/.Xdefaults" "$HOME/.Xresources" "$HOME/.Xdefaults-$(uname -n)"; do
       [[ ! -e "$file" ]] || { echo "Private HOME carries an X resource file: $file" >&2; exit 2; }
     done
+  fi
+  # Ghostty copies a line selection to PRIMARY. Only measure it on our private display (#34529).
+  if [[ "$target_id" == xterm || ( "$target_id" == ghostty && "$target_version" == 1.4.0 &&
+        "$TERMINFO_CLIPBOARD_PROFILE" == default && -z "${TERMINFO_MUX_KIND:-}" &&
+        ( "$selected_ids" == null || "$selected_ids" =~ \"extensions\.osc133-[abcp]\" ) ) ]]; then
     primary_path="$HOME/primary-baseline.txt"
     printf 'terminfo-owned-primary-%s' "$TERMINFO_RUN_ID" > "$primary_path"
     chmod 600 "$primary_path"
@@ -1558,7 +2259,12 @@ if [[ "${1:-}" == "--inside" ]]; then
   fi
   unset TERM_FEATURES OSC7577_TOKEN
   export TERMINFO_TERM_FEATURES_LAUNCH="$TERMINFO_RUN_ID"
-  nice -n 10 "$target_binary" "${target_launch_args[@]}" "${target_clipboard_args[@]}" "${target_command_lead[@]}" \
+  link_recorder_dir=
+  if needs_direct_link_recorder "$target_id" "${TERMINFO_MUX_KIND:-}" "$selected_ids"; then
+    setup_link_recorder /out || exit 2
+    link_recorder_dir=/out/link-recorder
+  fi
+  PATH="${link_recorder_dir:+$link_recorder_dir:}$PATH" nice -n 10 "$target_binary" "${target_launch_args[@]}" "${target_clipboard_args[@]}" "${target_command_lead[@]}" \
     "${collector_command[@]}" >/out/daemon.log 2>&1 &
   daemon_pid=$!
   daemon_dir="$HOME/.terminfo-dev/daemons"
@@ -1845,6 +2551,14 @@ if [[ "${1:-}" == "--inside" ]]; then
     > /out/observed.json
   read -r invocation_sha invocation_path < /out/invocation.sha256
   read -r source_sha source_path < /out/source-archive.sha256
+  kitty_bytes_receipt=null
+  if [[ -n "${TERMINFO_KITTY_DUMP_BYTES:-}" && -f "$TERMINFO_KITTY_DUMP_BYTES" ]]; then
+    chmod 600 "$TERMINFO_KITTY_DUMP_BYTES"
+    kitty_bytes_len=$(wc -c < "$TERMINFO_KITTY_DUMP_BYTES" | tr -d '[:space:]')
+    kitty_bytes_sha=$(sha256sum "$TERMINFO_KITTY_DUMP_BYTES" | cut -d ' ' -f 1)
+    kitty_bytes_receipt=$(jq -n --arg path "kitty-bytes.bin" --argjson bytes "$kitty_bytes_len" --arg sha "$kitty_bytes_sha" \
+      '{path:$path,bytes:$bytes,sha256:$sha}')
+  fi
   jq -n --argjson ids "$selected_ids" --arg run "$TERMINFO_RUN_ID" \
     --arg executablePath "$live_executable" --arg executableSha "$live_executable_sha" \
     --arg invocationPath "$invocation_path" --arg invocationSha "$invocation_sha" \
@@ -1852,6 +2566,7 @@ if [[ "${1:-}" == "--inside" ]]; then
     --arg sourcePath "$source_path" --arg sourceSha "$source_sha" \
     --arg runnerSha "$runner_sha" --arg receiptSha "$receipt_sha" \
     --arg probeRun "$probe_run_id" --arg probeSha "$probe_run_sha" --argjson capture "$capture_receipt" \
+    --argjson kittyBytes "$kitty_bytes_receipt" \
     --arg profile "$TERMINFO_CLIPBOARD_PROFILE" --arg clipboardSha "$clipboard_fixture_sha" \
     --arg sessionBusSha "$(sha256sum /out/session-bus.json | cut -d ' ' -f 1)" \
     --rawfile glxinfo /out/glxinfo.txt --rawfile xdpyinfo /out/xdpyinfo.txt \
@@ -1868,13 +2583,24 @@ if [[ "${1:-}" == "--inside" ]]; then
         focusHelper:{pid:$focusHelperPid,window:$focusHelperWindow,geometry:$focusHelperGeometry}},
       clipboardFixture:{path:"clipboard-fixture.json",runId:$run,profile:$profile,sha256:$clipboardSha},
       sessionBus:{path:"session-bus.json",sha256:$sessionBusSha},
-      capture:$capture} + (if $ids == null then {} else {selectedIDs:$ids} end)' \
+      capture:$capture}
+      + (if $ids == null then {} else {selectedIDs:$ids} end)
+      + (if $kittyBytes == null then {} else {kittyBytes:$kittyBytes} end)' \
     > /out/container-receipt.json
+  if [[ "$target_id" == xterm && "$target_preset" == trace ]]; then
+    kill "$daemon_pid" 2>/dev/null || true
+    wait "$daemon_pid" 2>/dev/null || true
+    [[ -s "$HOME/Trace-parent.out" ]] || {
+      echo "xterm trace control run produced no Trace-parent.out" >&2
+      exit 2
+    }
+    install -m 0600 "$HOME/Trace-parent.out" /out/Trace-parent.out
+  fi
   exit 0
 fi
 
 usage() {
-  echo "Usage: $0 --target kitty|xterm|ghostty|wezterm|alacritty [--preset baseline|current|default] --clipboard-profile default|allow|deny-read [--mux tmux|screen|herdr|zellij] [--mux-profile default|truecolor|altscreen-truecolor|set-titles] [--ids ID,ID] OUTPUT_DIRECTORY" >&2
+  echo "Usage: $0 --target kitty|xterm|ghostty|wezterm|alacritty [--preset baseline|current|default|trace] --clipboard-profile default|allow|deny-read [--mux tmux|screen|herdr|zellij] [--mux-profile default|truecolor|altscreen-truecolor|set-titles] [--ids ID,ID] OUTPUT_DIRECTORY" >&2
   echo "A source-tree collector also needs TERMINFO_PROBE_HASH and TERMINFO_SOURCE_REVISION" >&2
   echo "  from sourceSuiteEnvironment() in packages/admin/versions.ts, or serve.ts refuses the run." >&2
   echo "Retains raw/v3-capture.json, then finalizes a private sibling." >&2
@@ -1949,6 +2675,11 @@ if [[ "$target_id" == kitty ]]; then
   case "$preset" in
     baseline|current) ;;
     *) echo "Kitty takes --preset baseline|current" >&2; exit 2 ;;
+  esac
+elif [[ "$target_id" == xterm && -z "$mux_kind" ]]; then
+  case "$preset" in
+    default|trace) ;;
+    *) echo "xterm takes --preset default|trace" >&2; exit 2 ;;
   esac
 elif [[ "$preset" != default ]]; then
   echo "$target_id has only the default preset" >&2
@@ -2048,6 +2779,9 @@ source_status=clean
 root_revision=$(git -C "$code_root" rev-parse HEAD)
 nix_lock_revision=$(jq -er '.nodes.nixpkgs.locked.rev' "$code_root/flake.lock")
 root_lock_sha=$(sha256sum "$code_root/bun.lock" | cut -d ' ' -f 1)
+# The image build and the image name below read the same value, so both mean the same image.
+export TERMINFO_LINUX_PORTAL=0
+[[ "$probe_ids" != *'"modes.color-scheme-reporting"'* ]] || TERMINFO_LINUX_PORTAL=1
 (
   cd "$code_root"
   TERMINFO_LINUX_RUNNER_DIR="$prep/bundle" TERMINFO_LINUX_RUNNER_SHA256="$bundle_sha" \
@@ -2171,6 +2905,63 @@ if [[ -n "$mux_kind" ]]; then
   fi
 fi
 
+outer_image_control_env=()
+if [[ -n "$mux_kind" && -n "${TERMINFO_OUTER_IMAGE_CONTROL_RUN:-}" ]]; then
+  extract_outer_image_control_record "$TERMINFO_OUTER_IMAGE_CONTROL_RUN" "$prep/receipt/outer-image-control.json"
+  outer_image_control_env=(--env "TERMINFO_OUTER_IMAGE_CONTROL_RECORD=/receipt/outer-image-control.json")
+fi
+outer_kitty_anim_control_env=()
+if [[ ( -n "$mux_kind" || "$target_id" != kitty ) && -n "${TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RUN:-}" ]]; then
+  extract_outer_kitty_animation_control_record "$TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RUN" "$prep/receipt/outer-kitty-animation-control.json"
+  outer_kitty_anim_control_env=(--env "TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RECORD=/receipt/outer-kitty-animation-control.json")
+fi
+outer_kitty_bytes_control_env=()
+if [[ ( "$mux_kind" == screen || "$mux_kind" == tmux ) && -n "${TERMINFO_OUTER_KITTY_BYTES_CONTROL_RUN:-}" ]]; then
+  extract_outer_kitty_bytes_control_record "$TERMINFO_OUTER_KITTY_BYTES_CONTROL_RUN" "$prep/receipt/outer-kitty-bytes-control.json"
+  outer_kitty_bytes_control_env=(--env "TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD=/receipt/outer-kitty-bytes-control.json")
+fi
+outer_kitty_sync_control_env=()
+if [[ "$mux_kind" == screen && -n "${TERMINFO_OUTER_KITTY_SYNC_CONTROL_RUN:-}" ]]; then
+  extract_outer_kitty_sync_control_record "$TERMINFO_OUTER_KITTY_SYNC_CONTROL_RUN" "$prep/receipt/outer-kitty-sync-control.json"
+  outer_kitty_sync_control_env=(--env "TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD=/receipt/outer-kitty-sync-control.json")
+fi
+xterm_trace_control_env=()
+if [[ "$target_id" == xterm && "$preset" == default && -z "$mux_kind" && -n "${TERMINFO_XTERM_TRACE_CONTROL_RUN:-}" ]]; then
+  extract_xterm_trace_control_record "$TERMINFO_XTERM_TRACE_CONTROL_RUN" "$prep/receipt/xterm-trace-control.json"
+  xterm_trace_control_env=(--env "TERMINFO_XTERM_TRACE_CONTROL_RECORD=/receipt/xterm-trace-control.json")
+fi
+ghostty_parser_control_env=()
+if [[ "$target_id" == ghostty && "$preset" == default && -z "$mux_kind" ]]; then
+  if [[ -n "${TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD:-}" ]]; then
+    [[ -r "$TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD" ]] || {
+      echo "Ghostty parser control record not readable: $TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD" >&2
+      exit 2
+    }
+    cp "$TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD" "$prep/receipt/ghostty-osc-parser-control.json"
+  else
+    ghostty_parser_out=$(
+      cd "$code_root"
+      nix build --no-link --print-out-paths ".#ghostty-osc-parser" --option max-jobs 2 --option cores 2
+    ) || {
+      echo "Failed to build .#ghostty-osc-parser from $code_root" >&2
+      exit 2
+    }
+    "$ghostty_parser_out/bin/ghostty-osc-parser" > "$prep/receipt/ghostty-osc-parser-control.json" || {
+      echo "Failed to run ghostty-osc-parser control program" >&2
+      exit 2
+    }
+  fi
+  install -m 0600 "$prep/receipt/ghostty-osc-parser-control.json" "$raw/ghostty-osc-parser-control.json"
+  ghostty_parser_control_env=(--env "TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD=/receipt/ghostty-osc-parser-control.json")
+fi
+xterm_configure_flags_env=()
+if [[ "$target_id" == xterm ]]; then
+  xterm_configure_flags=$(jq -er '.[0].Config.Env | map(select(startswith("TERMINFO_XTERM_CONFIGURE_FLAGS="))) | .[0] // "" | sub("^[^=]*="; "")' "$prep/image-inspect.json")
+  if [[ -n "$xterm_configure_flags" ]]; then
+    xterm_configure_flags_env=(--env "TERMINFO_XTERM_CONFIGURE_FLAGS=$xterm_configure_flags")
+  fi
+fi
+
 # The run user is the INVOKING user, never the image's declared User: docker create overrides it with
 # --user (below) so the bind-mounted /out is writable by this process, and a program that then
 # resolves the user by uid finds no passwd entry at all - alacritty refuses `pw not found` before it
@@ -2206,8 +2997,16 @@ rootless_env=()
 # #38538 (@cto 08154baf): container_cap_args is empty on rootful and (--cap-add SETGID) only on verified
 # rootless, because xterm calls initgroups when getpwuid(0) resolves and that needs CAP_SETGID in the userns.
 # #44175: the one declaration of a setting the launch turns on (empty when the target has none).
-non_default_setting_declaration=$(jq -c --arg id "$target_id" '.[$id] // empty' \
+non_default_setting_key=$target_id
+if [[ "$target_id" == xterm && "$preset" == trace ]]; then
+  non_default_setting_key=xterm-trace
+fi
+non_default_setting_declaration=$(jq -c --arg id "$non_default_setting_key" '.[$id] // empty' \
   "$vendor_root/packages/admin/src/non-default-settings.json")
+if [[ "$target_id" == wezterm ]]; then
+  non_default_setting_declaration=$(wezterm_setting_declaration "$non_default_setting_declaration" "$probe_ids" "$mux_kind")
+fi
+theme_files_declaration=$(jq -ce '.["kitty-theme-files"]' "$vendor_root/packages/admin/src/non-default-settings.json")
 container_id=$(docker create --user "$container_user" --network none --read-only \
   --cap-drop ALL "${container_cap_args[@]}" --security-opt no-new-privileges --pids-limit 128 --memory 2g --cpus 2 \
   --tmpfs "/tmp:rw,nosuid,nodev,mode=1777" \
@@ -2223,13 +3022,15 @@ container_id=$(docker create --user "$container_user" --network none --read-only
   --env "TERMINFO_DUMP_COMMANDS=${TERMINFO_DUMP_COMMANDS:-}" \
   --env "TERMINFO_TARGET_ID=$target_id" --env "TERMINFO_TARGET_PRESET=$preset" \
   --env "TERMINFO_NON_DEFAULT_SETTING_DECLARATION=$non_default_setting_declaration" \
+  --env "TERMINFO_THEME_FILES_DECLARATION=$theme_files_declaration" \
   --env "TERMINFO_TARGET_BINARY=$target_binary" --env "TERMINFO_TARGET_VERSION=$target_version" \
   --env "TERMINFO_TARGET_SOURCE_URL=$source_url" --env "TERMINFO_TARGET_SOURCE_SRI=$source_sri" \
   --env "TERMINFO_TARGET_SOURCE_ARCHIVE=$target_source_archive" \
   --env "TERMINFO_TARGET_SOURCE_KIND=$proof_kind" \
   --env "TERMINFO_TARGET_SOURCE_NAR_SRI=$proof_nar_sri" \
   --env "TERMINFO_TARGET_SOURCE_REVISION=$proof_revision" \
-  "${grace_env[@]}" "${rootless_env[@]}" \
+  "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" "${outer_kitty_anim_control_env[@]}" "${outer_kitty_bytes_control_env[@]}" "${outer_kitty_sync_control_env[@]}" \
+  "${xterm_trace_control_env[@]}" "${xterm_configure_flags_env[@]}" "${ghostty_parser_control_env[@]}" \
   --env "TERMINFO_DISPOSABLE_RECEIPT=/receipt/host-measured.json" \
   "$image_id")
 echo "$container_id" > "$prep/container-id.txt"

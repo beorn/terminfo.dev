@@ -707,7 +707,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_",
     "tags": ["ecma-48"],
     "body": "CPL (Cursor Preceding Line) moves the cursor to the beginning of the line N rows up. The sequence is <code>CSI Ps F</code> (default Ps=1).",
-    "probe": "Position cursor at row 5, col 10, send <code>\\x1b[2F</code> (CPL 2), verify cursor is at row 3, column 0.",
+    "probe": "Position cursor at row 6, col 10, send <code>\\x1b[2F</code> (CPL 2), verify cursor is at row 4, column 1.",
     "baseline": "core",
     "sequence": "CSI Ps F"
   },
@@ -1027,7 +1027,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "modern",
     "body": "This encoding tells apart keys that otherwise send the same byte. After Kitty's <code>CSI > 1 u</code>, Ctrl+I arrives as <code>CSI 105 ; 5 u</code>, while Tab still sends byte 9. Before your program ends, <code>CSI &lt; u</code> goes back to the setting from before; otherwise yours can stay on.",
-    "probe": "App: verify delivery with a plain a key, enable keyboard flag 1 (Kitty's command <code>CSI > 1 u</code>), then press Ctrl+I. If that brings a form other than CSI u, send xterm's own commands, <code>CSI > 4 ; 1 f</code> (XTFMTKEYS formatOtherKeys 1) and <code>CSI > 4 ; 2 m</code> (modifyOtherKeys 2), and press Ctrl+I again. <code>CSI 105 ; 5 u</code> is Supported, and the result says which command brought the answer, Kitty's or xterm's. TAB and a terminal that still sends only the legacy modifyOtherKeys form <code>CSI 27 ; 5 ; 105 ~</code> are Unsupported. If Ctrl+I does not arrive after either command, there is no result. In tmux, CSI u needs <code>set -s extended-keys on</code> and <code>set -s extended-keys-format csi-u</code>, both off by default. Headless: a controlled key press after enabling the flag remains To do unless the parser's qualified unhandled-command report establishes a negative for the flag push and xterm's commands.",
+    "probe": "App: verify delivery with a plain a key, then press Ctrl+I before any command. If it already arrives as <code>CSI 105 ; 5 u</code>, that is Supported and no command is named. Otherwise enable keyboard flag 1 (Kitty's command <code>CSI > 1 u</code>) and press Ctrl+I again. If that brings a form other than CSI u, send xterm's own commands, <code>CSI > 4 ; 1 f</code> (XTFMTKEYS formatOtherKeys 1) and <code>CSI > 4 ; 2 m</code> (modifyOtherKeys 2), and press Ctrl+I once more. <code>CSI 105 ; 5 u</code> is Supported, and the result says which command brought the answer, Kitty's or xterm's. TAB and a terminal that still sends only the legacy modifyOtherKeys form <code>CSI 27 ; 5 ; 105 ~</code> are Unsupported. If Ctrl+I does not arrive after either command, there is no result. In tmux, CSI u needs <code>set -s extended-keys on</code> and <code>set -s extended-keys-format csi-u</code>, both off by default. In a library we press the same keys through its own key encoder. A library that leaves this step to the app is Untestable.",
     "sequence": "ESC [ > 1 u"
   },
   "input.pixel-mouse": {
@@ -1391,7 +1391,7 @@
     "url": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/",
     "tags": ["kitty-extensions"],
     "body": "The Kitty keyboard protocol tells keys apart that otherwise send the same bytes, such as Ctrl+I and Tab. It can also report key releases.\n\nAn application turns it on with <code>CSI &gt; flags u</code> and restores the earlier setting with <code>CSI &lt; u</code>. The main and the alternate screen each keep their own setting, so turn it on after you switch to the alternate screen and off before you leave it. The flags add up: tell keys apart (1), report press, repeat and release (2), report alternate keys (4), report all keys as escape sequences (8), report the text too (16, needs 8). A key then arrives as <code>CSI key : shifted : base ; modifiers : event ; text u</code>, where only <code>key</code> is always there. Depending on the flags, ordinary text and other key sequences still arrive too.",
-    "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 1 u and ask again. A valid reply without flag 1 is Unsupported. A reply with flag 1 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then Ctrl+I with the settings enabled again. Ctrl+I as CSI 105;5u is Supported. Ctrl+I as a tab character or as CSI 27;5;105~ is Unsupported. If Ctrl+I does not arrive, or this run cannot press keys, there is no result. A library has no keyboard, so a library that stores the setting has no result. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
+    "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 1 u and ask again. A valid reply without flag 1 is Unsupported. A reply with flag 1 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then Escape once before we enable the settings again and once after. Escape as CSI 27u or CSI 27;1u only after the setting is Supported. Escape still as the single byte 27 after it is Unsupported. If Escape arrives in the new form both times, if it does not arrive after the setting, or if this run cannot press keys, there is no result. In a library we press the same keys through its own key encoder. A library that leaves this step to the app is Untestable. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
     "baseline": "rich",
     "sequence": "ESC [ > flags u"
   },
@@ -1738,7 +1738,7 @@
     "tags": ["unicode"],
     "group": "wide",
     "body": "The family 👨‍👩‍👧 is three emoji joined by zero-width joiners. If the font has no picture for the family, a terminal may still show three.",
-    "probe": "We write a family emoji made of several joined emoji. In a library it must fill one cell two columns wide, and in an app the cursor must move two columns. That is Supported, and any other width or nothing drawn once the ASCII control reads correctly is Unsupported; if that control cannot be read, there is no result. In an app we do not check that a single picture is drawn.",
+    "probe": "We write a family emoji made of several joined emoji. In a library it must fill one cell two columns wide, and in an app the cursor must move two columns. That is Supported, and any other width or nothing drawn once the ASCII control reads correctly is Unsupported; if that control cannot be read, there is no result. In an app we do not check that a single picture is drawn. If the emoji misses as delivered, we turn on mode 2027 where the terminal knows it and try once more; a Yes then says after CSI ? 2027 h.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#ZWJ_Sequences"
   },
@@ -1758,7 +1758,7 @@
     "tags": ["unicode"],
     "group": "wide",
     "body": "Some characters have a plain and an emoji form. U+FE0F after the character asks for the emoji, two columns wide. After a character that is already wide, such as 世, it adds no column.",
-    "probe": "Write U+263A alone, which must take one column, then U+263A + U+FE0F, and verify the pair occupies 2 columns in emoji presentation. If the bare base is already 2 columns wide, the selector shows nothing and the result is not decided.",
+    "probe": "Write U+263A alone, which must take one column, then U+263A + U+FE0F, and verify the pair occupies 2 columns in emoji presentation. If the bare base is already 2 columns wide, the selector shows nothing and the result is not decided. If the emoji misses as delivered, we turn on mode 2027 where the terminal knows it and try once more; a Yes then says after CSI ? 2027 h.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#Presentation_Style"
   },
@@ -1786,7 +1786,7 @@
     "tags": ["unicode"],
     "baseline": "unicode",
     "body": "The family 👨‍👩‍👧 is three emoji joined by zero-width joiners.",
-    "probe": "Write the family emoji ZWJ sample and measure its two-cell display width; do not infer CUF/CUB behavior.",
+    "probe": "Write the family emoji ZWJ sample and measure its two-cell display width; do not infer CUF/CUB behavior. If the emoji misses as delivered, we turn on mode 2027 where the terminal knows it and try once more; a Yes then says after CSI ? 2027 h.",
     "url": "https://unicode.org/reports/tr29/#Grapheme_Cluster_Boundaries"
   },
   "unicode.wrap-boundary": {
@@ -1955,13 +1955,6 @@
     "probe": "Enable app cursor mode (<code>\\x1b[?1h</code>), write text, send <code>\\x1b[!p</code> (DECSTR), verify <code>applicationCursor</code> mode is off.",
     "baseline": "core",
     "sequence": "ESC [ ! p"
-  },
-  "reset.method": {
-    "name": "Backend reset() method",
-    "slug": "backend-reset-method",
-    "body": "The Termless <code>reset()</code> method returns a terminal backend to its initial state between tests.",
-    "probe": "We write Hello World in a library and call its reset() method. Supported means the text is gone and the cursor is at the top left, and any other measured result is Unsupported. Apps have no such method for the test to call, so this is Untestable there.",
-    "baseline": "core"
   },
   "reset.decaln": {
     "name": "DECALN screen alignment (ESC # 8)",
@@ -2152,7 +2145,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "<code>CSI 20 t</code> asks for the icon label, which OSC 1 sets. The answer is <code>OSC L label ST</code>. A program could read there what another one wrote, so a terminal can have a reason not to answer.",
-    "probe": "Send <code>\\x1b[20t</code>, verify the terminal sends an <code>OSC L</code> response. Headless emulators that don't store icon labels return <code>partial</code>. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>\\x1b[20t</code>, verify the terminal sends an <code>OSC L</code> response. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 20 t"
   },
   "device.xtwinops-21": {
@@ -2163,7 +2156,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "<code>CSI 21 t</code> asks for the window title. The answer is <code>OSC l title ST</code>. A program could read there what another one wrote, so a terminal can have a reason not to answer.",
-    "probe": "Send <code>\\x1b[21t</code>, verify the terminal sends an <code>OSC l</code> response. Many real terminals refuse to report titles for security; headless emulators that don't store titles return <code>partial</code>. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>\\x1b[21t</code>, verify the terminal sends an <code>OSC l</code> response. Many real terminals refuse to report titles for security. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 21 t"
   },
   "device.xtwinops-22": {
@@ -2358,7 +2351,7 @@
     "url": "https://conemu.github.io/en/AnsiEscapeCodes.html#ConEmu_specific_OSC",
     "tags": ["osc", "conemu"],
     "body": "<code>ESC ] 9 ; 4 ; st ; pr ST</code> shows a program's progress. <code>st</code> is the state (0 none, 1 normal, 2 error, 3 without a percentage, 4 paused), <code>pr</code> the percentage. It comes from ConEmu. iTerm2 uses OSC 9 for notifications, too.\n\nA terminal may show OSC 9;4 as the <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> root record, and should stop doing so once it receives an OSC 7501 report until the next full reset.",
-    "probe": "In an app we set progress to 37%, 73% and 37% again. Supported means the two percentages give distinct, repeatable pictures and clearing progress restores the window. A window that is still fading is read again until it shows the exact starting picture, five pictures at most, because a program may need longer to clear than one picture allows. When the captured surface shows no change, the probe gives no result. In a library or tmux we read back the stored percentages, busy state and cleared state, and a wrong state after we checked that the percentage changes read back is Unsupported.",
+    "probe": "In an app we set progress to 37%, 73% and 37% again. Supported means the two percentages give distinct, repeatable pictures and clearing progress restores the window. A window that is still fading is read again until it shows the exact starting picture, five pictures at most, because a program may need longer to clear than one picture allows. When the captured surface shows no change, the probe gives no result. In the classic Windows console we look at its taskbar button. Our own progress signal must show there at the start and at the end, and the made-up OSC 9;7999 must change nothing. Supported means OSC 9;4 shows the same progress there and takes it away again. Unsupported means the button never changes. In a library or tmux we read back the stored percentages, busy state and cleared state, and a wrong state after we checked that the percentage changes read back is Unsupported.",
     "baseline": "rich",
     "sequence": "ESC ] 9 ; 4 ; state ; percent BEL"
   },
@@ -2379,7 +2372,7 @@
     "url": "https://sw.kovidgoyal.net/kitty/clipboard/",
     "tags": ["osc", "kitty-extensions"],
     "body": "OSC 5522 is Kitty's clipboard command. Unlike OSC 52, it can carry several formats at once, such as plain text, HTML and an image.",
-    "probe": "We ask whether the terminal knows clipboard mode 5522 with <code>CSI ? 5522 $ p</code>. When it answers that it knows the mode, in an owned run with clipboard reads allowed we write a nonce through OSC 5522 and read it back through OSC 52 and through OSC 5522; a second, different nonce is the control. Both texts returning whole is Supported. A reply that the mode is unknown or permanently off can show Unsupported, and a library that reports the clipboard command as unhandled after we checked its report can also show Unsupported. If the terminal knows the mode but the run has no clipboard-read grant, there is no result.",
+    "probe": "We ask whether the terminal knows clipboard mode 5522 with <code>CSI ? 5522 $ p</code>. When it answers that it knows the mode, in an owned run with clipboard reads allowed we write a nonce through OSC 5522 and read it back through OSC 52 and through OSC 5522; a second, different nonce is the control. Both texts returning whole is Supported. A reply that the mode is unknown can show Unsupported. 'Permanently off' does so in an app only when a write through OSC 5522 gets no answer either, in a library by itself. A library that reports the clipboard command as unhandled after we checked its report can also show Unsupported. If the terminal knows the mode but the run has no clipboard-read grant, there is no result.",
     "baseline": "rich",
     "sequence": "ESC ] 5522 ; type=write ST … ESC ] 5522 ; type=read ; <base64 MIME> ST"
   },
@@ -2389,7 +2382,7 @@
     "url": "https://contour-terminal.org/vt-extensions/color-palette-update-notifications/",
     "tags": ["xterm-extensions"],
     "body": "With mode 2031 on, the terminal sends <code>CSI ? 997 ; Ps n</code> when its color scheme changes: <code>1</code> for dark, <code>2</code> for light. It may also send it when only the colors change and dark or light stays the same. Turn it off with <code>ESC [ ? 2031 l</code> before your program ends; otherwise it can stay on.\n\nA program can also ask for the current one with <code>CSI ? 996 n</code>.",
-    "probe": "We turn on color scheme reports (mode 2031) and ask for the mode's state. In an app, two answers are Unsupported: 'permanently off', and 'not recognized' (0) followed by no answer to the extension's own scheme question (CSI ? 996 n) with the device attributes still answering. An answer to that question gives no result, because we don't watch for the reports themselves. In a library we turn the mode on and off and read its replies. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', or the library listing the command as unhandled, is Unsupported. Anything else gives no result.",
+    "probe": "We turn on color scheme reports (mode 2031) and ask for the mode's state. In an app, 'not recognized' (0) followed by no answer to the extension's own scheme question (CSI ? 996 n), with the device attributes still answering, is Unsupported. 'Permanently off', or an answer to that question, gives no result, because we don't watch for the reports themselves. In a library we turn the mode on and off and read its replies. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', or the library listing the command as unhandled, is Unsupported. Anything else gives no result.",
     "baseline": "modern",
     "sequence": "ESC [ ? 2031 h"
   },
@@ -2506,7 +2499,7 @@
     "url": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement",
     "tags": ["kitty-extensions"],
     "body": "With flag 1, keys that otherwise send the same bytes arrive as their own sequence, for example Ctrl+I, which looks like Tab without it. Enter, Tab and Backspace themselves still send their old bytes.",
-    "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 1 u and ask again. A valid reply without flag 1 is Unsupported. A reply with flag 1 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then Ctrl+I with the settings enabled again. Ctrl+I as CSI 105;5u is Supported. Ctrl+I as a tab character or as CSI 27;5;105~ is Unsupported. If Ctrl+I does not arrive, or this run cannot press keys, there is no result. A library has no keyboard, so a library that stores the setting has no result. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
+    "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 1 u and ask again. A valid reply without flag 1 is Unsupported. A reply with flag 1 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then Escape once before we enable the settings again and once after. Escape as CSI 27u or CSI 27;1u only after the setting is Supported. Escape still as the single byte 27 after it is Unsupported. If Escape arrives in the new form both times, if it does not arrive after the setting, or if this run cannot press keys, there is no result. In a library we press the same keys through its own key encoder. A library that leaves this step to the app is Untestable. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
     "baseline": "rich",
     "sequence": "ESC [ > 1 u"
   },
@@ -2517,7 +2510,7 @@
     "url": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement",
     "tags": ["kitty-extensions"],
     "body": "With flag 2, the terminal also reports when a key repeats (2) and when it's released (3). Keys that arrive as plain text need flag 8 as well, and so do releases of Enter, Tab and Backspace.",
-    "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 3 u and ask again. A valid reply without flag 2 is Unsupported. A reply with flag 2 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then, with the settings enabled again, Ctrl+I followed by Enter, and we read everything up to the Enter, which has no release report of its own under these settings. Ctrl+I as CSI 105;5u followed by its release is Supported: CSI 105;1:3u when Ctrl was let go first, CSI 105;5:3u when it was still held. Ctrl+I with no release after it is Unsupported. If the keys do not arrive, or this run cannot press keys, there is no result. A library has no keyboard, so a library that stores the setting has no result. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
+    "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 3 u and ask again. A valid reply without flag 2 is Unsupported. A reply with flag 2 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then Ctrl+I followed by Enter, once before we enable the settings again and once after, and we read everything up to the Enter, which has no release report of its own under these settings. Ctrl+I as CSI 105;5u followed by its release is Supported: CSI 105;1:3u when Ctrl was let go first, CSI 105;5:3u when it was still held. Ctrl+I with no release after it is Unsupported. If the release comes without the setting too, if the keys do not arrive after it, or this run cannot press keys, there is no result. In a library we press the same keys through its own key encoder. A library that leaves this step to the app is Untestable. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
     "baseline": "rich",
     "sequence": "ESC [ > 3 u"
   },
@@ -2528,7 +2521,7 @@
     "url": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement",
     "tags": ["kitty-extensions"],
     "body": "With flag 4, a key that arrives as an escape sequence can also name the character that Shift makes out of it, when Shift is held. With flags 1 and 4, Ctrl+Shift+D carries both <code>d</code> and <code>D</code>.",
-    "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 5 u and ask again. A valid reply without flag 4 is Unsupported. A reply with flag 4 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then Ctrl+Shift+D with the settings enabled again. CSI 100:68;6u, which names the shifted key 68 beside the key 100, is Supported. Ctrl+Shift+D without the shifted key, such as CSI 100;6u or the control character 0x04, is Unsupported. If Ctrl+Shift+D does not arrive, or this run cannot press keys, there is no result. A library has no keyboard, so a library that stores the setting has no result. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
+    "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 5 u and ask again. A valid reply without flag 4 is Unsupported. A reply with flag 4 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then Ctrl+Shift+D once before we enable the settings again and once after. CSI 100:68;6u, which names the shifted key 68 beside the key 100, is Supported. Ctrl+Shift+D without the shifted key, such as CSI 100;6u or the control character 0x04, is Unsupported. If the shifted key is named without the setting too, if Ctrl+Shift+D does not arrive after it, or if this run cannot press keys, there is no result. In a library we press the same keys through its own key encoder. A library that leaves this step to the app is Untestable. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
     "baseline": "rich",
     "sequence": "ESC [ > 5 u"
   },
@@ -2539,7 +2532,7 @@
     "url": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement",
     "tags": ["kitty-extensions"],
     "body": "With flag 8, every key arrives as an escape sequence, also plain letters. The text a key types is left out unless flag 16 is on too.",
-    "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 9 u and ask again. A valid reply without flag 8 is Unsupported. A reply with flag 8 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then another plain a with the settings enabled again. That a as CSI 97u is Supported, and so is CSI 97;1u, which writes out that no modifier was held. That a as the letter itself is Unsupported. If it does not arrive, or this run cannot press keys, there is no result. A library has no keyboard, so a library that stores the setting has no result. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
+    "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 9 u and ask again. A valid reply without flag 8 is Unsupported. A reply with flag 8 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control and to see how it arrives without the setting, then another plain a with the settings enabled again. That a as CSI 97u is Supported, and so is CSI 97;1u, which writes out that no modifier was held. That a as the letter itself is Unsupported. If it does not arrive, or this run cannot press keys, there is no result. In a library we press the same keys through its own key encoder. A library that leaves this step to the app is Untestable. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
     "baseline": "rich",
     "sequence": "ESC [ > 9 u"
   },
@@ -2550,7 +2543,7 @@
     "url": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement",
     "tags": ["kitty-extensions"],
     "body": "With flag 16, a key press also carries the text it types. It works only together with flag 8.",
-    "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 25 u and ask again. A valid reply without both flags 8 and 16 is Unsupported. A reply with both shows only that the terminal stored the settings, so we then press keys: a plain a first, as a control, then another plain a with the settings enabled again. That a as CSI 97;;97u or CSI 97;1;97u, which carries the typed text 97, is Supported. That a without the text, as CSI 97u, CSI 97;1u or the letter itself, is Unsupported. If it does not arrive, or this run cannot press keys, there is no result. A library has no keyboard, so a library that stores the settings has no result. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
+    "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 25 u and ask again. A valid reply without both flags 8 and 16 is Unsupported. A reply with both shows only that the terminal stored the settings, so we then press keys: a plain a first, as a control and to see how it arrives without the setting, then another plain a with the settings enabled again. That a as CSI 97;;97u or CSI 97;1;97u, which carries the typed text 97, is Supported. That a without the text, as CSI 97u, CSI 97;1u or the letter itself, is Unsupported. If it does not arrive, or this run cannot press keys, there is no result. In a library we press the same keys through its own key encoder. A library that leaves this step to the app is Untestable. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
     "baseline": "rich",
     "sequence": "ESC [ > 25 u"
   },
@@ -3045,7 +3038,7 @@
     "url": "https://vt100.net/docs/vt510-rm/DECSCLM.html",
     "tags": ["vt510", "dec-private-modes"],
     "body": "<code>CSI ? 4 h</code> makes text scroll smoothly, line by line. <code>CSI ? 4 l</code> makes it jump.",
-    "probe": "We turn on smooth scrolling (mode 4) and ask for the mode's state. In an app, only the answer 'permanently off' is Unsupported; any other answer gives no result, because we don't watch the scrolling. In a library we turn the mode on and off and read its replies, and check that insert mode does not change. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', the library listing the command as unhandled, or a change to insert mode, is Unsupported. Anything else gives no result.",
+    "probe": "In an app we turn smooth scrolling (mode 4) on and off and take pictures while nine lines move. Supported means we see the text on its way only with the mode on. Unsupported means the text jumps with the mode on just as without it, or the app says the mode is permanently off. In a library we turn the mode on and off and read its replies, and check that insert mode does not change. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', the library listing the command as unhandled, or a change to insert mode, is Unsupported. Anything else gives no result.",
     "baseline": "legacy",
     "sequence": "ESC [ ? 4 h"
   },

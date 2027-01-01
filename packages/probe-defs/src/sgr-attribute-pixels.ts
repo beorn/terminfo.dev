@@ -144,7 +144,8 @@ export function sgrPixelsOf(
   for (const [colour, count] of counts) {
     if (count < inkFloor) continue
     const distance = channelDistance(colour, background)
-    if (distance > furthest) {
+    // A coloured antialiasing edge may tie the actual ink on a single channel.
+    if (distance > furthest || (distance === furthest && count > (counts.get(ink) ?? 0))) {
       furthest = distance
       ink = colour
     }
@@ -433,8 +434,25 @@ export const boldPixels: SgrPixelPredicate = (reading) => {
   const inverse = drawnAsInverse(reading)
   if (inverse) return inverse
   const ink = ratio(target.inkCount, plain.inkCount)
-  if (sgrLines(target).length === 0 && ink >= 1.05) {
+  const noLine = sgrLines(target).length === 0
+  if (noLine && ink >= 1.05) {
     return { status: "supported", note: `ink is ${ink.toFixed(2)}x the plain sample, with no line or band added` }
+  }
+  // SGR 1 can raise intensity alone. Require the same glyphs and a visible rise in all
+  // three channels, so a change of hue or antialiasing alone is insufficient.
+  if (
+    noLine &&
+    plain.background === target.background &&
+    target.contrast > plain.contrast &&
+    plain.width === target.width &&
+    plain.height === target.height &&
+    plain.inkCount > 0 &&
+    plain.strokeInkCount === target.strokeInkCount &&
+    plain.rows.every((count, row) => count === target.rows[row]) &&
+    plain.cellCentroids?.every((rows, cell) => rows.every((x, row) => x === target.cellCentroids?.[cell]?.[row])) &&
+    [0, 8, 16].every((shift) => ((target.ink >> shift) & 255) - ((plain.ink >> shift) & 255) > 12)
+  ) {
+    return { status: "supported", note: "brighter, not heavier: the same strokes have brighter ink" }
   }
   return { status: "probe-todo", note: `ink is ${ink.toFixed(2)}x plain: no thicker stroke or brighter ink measured` }
 }
@@ -682,6 +700,25 @@ export const underlineDashedPixels: SgrPixelPredicate = (reading) => {
       note: `one partial row below the glyphs with a regular dash period (${describePeriod(period)})`,
     }
   }
+  // A three-pixel mark can also be a dot. Resolve it only against the terminal's own
+  // shorter dots, drawn under the same sample in this capture.
+  if (period?.markMean === 3 && period.gapMean === 1 && period.markSpread === 0 && period.gapSpread === 0) {
+    const dotted = reading.reference("dotted underline")
+    const dots = dotted && markPeriod(dotted.pattern)
+    if (
+      dotted &&
+      dots &&
+      partialBelowGlyphs(dotted, plain).groups.length === 1 &&
+      dots.markMean <= 2 &&
+      dots.markSpread <= PERIOD_SPREAD_MAX &&
+      dots.gapSpread <= PERIOD_SPREAD_MAX
+    ) {
+      return {
+        status: "supported",
+        note: `dashes (${describePeriod(period)}) are longer than the same-run dots (${describePeriod(dots)})`,
+      }
+    }
+  }
   if (period !== null && dotShape(period)) {
     return { status: "probe-todo", note: `the pattern is a dot period (${describePeriod(period)}), not dashes` }
   }
@@ -778,12 +815,18 @@ export function underlineCropRowsBelow(id: string): number {
   return id === "sgr.underline.double" ? 1 : 0
 }
 
+/**
+ * Black text cannot get darker: xterm 414 takes two thirds of each colour channel for SGR 2, so its black text on white
+ * stayed the same picture (#34529). Then the same samples are read again in light text on black, where dimmer is visible.
+ */
+const LIGHT_ON_BLACK = "\x1b[37;40m"
+
 export function attributePixelCapture(
   id: string,
   predicate: SgrPixelPredicate,
   references: readonly SgrPixelReference[] = [],
 ): SgrCapture {
-  const capture = async (ctx: TermProbeSource, fixture: SgrCaptureFixture): Promise<ProbeCallbackResult | null> => {
+  const capture = async (ctx: TermProbeSource, fixture: SgrCaptureFixture, colours = ""): ReturnType<SgrCapture> => {
     const sample = fixture.sample
     const cropRowsBelow = underlineCropRowsBelow(id)
     const phases = [
@@ -791,9 +834,16 @@ export function attributePixelCapture(
       { name: "target", sequence: fixture.sequence, sample },
       { name: "made-up", sequence: "\x1b[99m", sample },
       { name: "handled", sequence: id === "sgr.inverse" ? "\x1b[4m" : "\x1b[7m", sample },
-      ...references.map(({ name, sequence, sample: override }) => ({ name, sequence, sample: override ?? sample })),
-    ]
-    return captureSameRunPhases(
+      // The second round only asks whether light text gets dimmer. The first one has ruled out inverse.
+      ...(colours ? [] : references).map(({ name, sequence, sample: override }) => ({
+        name,
+        sequence,
+        sample: override ?? sample,
+      })),
+    ].map((phase) => ({ ...phase, sequence: colours + phase.sequence }))
+    let blackStayedBlack = false
+    let effectSeen = false
+    const measured = await captureSameRunPhases(
       ctx,
       id,
       sample.length,
@@ -808,7 +858,7 @@ export function attributePixelCapture(
           return result(run, id, "probe-todo", `${id}: handled control drew nothing; capture is blind`)
         }
         const frame = (name: string) => run.measured.find((entry) => entry.name === name)?.capture.frame
-        const measureGlyphs = predicate === italicPixels || predicate === faintPixels
+        const measureGlyphs = predicate === italicPixels || predicate === faintPixels || predicate === boldPixels
         const of = (name: string) => sgrPixelsOf(frame(name), sample.length, measureGlyphs)
         const plainPixels = of("plain")
         const targetPixels = of("target")
@@ -824,6 +874,10 @@ export function attributePixelCapture(
             `${id}: the capture arm returned no in-process pixels for the sample${refused === undefined ? "" : `, and its retained crop could not be read back (${refused})`}, so the predicate cannot read its signature`,
           )
         }
+        blackStayedBlack = predicate === faintPixels && !colours && digest("target") === plain && plainPixels.ink === 0
+        // A No for one line style against the app's claim needs another line style drawn and read in the same run.
+        const single = references.some(({ name }) => name === "single underline") && of("single underline")
+        effectSeen = !!single && linePlacement(single, plainPixels).below.length === 1
         const verdict = predicate(
           {
             plain: plainPixels,
@@ -834,12 +888,14 @@ export function attributePixelCapture(
           },
           frame("target"),
         )
-        return result(run, id, verdict.status, `${id}: ${verdict.note}`)
+        return result(run, id, verdict.status, `${id}: ${verdict.note}${colours && ", light text on black"}`)
       },
       cropRowsBelow,
     )
+    if (blackStayedBlack) return capture(ctx, fixture, LIGHT_ON_BLACK)
+    return measured && { ...measured, effectSeen }
   }
-  return capture
+  return (ctx, fixture) => capture(ctx, fixture)
 }
 
 /** One captured verdict in the shape the collector already records for this branch. */

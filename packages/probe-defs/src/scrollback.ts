@@ -1,3 +1,4 @@
+import { gradeMuxViewportHold } from "./mux-viewport-hold.ts"
 import {
   HELD_VIEWPORT_WALL_MS,
   heldAccumulate,
@@ -20,12 +21,10 @@ import {
   noHostHistoryResult,
   replyFailure,
   notTestedResult,
-  declaredUntestableResult,
   productViewportAbsenceResult,
   tooSmall,
   validSize,
   HEADLESS_OBSERVABLE_REVIEW,
-  libvtermHistoryReview,
   heldViewportReadTodo,
 } from "./helpers.ts"
 import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
@@ -297,7 +296,10 @@ const altScreenSeparateScrollbackTerm = async (ctx: TermProbeSource): Promise<Pr
     try {
       await ctx.resetScrollback()
     } catch (error) {
-      return notTestedResult(`the history reset failed: ${error instanceof Error ? error.message : String(error)}`, state)
+      return notTestedResult(
+        `the history reset failed: ${error instanceof Error ? error.message : String(error)}`,
+        state,
+      )
     }
   }
   for (const line of altScreenSeed(rows)) ctx.write(`${line}\r\n`)
@@ -378,7 +380,7 @@ export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
     region: { top: 1, left: 1 },
     seed: "\x1b[1;1HA\x1b[2;1HB\x1b[3;1HC\x1b[4;1HD\x1b[5;1HE\x1b[2;4r",
     before: [["A"], ["B"], ["C"], ["D"], ["E"]],
-    steps: [{ write: "\x1b[2;1H" }, { write: "\x1b[S" }, { write: "\x1b[r" }],
+    steps: [{ write: "\x1b[2;1H" }, { write: "\x1b[S", tested: true }, { write: "\x1b[r" }],
     after: [["A"], ["C"], ["D"], [""], ["E"]],
     controls: [
       { row: 0, col: 0, char: "A" },
@@ -398,7 +400,7 @@ export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
     region: { top: 1, left: 1 },
     seed: "\x1b[1;1HA\x1b[2;1HB\x1b[3;1HC",
     before: [["A"], ["B"], ["C"]],
-    steps: [{ write: "\x1b[H" }, { write: "\x1bM" }],
+    steps: [{ write: "\x1b[H" }, { write: "\x1bM", tested: true }],
     after: [[""], ["A"], ["B"]],
     controls: [],
     cursorRow: 6,
@@ -419,7 +421,7 @@ export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
       ["L", "I", "N", "E", "3"],
       ["", "", "", "", ""],
     ],
-    steps: [{ write: "\x1b[H" }, { write: "\x1b[T" }],
+    steps: [{ write: "\x1b[H" }, { write: "\x1b[T", tested: true }],
     after: [
       ["", "", "", "", ""],
       ["L", "I", "N", "E", "1"],
@@ -440,7 +442,7 @@ export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
     region: { top: 1, left: 1 },
     seed: "\x1b[1;1HFIXED\x1b[4;1HS\x1b[5;1HA\x1b[6;1HB\x1b[7;1HC",
     before: [["F"], [""], [""], ["S"], ["A"], ["B"], ["C"]],
-    steps: [{ write: "\x1b[5;10r" }, { write: "\x1b[10;1H" }, { write: "\n" }, { write: "\x1b[r" }],
+    steps: [{ write: "\x1b[5;10r", tested: true }, { write: "\x1b[10;1H" }, { write: "\n" }, { write: "\x1b[r" }],
     after: [["F"], [""], [""], ["S"], ["B"], ["C"], [""]],
     controls: [
       { row: 0, col: 0, char: "F" },
@@ -460,7 +462,7 @@ export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
     region: { top: 1, left: 1 },
     seed: "\x1b[1;1HFIXED\x1b[2;1HS\x1b[3;1HA\x1b[4;1HB\x1b[5;1HC",
     before: [["F"], ["S"], ["A"], ["B"], ["C"]],
-    steps: [{ write: "\x1b[3;6r" }, { write: "\x1b[6;1H" }, { write: "\n" }, { write: "\x1b[r" }],
+    steps: [{ write: "\x1b[3;6r", tested: true }, { write: "\x1b[6;1H" }, { write: "\n" }, { write: "\x1b[r" }],
     after: [["F"], ["S"], ["B"], ["C"], [""]],
     controls: [
       { row: 0, col: 0, char: "F" },
@@ -490,7 +492,7 @@ export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
           note: "the inner RI moved the cursor instead of scrolling rows 4-6: the 4;6 region is not in force, so the reset cannot be read.",
         },
       },
-      { write: "\x1b[r" },
+      { write: "\x1b[r", tested: true },
       { write: "\x1b[1;1H\x1bM" },
     ],
     after: [[""], ["A"], [""], ["B"], [""], ["C"]],
@@ -685,6 +687,9 @@ function viewportHold(ctx: LibProbeSource): ProbeCallbackResult {
 
 /** Qualified Linux viewport output measurement, using the existing held-viewport reader. */
 async function viewportHoldApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  if (ctx.readMuxViewportHold) {
+    return gradeMuxViewportHold(await ctx.readMuxViewportHold())
+  }
   if (ctx.mux === "tmux" || ctx.mux === "screen") {
     return notTestedResult("multiplexer viewport hold retains the manual recipe", { mux: ctx.mux })
   }
@@ -718,10 +723,7 @@ export function unavailableScrollbackReading(error: unknown): NotTestedCoverageR
 
 /** The App reader uses the existing library history criteria, with same-path controls. */
 async function appHistory(ctx: TermProbeSource, total: boolean): Promise<ProbeCallbackResult> {
-  if (!ctx.getScrollback) {
-    if (ctx.scrollbackUnavailable) return declaredUntestableResult(ctx.scrollbackUnavailable, {})
-    return notTestedResult("owned scrollback history reader", {})
-  }
+  if (!ctx.getScrollback) return notTestedResult("owned scrollback history reader", {})
   try {
     return await appHistoryReadings(ctx, ctx.getScrollback, total)
   } catch (error) {
@@ -740,6 +742,11 @@ async function appHistoryReadings(
   if (!(await ctx.queryCursorPosition())) return replyFailure("No cursor reply to fence scrollback baseline output")
   const historyReset = ctx.resetScrollback ? await ctx.resetScrollback() : undefined
   const resetEvidence = historyReset !== undefined ? { historyReset } : {}
+  // Fill every visible row once without scrolling so readers that trim trailing empty lines
+  // (cmux, Terminal.app) already count the full screen at baseline before the no-overflow control (#34529).
+  for (let i = 0; i < ctx.rows - 1; i++) ctx.write("s\r\n")
+  ctx.write("s")
+  if (!(await ctx.queryCursorPosition())) return replyFailure("No cursor reply to fence scrollback baseline fill")
   const baseline = await read()
   if (!validSize(baseline.totalLines, 0)) {
     return notTestedResult("scrollback reader geometry differs from measured screen", {
@@ -785,6 +792,7 @@ async function appHistoryReadings(
       )
     }
   }
+  ctx.write("\x1b[H")
   for (let i = 0; i < ctx.rows - 1; i++) ctx.write("c\r\n")
   if (!(await ctx.queryCursorPosition())) return replyFailure("No cursor reply to fence no-overflow control")
   const control = await read()
@@ -844,8 +852,6 @@ export const scrollbackProbes: ProbeDefinition[] = [
     ...probe(
       "scrollback.accumulate",
       (ctx) => {
-        const review = libvtermHistoryReview(ctx)
-        if (review) return review
         const baseline = ctx.getScrollback()
         const rows = baseline.screenLines
         if (!validSize(rows, 1) || !validSize(ctx.cols, `line ${rows + 9}`.length)) {
@@ -878,7 +884,6 @@ export const scrollbackProbes: ProbeDefinition[] = [
         if (heldReader) return heldAccumulate(ctx, heldReader)
         const heldTodo = heldViewportReadTodo(ctx)
         if (heldTodo) return heldTodo
-        if (ctx.scrollbackUnavailable) return declaredUntestableResult(ctx.scrollbackUnavailable, {})
         if (ctx.scrollbackProbeTodo) return notTestedResult(ctx.scrollbackProbeTodo, {})
         if (ctx.getScrollback) return appHistory(ctx, false)
         const capture = ctx.capture
@@ -969,8 +974,6 @@ export const scrollbackProbes: ProbeDefinition[] = [
     ...probe(
       "scrollback.total-lines",
       (ctx) => {
-        const review = libvtermHistoryReview(ctx)
-        if (review) return review
         const baseline = ctx.getScrollback()
         const rows = baseline.screenLines
         if (!validSize(rows, 1) || !validSize(ctx.cols, `line ${rows + 9}`.length)) {
@@ -1005,7 +1008,6 @@ export const scrollbackProbes: ProbeDefinition[] = [
         if (heldReader) return heldTotalLines(ctx, heldReader)
         const heldTodo = heldViewportReadTodo(ctx)
         if (heldTodo) return heldTodo
-        if (ctx.scrollbackUnavailable) return declaredUntestableResult(ctx.scrollbackUnavailable, {})
         if (ctx.scrollbackProbeTodo) return notTestedResult(ctx.scrollbackProbeTodo, {})
         if (ctx.getScrollback) return appHistory(ctx, true)
         const capture = ctx.capture

@@ -41,12 +41,19 @@ import {
   TRUECOLOR_ON,
   TMUX_SET_TITLES_CONFIG,
 } from "../docs/data/context-supplements.ts"
-import { MUX_PROFILE_CONFIG_FILES } from "../packages/terminfo.dev/src/disposable-receipt.ts"
+import { MUX_PROFILE_CONFIG_FILES, ZELLIJ_CLIPBOARD_READ_CONFIG } from "../packages/terminfo.dev/src/disposable-receipt.ts"
 
 const launcher = fileURLToPath(new URL("./linux-container-run.sh", import.meta.url))
 let dir: string
 
-function launchArgs(app: string): string[] {
+function launchArgs(
+  app: string,
+  ids?: string[],
+  version = "1.4.0",
+  profile = "default",
+  preset = "current",
+  mux = "",
+): string[] {
   const source = readFileSync(launcher, "utf8")
   const marker = `\n    ${app})`
   const start = source.indexOf(marker)
@@ -63,12 +70,23 @@ function launchArgs(app: string): string[] {
         // variable so the launch and the paste guard cannot drift, and a bare body could not see it.
         `source ${JSON.stringify(launcher)}`,
         `target_id=${app}`,
-        "target_version=1.4.0",
+        `target_version=${version}`,
+        `target_preset=${preset}`,
         body,
         'printf "%s\\0" "${target_launch_args[@]}"',
       ].join("\n"),
     ],
-    { encoding: "utf8", env: { ...process.env, HOME: dir } },
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        HOME: dir,
+        TERMINFO_MUX_KIND: mux,
+        TERMINFO_RUN_ID: "a".repeat(32),
+        TERMINFO_PROBE_IDS: JSON.stringify(ids ?? null),
+        TERMINFO_CLIPBOARD_PROFILE: profile,
+      },
+    },
   )
   expect(result.status, result.stderr).toBe(0)
   return result.stdout.split("\0").filter(Boolean)
@@ -76,13 +94,14 @@ function launchArgs(app: string): string[] {
 
 // @failure Ghostty's forced --title silently disables OSC 2 and its OSC 7 public-title fallback.
 // Execute the production descriptor's argument construction; no terminal or container starts here.
-it.each(["ghostty", "wezterm"])(
+it.each(["ghostty", "wezterm", "alacritty"])(
   "records %s's production launch settings without suppressing application titles",
   (app) => {
     const args = launchArgs(app)
     expect(args.length).toBeGreaterThan(0)
     expect(args.some((arg) => arg === "--title" || arg.startsWith("--title="))).toBe(false)
     if (app === "wezterm") expect(args.slice(-2)).toEqual(["--config", "log_unknown_escape_sequences=true"])
+    if (app === "alacritty") expect(args[0]).toBe("-vv")
   },
 )
 
@@ -223,13 +242,16 @@ if [[ "$*" == *liga=1,calt=1* ]]; then
 else printf '[{"g":17,"cl":0,"ax":10,"dx":0}]\n'; fi`,
     )
   }
-  const args = app === "alacritty" ? launchArgs(app) : ["--config", "NONE", "--override", "font_family=JetBrains Mono"]
+  const launched = app === "alacritty" || app === "xterm"
+  const args = launched
+    ? launchArgs(app, app === "xterm" ? ["extensions.font-ligatures"] : [])
+    : ["--config", "NONE", "--override", "font_family=JetBrains Mono"]
   const source = readFileSync(launcher, "utf8")
-  const call = source.indexOf(") prepare_font_control /out ")
-  const start = source.lastIndexOf('  case "$target_id" in', call)
-  const end = source.indexOf("\n  esac", call)
+  const call = source.indexOf("prepare_font_control /out ")
+  const start = source.lastIndexOf('case "$target_id:${xterm_font:-}" in', call)
+  const end = source.indexOf("esac", call)
   if (call < 0 || start < 0 || end < 0) throw new Error("Production font selection is missing")
-  const selection = source.slice(start, end + "\n  esac".length).replaceAll("/out", '"$output"')
+  const selection = source.slice(start, end + "esac".length).replaceAll("/out", '"$output"')
   const result = spawnSync(
     "/usr/bin/bash",
     [
@@ -240,8 +262,9 @@ shift
 output=$1
 shift
 target_id=${app}
+${app === "xterm" ? "xterm_font='JetBrains Mono'" : ""}
 target_launch_args=("$@")
-${app === "alacritty" ? selection : 'prepare_font_control "$output" "JetBrains Mono" "$@"'}
+${launched ? selection : 'prepare_font_control "$output" "JetBrains Mono" "$@"'}
 printf '%s' "$FONTCONFIG_FILE" > "$output/exported-fontconfig.txt"
 `,
       "_",
@@ -266,7 +289,7 @@ printf '%s' "$FONTCONFIG_FILE" > "$output/exported-fontconfig.txt"
   return { result, output, font, styledFonts, args, log }
 }
 
-it.each(["kitty", "alacritty"])(
+it.each(["kitty", "alacritty", "xterm"])(
   "%s font control retains capable glyph IDs, exact font hash and the actual private launch pin",
   (app) => {
     const fixture = fontControl("capable", app)
@@ -968,6 +991,48 @@ describe("direct outer command trace", () => {
   })
 })
 
+/** The background question inside a multiplexer needs a color only this run's Kitty has, and the color stack is read by
+ * the same color. A second run selects only the clean rows of the first, so any part of the three has to get it. */
+describe("outer background color of its own", () => {
+  const block = (() => {
+    const source = readFileSync(launcher, "utf8")
+    const match = source.match(
+      /if \[\[ -n "\$\{TERMINFO_MUX_KIND:-\}" \]\] && jq -e (?:(?!\n {6}fi\n)[\s\S])*TERMINFO_OUTER_BACKGROUND=[^\n]*\n {6}fi\n/,
+    )
+    if (!match) throw new Error("outer background block not found in scripts/linux-container-run.sh")
+    return match[0]
+  })()
+
+  function launch(ids: string[] | null, mux = "screen") {
+    const result = spawnSync(
+      "bash",
+      [
+        "-c",
+        `target_launch_args=(); ${block}printf '%s|' "\${target_launch_args[@]}" "\${TERMINFO_OUTER_BACKGROUND:-none}"`,
+      ],
+      { env: { ...process.env, TERMINFO_MUX_KIND: mux, TERMINFO_PROBE_IDS: ids ? JSON.stringify(ids) : "" } },
+    )
+    expect(String(result.stderr ?? "")).toBe("")
+    return String(result.stdout)
+  }
+
+  const question = "extensions.osc11-bg-color"
+  const stack = ["modes.xtpushcolors", "modes.xtpopcolors"]
+  const own = "-o|background=#102a43|1010/2a2a/4343|"
+
+  it.each([[[question, ...stack]], [[question]], [stack], [[stack[0]!]]])("gives Kitty the color for %j", (ids) => {
+    expect(launch(ids)).toBe(own)
+  })
+
+  it.each([[[question, "modes.focus-tracking"]], [[]], [null]])("keeps Kitty's own black for %j", (ids) => {
+    expect(launch(ids)).toMatch(/^\|?none\|$/)
+  })
+
+  it("keeps Kitty's own black without a multiplexer", () => {
+    expect(launch([question], "")).toMatch(/^\|?none\|$/)
+  })
+})
+
 /** A run whose selection called no capture callback carries no frame. That is a fact about the
  * run, not a failure of it (27875): the launcher records "no frame captured" and carries the run,
  * instead of aborting on a bare `jq -er` exit 2 that named nothing. */
@@ -1378,7 +1443,7 @@ esac`,
   it.each([
     ["bogus", "default", "default", "Unknown target"],
     ["kitty", "unknown", "default", "Kitty takes --preset baseline|current"],
-    ["xterm", "baseline", "default", "xterm has only the default preset"],
+    ["xterm", "baseline", "default", "xterm takes --preset default|trace"],
     ["kitty", "current", "unknown", "Unknown clipboard profile"],
   ])("refuses invalid target/preset/profile %s/%s/%s before preparing a run", (target, preset, profile, error) => {
     const result = spawnSync(
@@ -1490,6 +1555,28 @@ function pasteRebinding(args: readonly string[]): string | null {
   return result.status === 0 ? result.stdout.trim() : null
 }
 
+it("limits Ghostty PRIMARY to direct default 1.4.0 shell mark reads", () => {
+  const source = readFileSync(launcher, "utf8")
+  const start = source.indexOf('  if [[ "$target_id" == xterm || ( "$target_id" == ghostty')
+  const guard = source.slice(start, source.indexOf("    primary_path=", start))
+  const owns = (id: string, version = "1.4.0", profile = "default", mux = "", app = "ghostty") => {
+    const result = spawnSync("bash", ["-uc", guard + "echo yes; else echo no; fi"], {
+      env: { target_id: app, target_version: version, TERMINFO_CLIPBOARD_PROFILE: profile,
+        TERMINFO_MUX_KIND: mux, selected_ids: JSON.stringify(["sgr.bold", "extensions." + id]) },
+      encoding: "utf8",
+    })
+    expect(result.status, result.stderr).toBe(0)
+    return result.stdout.trim()
+  }
+  for (const mark of ["a", "b", "c", "p"]) expect(owns("osc133-" + mark)).toBe("yes")
+  expect(owns("osc133-d")).toBe("no")
+  expect(owns("osc633-p")).toBe("no")
+  expect(owns("osc133-a", "1.3.1")).toBe("no")
+  expect(owns("osc133-a", "1.4.0", "allow")).toBe("no")
+  expect(owns("osc133-a", "1.4.0", "default", "tmux")).toBe("no")
+  expect(owns("clipboard-paste", "411", "default", "", "xterm")).toBe("yes")
+})
+
 // #32164 (@cto 8b9eb7c0): an xterm run owns PRIMARY for Shift+Insert, so the launcher refuses any argument that
 // could rebind that paste. The default launch and 33119's read-allowed -xrm must pass the same check they run under.
 describe("xterm paste route launch arguments", () => {
@@ -1524,7 +1611,8 @@ describe("private finite launch arguments", () => {
     ["wezterm", "zellij", "wezterm has only the default preset"],
     ["wezterm", "tmux", "wezterm has only the default preset"],
     ["xterm", "tmux", "xterm has only the default preset"],
-    ["ghostty", "tmux", "Owned Linux mux outer must be Kitty, WezTerm or xterm; got ghostty for tmux"],
+    ["ghostty", "tmux", "ghostty has only the default preset"],
+    ["ghostty", "zellij", "Owned Linux mux outer must be Kitty, WezTerm, xterm, or Ghostty for tmux; got ghostty for zellij"],
   ])("validates %s as the outer for %s before image work", (target, mux, message) => {
     const result = spawnSync(
       "bash",
@@ -1948,7 +2036,7 @@ describe("xterm rendering is pinned AND RECORDED so a repaint is byte-exact (#28
     const start = source.indexOf("\n    xterm)")
     if (start < 0) throw new Error("xterm case not found in scripts/linux-container-run.sh")
     const xtermCase = source.slice(start, source.indexOf("parse_version", start))
-    expect(xtermCase).toContain("-fa 'DejaVu Sans Mono'")
+    expect(xtermCase).toContain("xterm_font='DejaVu Sans Mono'")
     expect(xtermCase).toContain("-fs 16 -geometry 100x30")
     expect(xtermCase).toContain("-xrm 'Xft.antialias: false'")
     // The pin must be RECORDED, not only applied: the run's context states it so an old run (which
@@ -1972,6 +2060,39 @@ describe("xterm rendering is pinned AND RECORDED so a repaint is byte-exact (#28
 })
 
 /**
+ * @failure xterm's ligature test ran in a font without ligatures and could decide nothing (#34529), or another xterm
+ *   picture changes its font.
+ * @level l1
+ * @consumer The Linux xterm launcher.
+ */
+it("gives xterm a font with ligatures only for the ligature test alone", () => {
+  const ids = ["extensions.font-ligatures"]
+  const plain = launchArgs("xterm", [], "414")
+  expect(plain[plain.indexOf("-fa") + 1]).toBe("DejaVu Sans Mono")
+  expect(launchArgs("xterm", [...ids, "sgr.bold"], "414")).toEqual(plain)
+  expect(launchArgs("xterm", ids, "414")).toEqual(
+    plain.map((arg) => (arg === "DejaVu Sans Mono" ? "JetBrains Mono" : arg)),
+  )
+})
+
+/**
+ * @failure Kitty's overlay obscures held rows or is disabled in an unrelated launch.
+ * @level l1
+ * @consumer The Linux Kitty launcher.
+ */
+it("hides Kitty's scrollbar only for the direct held-output measurement", () => {
+  const ids = ["scrollback.viewport-hold-output"]
+  const plain = launchArgs("kitty", [], "0.51.1")
+  expect(plain).not.toContain("scrollbar=never")
+  expect(launchArgs("kitty", ids, "0.51.1")).toEqual([...plain, "-o", "scrollbar=never"])
+  expect(launchArgs("kitty", [...ids, "sgr.bold"], "0.51.1")).toEqual(plain)
+  expect(launchArgs("kitty", ids, "0.51.2")).toEqual(plain)
+  expect(launchArgs("kitty", ids, "0.51.1", "allow")).toEqual(plain)
+  expect(launchArgs("kitty", ids, "0.51.1", "default", "baseline")).toEqual(plain)
+  expect(launchArgs("kitty", ids, "0.51.1", "default", "current", "tmux")).not.toContain("scrollbar=never")
+})
+
+/**
  * @failure ghostty launched with its shipped antialias and padding: the rendering pin #28829 needs for a
  *   byte-exact repaint is left open, and the run's observed.json says "terminal-default" so a capture
  *   cannot tell which rendering it was taken under.
@@ -1987,6 +2108,23 @@ describe("xterm rendering is pinned AND RECORDED so a repaint is byte-exact (#28
  */
 describe("the Linux Ghostty launch records its config files and refuses a rebinding one (#37249)", () => {
   const source = readFileSync(launcher, "utf8")
+  it("hides the overlay only for the five history probes and their final calibration check", () => {
+    const ids = [
+      "scrollback.accumulate",
+      "scrollback.total-lines",
+      "scrollback.alt-screen",
+      "scrollback.viewport-hold-output",
+      "erase.screen.scrollback",
+      "sgr.bold",
+    ]
+    const ordinary = launchArgs("ghostty")
+    expect(ordinary).not.toContain("--scrollbar=never")
+    expect(launchArgs("ghostty", ids)).toEqual([...ordinary, "--scrollbar=never"])
+    expect(launchArgs("ghostty", ids.slice(0, 5))).toEqual(ordinary)
+    expect(launchArgs("ghostty", [...ids, "extensions.osc720-scroll-up"])).toEqual(ordinary)
+    expect(launchArgs("ghostty", ids, "1.4.1")).toEqual(ordinary)
+    expect(launchArgs("ghostty", ids, "1.4.0", "allow")).toEqual(ordinary)
+  })
   const helper = /^ {2}record_ghostty_config\(\) \{\n[\s\S]*?\n {2}\}\n/mu.exec(source)?.[0]
   const run = (files: Record<string, string>, args: string[] = []) => {
     const dir = mkdtempSync(join(tmpdir(), "ghostty-config-"))
@@ -2441,6 +2579,19 @@ describe("mux profile configs", () => {
     expect(readFileSync(launcher, "utf8")).toContain(
       'tmux_config_content "${TERMINFO_MUX_PROFILE:-default}" > "$mux_config"',
     )
+  })
+
+  // #34529: Zellij answers a program that asks for the clipboard only with an option that it ships off.
+  it("starts Zellij with exactly the declared bytes of its clipboard-read profile, and no other multiplexer", () => {
+    const content = (profile: string) =>
+      spawnSync("bash", ["-c", 'source "$1"; zellij_config_content "$2"', "_", launcher, profile], { encoding: "utf8" })
+    const declared = MUX_PROFILE_CONFIG_FILES[ZELLIJ_CLIPBOARD_READ_CONFIG]!
+    expect(muxProfileConfig("zellij", "clipboard-read")).toMatchObject({ status: 0, stdout: ZELLIJ_CLIPBOARD_READ_CONFIG })
+    expect(content("clipboard-read")).toMatchObject({ status: 0, stdout: declared.content })
+    expect(content("default").stdout).toBe("show_startup_tips false\nshow_release_notes false\n")
+    expect(declared.mux).toBe("zellij")
+    expect(muxProfileConfig("herdr", "clipboard-read").status).toBe(2)
+    expect(readFileSync(launcher, "utf8")).toContain('zellij_config_content "${TERMINFO_MUX_PROFILE:-default}" > "$mux_config"')
   })
 
   // #33995: tmux reads a bare option line as a command name, ignores it, and starts with set-titles off — which is
@@ -2952,7 +3103,7 @@ exit 2
         "selection_env=(); grace_env=(); rootless_env=()",
         '[[ -z "$rootless_host_uid" ]] || rootless_env=(--env "TERMINFO_ROOTLESS_HOST_UID=$rootless_host_uid")',
         'raw=/tmp/raw prep=/tmp/prep run_id=aaa image_id=sha256:img clipboard_profile=default mux_kind="" mux_profile=default',
-        'target_id=screen preset=current target_binary=/bin/screen target_version=5.0.0 source_url=u source_sri=s target_source_archive=a proof_kind="" proof_nar_sri="" proof_revision="" non_default_setting_declaration=""',
+        'target_id=screen preset=current target_binary=/bin/screen target_version=5.0.0 source_url=u source_sri=s target_source_archive=a proof_kind="" proof_nar_sri="" proof_revision="" non_default_setting_declaration="" theme_files_declaration="{}"',
         createBlock,
       ].join("\n")
       const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` }
@@ -3077,4 +3228,142 @@ it("herdr mux arm configures zero-chrome full-window pane and focuses w1 before 
     expect(arm).toContain(required)
   }
   expect(arm).not.toContain("awk ")
+})
+
+// @failure Direct Alacritty or Ghostty runs lack the xdg-open link recorder on PATH for extensions.osc8, or unrelated runs install it (#34529 Piece 86).
+// @level l1
+// @consumer scripts/linux-container-run.sh direct link recorder setup.
+it("installs the xdg-open link recorder only for direct Alacritty and Ghostty runs that include extensions.osc8", () => {
+  const dir = mkdtempSync(join(tmpdir(), "link-recorder-"))
+  try {
+    const res = spawnSync(
+      "bash",
+      [
+        "-c",
+        `source "$1"
+        needs_direct_link_recorder alacritty "" '["extensions.osc8"]' && echo alacritty-osc8=yes
+        needs_direct_link_recorder ghostty "" null && echo ghostty-all=yes
+        needs_direct_link_recorder alacritty "" '["sgr.bold"]' || echo alacritty-other=no
+        needs_direct_link_recorder kitty "" '["extensions.osc8"]' || echo kitty=no
+        needs_direct_link_recorder alacritty tmux '["extensions.osc8"]' || echo mux=no
+        setup_link_recorder "$2"
+        printf 'record=%s\\n' "$TERMINFO_LINK_RECORD"
+        printf 'empty=%s\\n' "$(wc -c < "$TERMINFO_LINK_RECORD" | tr -d ' ')"
+        PATH="$2/link-recorder:$PATH" xdg-open "https://example.com/ok"
+        cat "$TERMINFO_LINK_RECORD"`,
+        "--",
+        launcher,
+        dir,
+      ],
+      { encoding: "utf8" },
+    )
+    expect(res.status).toBe(0)
+    expect(res.stdout).toBe(
+      [
+        "alacritty-osc8=yes",
+        "ghostty-all=yes",
+        "alacritty-other=no",
+        "kitty=no",
+        "mux=no",
+        `record=${dir}/opened-links.txt`,
+        "empty=0",
+        "https://example.com/ok",
+        "",
+      ].join("\n"),
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// @failure Noto Color Emoji leaks into unrelated runs or fails silently when fc-match cannot find it (#34529 Piece 86 B).
+// @level l1
+// @consumer scripts/linux-container-run.sh emoji fontconfig activation and flake.nix default FONTCONFIG_FILE.
+it("enables Noto Color Emoji fontconfig only for direct Kitty, xterm, and Alacritty runs selecting text.wide.emoji-flags alone", () => {
+  const dir = mkdtempSync(join(tmpdir(), "emoji-fontconfig-"))
+  const binDir = join(dir, "bin")
+  mkdirSync(binDir)
+  const fakeFont = join(dir, "NotoColorEmoji.ttf")
+  writeFileSync(fakeFont, "fake-ttf-bytes")
+  const emojiConf = join(dir, "emoji-fonts.conf")
+  writeFileSync(emojiConf, "<fontconfig/>")
+  const fakeFcMatch = join(binDir, "fc-match")
+  writeFileSync(
+    fakeFcMatch,
+    `#!/usr/bin/env bash
+if [[ "\${FAKE_FC_MISSING:-}" == 1 ]]; then
+  printf 'DejaVu Sans Mono|/fake/dejavu.ttf\\n'
+else
+  printf 'Noto Color Emoji|%s\\n' ${JSON.stringify(fakeFont)}
+fi
+`,
+  )
+  chmodSync(fakeFcMatch, 0o755)
+  try {
+    const res = spawnSync(
+      "bash",
+      [
+        "-c",
+        `source "$1"
+        for t in kitty xterm alacritty; do
+          needs_emoji_fontconfig "$t" "" '["text.wide.emoji-flags"]' && echo "$t-only=yes"
+        done
+        needs_emoji_fontconfig kitty "" '["text.wide.emoji-flags","sgr.bold"]' || echo two-rows=no
+        needs_emoji_fontconfig kitty "" null || echo all-rows=no
+        needs_emoji_fontconfig ghostty "" '["text.wide.emoji-flags"]' || echo ghostty=no
+        needs_emoji_fontconfig kitty tmux '["text.wide.emoji-flags"]' || echo mux=no
+        export PATH="$2:$PATH"
+        export TERMINFO_EMOJI_FONTCONFIG="$3"
+        export TERMINFO_EMOJI_FONT_VERSION="2.051"
+        activate_emoji_fontconfig "$4"
+        printf 'conf=%s\\n' "$FONTCONFIG_FILE"
+        jq -r '"\\(.family) \\(.version)"' "$4/emoji-font.json"`,
+        "--",
+        launcher,
+        binDir,
+        emojiConf,
+        dir,
+      ],
+      { encoding: "utf8" },
+    )
+    expect(res.status).toBe(0)
+    expect(res.stdout).toBe(
+      [
+        "kitty-only=yes",
+        "xterm-only=yes",
+        "alacritty-only=yes",
+        "two-rows=no",
+        "all-rows=no",
+        "ghostty=no",
+        "mux=no",
+        `conf=${emojiConf}`,
+        "Noto Color Emoji 2.051",
+        "",
+      ].join("\n"),
+    )
+    const fail = spawnSync(
+      "bash",
+      [
+        "-c",
+        `source "$1"
+        export PATH="$2:$PATH" FAKE_FC_MISSING=1 TERMINFO_EMOJI_FONTCONFIG="$3" TERMINFO_EMOJI_FONT_VERSION="2.051"
+        activate_emoji_fontconfig "$4"`,
+        "--",
+        launcher,
+        binDir,
+        emojiConf,
+        dir,
+      ],
+      { encoding: "utf8" },
+    )
+    expect(fail.status).toBe(2)
+    expect(fail.stderr).toContain("Noto Color Emoji not found")
+
+    const flake = readFileSync(join(dirname(launcher), "..", "flake.nix"), "utf8")
+    expect(flake).toContain('"FONTCONFIG_FILE=${frameFontconfig}"')
+    expect(flake).toContain('"TERMINFO_EMOJI_FONTCONFIG=${frameFontconfigWithEmoji}"')
+    expect(flake).toContain('mode="append_last" binding="weak"><string>Noto Color Emoji</string>')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

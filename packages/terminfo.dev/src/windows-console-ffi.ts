@@ -13,11 +13,13 @@
  * The byte offsets are the CONSOLE_SCREEN_BUFFER_INFO layout: dwSize at 0, dwCursorPosition at 4,
  * wAttributes at 8, then the SMALL_RECT srWindow at 10 (left, top, right, bottom; four int16s).
  */
-import { INVALID_HANDLE_VALUE, loadKernel32, type Kernel32 } from "./windows-kernel32.ts"
+import { hasWindowsKernel32Ffi, INVALID_HANDLE_VALUE, loadKernel32, type Kernel32 } from "./windows-kernel32.ts"
 import type { ConsoleGeometry } from "./windows-console-geometry.ts"
 
 /** The console screen buffer info, as the two windows the collector needs. */
 export const CSBI_BYTES = 32
+const BUFFER_ROWS = 2
+const CURSOR_ROW = 6
 const SR_WINDOW_LEFT = 10
 const SR_WINDOW_TOP = 12
 const SR_WINDOW_RIGHT = 14
@@ -27,6 +29,19 @@ const GENERIC_READ_WRITE = 0xc0000000
 const FILE_SHARE_READ_WRITE = 3
 const OPEN_EXISTING = 3
 
+/** Read the actual stdin used by the raw lease. A fresh CONIN$ handle could mask redirection. */
+export function readConsoleInputMode({ symbols, ptr }: Kernel32 = loadKernel32()): number {
+  const handle = symbols.GetStdHandle((-10 >>> 0) as never) // STD_INPUT_HANDLE is a DWORD
+  if (handle === INVALID_HANDLE_VALUE)
+    throw new Error(`GetStdHandle(stdin) failed with error ${symbols.GetLastError()}`)
+  if (handle === 0n) throw new Error("GetStdHandle returned no stdin")
+  const mode = Buffer.alloc(4)
+  if (!symbols.GetConsoleMode(handle as never, ptr(mode) as never)) {
+    throw new Error(`GetConsoleMode(stdin) failed with error ${symbols.GetLastError()}`)
+  }
+  return mode.readUInt32LE()
+}
+
 /** The visible window's edges, in the console buffer's own 0-based coordinates — what
  * ReadConsoleOutputW takes as its read region. */
 export interface ConsoleWindowRect {
@@ -34,6 +49,12 @@ export interface ConsoleWindowRect {
   readonly top: number
   readonly right: number
   readonly bottom: number
+}
+
+/** The window with the buffer it moves over: the buffer's height and the cursor's row in it. */
+export interface ConsolePosition extends ConsoleWindowRect {
+  readonly bufferRows: number
+  readonly cursorRow: number
 }
 
 /** Decode a CSBI read into its window rectangle. Both window reads start here, so the offsets are
@@ -53,13 +74,6 @@ export function decodeConsoleWindowRect(bytes: Uint8Array): ConsoleWindowRect {
     )
   }
   return { left, top, right, bottom }
-}
-
-/** Decode a CSBI read into the console's visible window. Pure, so the mapping is testable where
- * the console is not: the two geometries measured on the hosted runner are its fixtures. */
-export function decodeConsoleScreenBufferInfo(bytes: Uint8Array): ConsoleGeometry {
-  const { left, top, right, bottom } = decodeConsoleWindowRect(bytes)
-  return { cols: right - left + 1, rows: bottom - top + 1 }
 }
 
 /** This process's own console window handle — the identity a re-read is checked against. It is
@@ -266,13 +280,22 @@ export async function writeConsoleCellsRaw(text: string, kernel?: Kernel32): Pro
 
 /** Open this process's CONOUT$ and read the visible window off it. */
 export async function readWindowsConsoleGeometry(kernel?: Kernel32): Promise<ConsoleGeometry> {
+  const { left, top, right, bottom } = await readWindowsConsolePosition(kernel)
+  return { cols: right - left + 1, rows: bottom - top + 1 }
+}
+
+export async function readWindowsConsolePosition(kernel?: Kernel32): Promise<ConsolePosition> {
   return withConsoleOutputHandle((handle, { symbols, ptr }) => {
     const info = Buffer.alloc(CSBI_BYTES)
     if (symbols.GetConsoleScreenBufferInfo(handle as never, ptr(info) as never) === 0) {
       const code = symbols.GetLastError()
       throw new Error(`GetConsoleScreenBufferInfo failed with error ${String(code)}`)
     }
-    return decodeConsoleScreenBufferInfo(info)
+    return {
+      ...decodeConsoleWindowRect(info),
+      bufferRows: info.readInt16LE(BUFFER_ROWS),
+      cursorRow: info.readInt16LE(CURSOR_ROW),
+    }
   }, kernel)
 }
 
@@ -309,4 +332,77 @@ export function writeConsoleTitle(title: string, kernel?: Kernel32): void {
   if (symbols.SetConsoleTitleW(ptr(units) as never) === 0) {
     throw new Error(`SetConsoleTitleW failed with error ${String(symbols.GetLastError())}`)
   }
+}
+
+/** Win32 LOCALE_NAME_MAX_LENGTH (winnls.h): maximum BCP-47 locale name length in UTF-16 units, including NUL. */
+export const LOCALE_NAME_MAX_LENGTH = 85
+/** Win32 CP_UTF8: console output code page for UTF-8. */
+export const UTF8_CODE_PAGE = 65001
+
+export interface WindowsLocaleReading {
+  /** `<languageTag>.UTF-8` only when both a valid language tag and code page 65001 were read; otherwise null (open). */
+  readonly locale: string | null
+  readonly languageTag: string | null
+  readonly outputCodePage: number | null
+  readonly reason?: string
+}
+
+/**
+ * Read the Windows machine's own user default locale name and console output code page without modifying either
+ * (#34529 Piece 71). Any unreadable or non-UTF-8 reading returns `locale: null` with a named reason so callers keep
+ * the row open rather than inventing a setting.
+ */
+export function readWindowsOsLocale(kernel?: Kernel32): WindowsLocaleReading {
+  if (!kernel && !hasWindowsKernel32Ffi()) {
+    return {
+      locale: null,
+      languageTag: null,
+      outputCodePage: null,
+      reason: "kernel32 FFI is unavailable to read the Windows OS locale and console code page",
+    }
+  }
+  const { symbols, ptr } = kernel ?? loadKernel32()
+  const units = Buffer.alloc(LOCALE_NAME_MAX_LENGTH * 2)
+  symbols.SetLastError(0 as never)
+  const length = symbols.GetUserDefaultLocaleName(ptr(units) as never, LOCALE_NAME_MAX_LENGTH as never)
+  let languageTag: string | null = null
+  let tagReason: string | undefined
+  if (length <= 0) {
+    const code = symbols.GetLastError()
+    tagReason = `GetUserDefaultLocaleName failed with error ${String(code)}`
+  } else if (length === 1 || length > LOCALE_NAME_MAX_LENGTH) {
+    tagReason = `GetUserDefaultLocaleName returned invalid length ${String(length)}`
+  } else {
+    const decoded = units.toString("utf16le", 0, (length - 1) * 2).replace(/\0+$/, "")
+    if (!/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(decoded)) {
+      tagReason = `GetUserDefaultLocaleName returned unexpected tag ${JSON.stringify(decoded)}`
+    } else {
+      languageTag = decoded
+    }
+  }
+
+  symbols.SetLastError(0 as never)
+  const cp = symbols.GetConsoleOutputCP()
+  let outputCodePage: number | null = null
+  let cpReason: string | undefined
+  if (!Number.isSafeInteger(cp) || cp <= 0) {
+    const code = symbols.GetLastError()
+    cpReason = `GetConsoleOutputCP failed with error ${String(code)}`
+  } else {
+    outputCodePage = cp
+  }
+
+  if (languageTag === null || outputCodePage === null) {
+    const reason = [tagReason, cpReason].filter(Boolean).join("; ")
+    return { locale: null, languageTag, outputCodePage, reason }
+  }
+  if (outputCodePage !== UTF8_CODE_PAGE) {
+    return {
+      locale: null,
+      languageTag,
+      outputCodePage,
+      reason: `Windows console output code page is ${String(outputCodePage)}, not ${String(UTF8_CODE_PAGE)} (UTF-8), for languageTag=${languageTag}`,
+    }
+  }
+  return { locale: `${languageTag}.UTF-8`, languageTag, outputCodePage }
 }

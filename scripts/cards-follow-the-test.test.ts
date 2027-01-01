@@ -480,4 +480,104 @@ describe("the result box finds its step", () => {
     const shown = steps.filter((step) => step.code).map((step) => step.words)
     expect(steps[effectStepIndex(featureId, steps, judgedStepIndex(steps))]?.words).toBe(shown[at])
   })
+
+  // Piece 95 (#34529): Warp's own debug log decides OSC 5522 as unhandled; the card must speak of OSC 5522
+  // rather than misreading the sibling DECRPM mode 2026 reply as "mode 5522 is off".
+  it("says Warp doesn’t handle OSC 5522 when Warp's debug log decides the row", () => {
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc5522-clipboard",
+      featureName: "OSC 5522 Clipboard",
+      shortSubjectName: "Warp",
+      subjectKind: "term",
+      assertionType: "buffer_state",
+      reason: "Warp's own debug log (RUST_LOG=warp_terminal::model::ansi=debug) lists the command as unhandled.",
+      exchange: {
+        status: "unsupported",
+        evidence: [],
+        events: [
+          { kind: "query", sequence: "\x1b[?5522$p\x1b[c", raw: "\x1b[?62c" },
+          { kind: "query", sequence: "\x1b[?2026$p\x1b[c", raw: "\x1b[?2026;2$y\x1b[?62c", match: ["\x1b[?2026;2$y"] },
+        ],
+        assertions: [
+          {
+            kind: "negative",
+            expected: "Warp's own log does not list the command as unknown",
+            observed: '{"source":"Warp","commands":[{"body":"5522;type=read;Lg==","bel":"FAIL","st":"FAIL"}]}',
+          },
+        ],
+      },
+    } as never)
+    expect(model.expected).toEqual({
+      words: "Warp handles OSC 5522",
+      codeNote: "Its log doesn’t call the command unhandled",
+    })
+    expect(model.received?.words).toBe("Warp doesn’t handle OSC 5522")
+    expect(model.verdict).toEqual({ tone: "no", text: "Warp doesn’t handle OSC 5522." })
+  })
+
+  // Piece 97 (#34529): Warp dual-screen 1002/1003 No cards say what works (second screen only), and Warp 133 A/B/P
+  // reviewed Untestable cards show the plain shell-prompt sentence.
+  it.each([
+    [
+      "input.button-event-mouse",
+      "Button-event mouse (1002)",
+      "Warp reports button-held drags on both the normal screen and the second screen",
+      "Dragging the mouse is reported on the normal screen and on the second screen",
+    ],
+    [
+      "modes.mouse-all",
+      "All-motion mouse (1003)",
+      "Warp reports buttonless mouse moves on both the normal screen and the second screen",
+      "Every mouse move is reported on the normal screen and on the second screen",
+    ],
+  ] as const)("says Warp reports moves only on the second screen for %s", (featureId, featureName, check, expected) => {
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId,
+      featureName,
+      shortSubjectName: "Warp",
+      subjectKind: "term",
+      assertionType: "input_bytes",
+      reason: "Warp reports these moves only while a program uses the second screen.",
+      exchange: {
+        status: "unsupported",
+        evidence: [],
+        events: [],
+        assertions: [{ kind: "negative", expected: check, observed: "{}" }],
+      },
+    } as never)
+    expect(model.expected?.words).toBe(expected)
+    expect(model.received?.words).toBe("Warp reports these moves only while a program uses the second screen")
+    expect(model.verdict).toEqual({
+      tone: "no",
+      text: "Warp reports these moves only while a program uses the second screen.",
+    })
+  })
+
+  it("shows the reviewed shell-prompt sentence for Warp 133 A/B/P Untestable cards", async () => {
+    const { classifyUntestableCause } = await import("../docs/data/run-trace.ts")
+    const { appSemanticDeclarations } = await import("../packages/terminfo.dev/src/app-semantic-state.ts")
+    const decls = appSemanticDeclarations({
+      kind: "term",
+      id: "warp",
+      version: "v0.2026.12.09.08.19.stable_01",
+      os: "macos",
+    })
+    for (const featureId of ["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-p"] as const) {
+      const cause = classifyUntestableCause(featureId, "term", decls[featureId])
+      expect(cause, featureId).toBe("warp-prompt-mark-shell-only")
+      const model = buildCardModel({
+        status: "untestable",
+        featureId,
+        featureName: featureId,
+        shortSubjectName: "Warp",
+        subjectKind: "term",
+        untestableCause: cause,
+      } as never)
+      expect(model.closing, featureId).toBe(
+        "Warp reads this mark only in the shell's own prompt, not from a running program.",
+      )
+    }
+  })
 })

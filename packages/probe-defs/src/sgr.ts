@@ -1,7 +1,9 @@
 import { sourceNow } from "./source-clock.ts"
 import { MUX_OUTER_REVERSE_VIDEO_ROW, MUX_OUTER_UNDERLINE_COLOUR_ROWS, withMuxOuterRows } from "./mux-outer-rows.ts"
+import { throughTmux } from "./tmux-client.ts"
 import type {
   CaptureCells,
+  MuxOuterImageContext,
   ObservationFrame,
   ProbeDefinition,
   ProbeCallbackResult,
@@ -33,6 +35,7 @@ import {
   declaredUntestableResult,
   withUnhandledSgrReport,
 } from "./helpers.ts"
+import { decidedOn } from "./deciding-calls.ts"
 import { BLINK_CLASS_MAX_PERIOD_MS, BLINK_CLASS_MIN_PERIOD_MS, uncoveredBlinkPeriod } from "./blink-coverage.ts"
 import { kittyWait } from "./kitty-capture.ts"
 import { captureRegionCallbackResult, cropPositionRefusal } from "./region-readback.ts"
@@ -125,6 +128,10 @@ export interface BlinkWitness {
   halfPeriodMs?: number
   /** A 50%-duty period of the declared class these capture times leave unseen at some phase (blink-coverage.ts). */
   uncoveredPeriodMs?: number
+  /** When both start and end times of each capture are recorded (#34529), any period missed by the start times. */
+  uncoveredStartPeriodMs?: number
+  /** When both start and end times of each capture are recorded (#34529), any period missed by the end times. */
+  uncoveredEndPeriodMs?: number
 }
 
 export type BlinkSeriesVerdict =
@@ -149,10 +156,13 @@ export type BlinkSeriesVerdict =
 export function blinkSeriesDecision(input: {
   styled: readonly string[]
   plain: readonly string[]
+  /** End time of each capture (after screencapture). */
   capturedAt: readonly number[]
+  /** Optional start time of each capture (before screencapture, #34529). When present, a negative needs coverage on BOTH. */
+  captureStartedAt?: readonly number[]
   focusQualified: boolean
 }): BlinkSeriesVerdict {
-  const { styled, plain, capturedAt, focusQualified } = input
+  const { styled, plain, capturedAt, captureStartedAt, focusQualified } = input
   const gaps: number[] = []
   const transitionAt: number[] = []
   for (let index = 1; index < capturedAt.length; index++) {
@@ -183,17 +193,38 @@ export function blinkSeriesDecision(input: {
   if (fade) {
     return focusQualified ? { kind: "supported", witness } : { kind: "open", reason: "fade-focus", witness }
   }
-  if (styled.length < BLINK_MIN_FRAMES || witness.spanMs < BLINK_MIN_SPAN_MS) {
+  const startFirst = captureStartedAt?.[0]
+  const startLast = captureStartedAt?.at(-1)
+  const startSpanMs =
+    captureStartedAt === undefined
+      ? undefined
+      : captureStartedAt.length === styled.length && startFirst !== undefined && startLast !== undefined
+        ? startLast - startFirst
+        : -1
+  if (
+    styled.length < BLINK_MIN_FRAMES ||
+    witness.spanMs < BLINK_MIN_SPAN_MS ||
+    (startSpanMs !== undefined && startSpanMs < BLINK_MIN_SPAN_MS)
+  ) {
     return { kind: "open", reason: "capture-too-slow", witness }
   }
   // A bounded gap does not establish phase coverage: samples whose phases lock to a period see one state
   // throughout (#34549). A negative needs every member of the declared class to show a return.
-  const uncovered = uncoveredBlinkPeriod(capturedAt)
-  if (uncovered !== undefined) {
+  // When both start and end times of each capture are recorded (#34529, @cpo/term 994b9426), the picture
+  // may have been taken anywhere inside [captureStartedAt, capturedAt], so coverage must hold on BOTH.
+  const uncoveredEnd = uncoveredBlinkPeriod(capturedAt)
+  const uncoveredStart = captureStartedAt !== undefined ? uncoveredBlinkPeriod(captureStartedAt) : undefined
+  if (uncoveredEnd !== undefined || uncoveredStart !== undefined) {
+    const firstUncovered = uncoveredEnd ?? uncoveredStart!
     return {
       kind: "open",
       reason: "phase-uncovered",
-      witness: { ...witness, uncoveredPeriodMs: Math.round(uncovered * 1000) / 1000 },
+      witness: {
+        ...witness,
+        uncoveredPeriodMs: Math.round(firstUncovered * 1000) / 1000,
+        ...(uncoveredStart !== undefined ? { uncoveredStartPeriodMs: Math.round(uncoveredStart * 1000) / 1000 } : {}),
+        ...(uncoveredEnd !== undefined ? { uncoveredEndPeriodMs: Math.round(uncoveredEnd * 1000) / 1000 } : {}),
+      },
     }
   }
   if (transitionAt.length <= 1) return { kind: "negative-decidable", witness }
@@ -206,7 +237,10 @@ export function blinkSeriesDecision(input: {
  * fresh literal input and a changed handled repaint on row 2; the subject-aware finalizer keeps
  * mux negatives pending.
  */
-async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): Promise<ProbeCallbackResult> {
+async function blinkCapture(
+  ctx: TermProbeSource,
+  fixture: SgrCaptureFixture,
+): Promise<ProbeCallbackResult & { effectSeen?: boolean }> {
   const capture = ctx.capture
   if (!capture) throw new Error("sgr.blink: SGR pixel capture requires a capture callback")
   const { sequence, sample, row, col } = fixture
@@ -214,6 +248,7 @@ async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): P
   const plainCells = { top: 1, left: col, bottom: 1, right: col + sample.length - 1 }
   const paintCells = { top: 2, left: col, bottom: 2, right: col + sample.length - 1 }
   const geometry = ctx.captureGeometry?.geometry
+  const scheduled = ctx.captureDuringSettle && !ctx.mux && !ctx.insideMultiplexer
   const shoot = (
     role: "control" | "target",
     label: string,
@@ -227,6 +262,9 @@ async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): P
             role,
             label,
             cells,
+            // Only the timed pair has its own schedule. Static text and the separate
+            // repaint control keep their normal settle. Grade the actual frame times.
+            ...(scheduled && role === "target" && controlCells && { settleMs: 0 }),
             ...(controlCells ? { controlCells } : {}),
             ...(keepClear !== undefined && keepClear.length > 0 ? { keepClear } : {}),
             pixelGeometry: geometry,
@@ -294,19 +332,49 @@ async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): P
   }> = []
   // #30932 S2: the schedule reads the source's clock, so the recorder keeps it and a replay asks for the same samples.
   const start = sourceNow(ctx)
-  for (const offsetMs of BLINK_SAMPLE_OFFSETS_MS) {
-    const wait = start + offsetMs - sourceNow(ctx)
-    if (wait > 0) await kittyWait(wait)
-    const invokedMs = sourceNow(ctx) - start
-    const styled = await shoot(
-      "target",
-      `sgr.blink styled text, sample requested at +${String(offsetMs)} ms`,
-      styledCells,
-      plainCells,
-      [paintCells],
+  if (ctx.captureSeries && geometry && !ctx.mux && !ctx.insideMultiplexer) {
+    const seriesFrames = await ctx.captureSeries(
+      BLINK_SAMPLE_OFFSETS_MS.map((offsetMs) => ({
+        offsetMs,
+        request: {
+          role: "target" as const,
+          label: `sgr.blink styled text, sample requested at +${String(offsetMs)} ms`,
+          cells: styledCells,
+          controlCells: plainCells,
+          keepClear: [paintCells],
+          pixelGeometry: geometry,
+        },
+      })),
     )
-    const plain = geometry ? plainFrameOf(styled, `Plain line, sample requested at +${String(offsetMs)} ms`) : undefined
-    samples.push({ offsetMs, invokedMs, styled, ...(plain ? { plain } : {}) })
+    if (seriesFrames.length !== BLINK_SAMPLE_OFFSETS_MS.length) {
+      throw new Error(
+        `sgr.blink: series capture returned ${String(seriesFrames.length)} frames; expected ${String(BLINK_SAMPLE_OFFSETS_MS.length)}`,
+      )
+    }
+    for (let index = 0; index < BLINK_SAMPLE_OFFSETS_MS.length; index++) {
+      const offsetMs = BLINK_SAMPLE_OFFSETS_MS[index]!
+      const styled = seriesFrames[index]!
+      const plain = plainFrameOf(styled, `Plain line, sample requested at +${String(offsetMs)} ms`)
+      const invokedMs = styled.captureStartedAt !== undefined ? styled.captureStartedAt - start : offsetMs
+      samples.push({ offsetMs, invokedMs, styled, ...(plain ? { plain } : {}) })
+    }
+  } else {
+    for (const offsetMs of BLINK_SAMPLE_OFFSETS_MS) {
+      const wait = start + offsetMs - sourceNow(ctx)
+      if (wait > 0) await kittyWait(wait)
+      const invokedMs = sourceNow(ctx) - start
+      const styled = await shoot(
+        "target",
+        `sgr.blink styled text, sample requested at +${String(offsetMs)} ms`,
+        styledCells,
+        plainCells,
+        [paintCells],
+      )
+      const plain = geometry
+        ? plainFrameOf(styled, `Plain line, sample requested at +${String(offsetMs)} ms`)
+        : undefined
+      samples.push({ offsetMs, invokedMs, styled, ...(plain ? { plain } : {}) })
+    }
   }
   if (ctx.input?.focusRoundTrip) {
     try {
@@ -319,11 +387,12 @@ async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): P
     !!focusBefore &&
     !!focusAfter &&
     focusBefore.ownedWindowId.length > 0 &&
-    focusBefore.helperWindowId.length > 0 &&
     focusBefore.ownedWindowId === focusAfter.ownedWindowId &&
-    focusBefore.helperWindowId === focusAfter.helperWindowId &&
+    // macOS opens a new helper window for each trip, so the two trips may name different helpers (#34529).
     [focusBefore, focusAfter].every(
       (reading) =>
+        reading.helperWindowId.length > 0 &&
+        reading.helperWindowId !== reading.ownedWindowId &&
         reading.focusedWindowIds[0] === reading.ownedWindowId &&
         reading.focusedWindowIds[1] === reading.helperWindowId &&
         reading.focusedWindowIds[2] === reading.ownedWindowId,
@@ -337,6 +406,7 @@ async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): P
   const timing = samples.map(({ offsetMs, invokedMs, styled, plain }) => ({
     requestedOffsetMs: offsetMs,
     invokedMs,
+    ...(styled.captureStartedAt !== undefined ? { styledCaptureStartedAt: styled.captureStartedAt } : {}),
     styledCapturedAt: styled.capturedAt,
     ...(plain ? { plainCapturedAt: plain.capturedAt } : {}),
   }))
@@ -437,10 +507,16 @@ async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): P
   }
   const styledDigests = styled.filter((digest): digest is string => digest !== undefined)
   const plainDigests = plain.filter((digest): digest is string => digest !== undefined)
+  const startTimes = timing.map((entry) => entry.styledCaptureStartedAt)
+  const hasStartTimes = startTimes.some((time) => time !== undefined)
+  if (hasStartTimes && startTimes.some((time) => time === undefined)) {
+    return inconclusive("Blink series frames must carry both start and end capture times on every sample", observed)
+  }
   const decision = blinkSeriesDecision({
     styled: styledDigests,
     plain: plainDigests,
     capturedAt: timing.map((entry) => entry.styledCapturedAt),
+    ...(hasStartTimes ? { captureStartedAt: startTimes as number[] } : {}),
     focusQualified,
   })
   const witness = decision.witness
@@ -566,9 +642,15 @@ async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): P
       paintObserved,
     )
   }
+  // Our own text switched on and off again: the same reading sees a line of text come and go.
+  ctx.write(`\x1b[0m\x1b[2;${String(col)}H${" ".repeat(sample.length)}\x1b[2;1H`)
+  const paintGone = await shoot("control", "Third-region text cleared again", paintCells, undefined, textRows)
+  frames.push(paintGone)
+  const effectSeen = frameDigests(paintGone).cells === beforeDigest
   const note = `${String(witness.frames)} styled samples changed ${String(witness.transitions)} times across measured ${String(spanMs)} ms (${gapsWording}) with focus, row-local input age ${String(keyAgeMs)} ms and a post-sampling handled repaint; no blink in this window. A blink slower than the measured span, or faster than the measured gaps could show, remains outside this bound.`
   return {
     pass: false,
+    effectSeen,
     response: paintObserved,
     criterionBranch: "sgr-blink-flat",
     tests: [
@@ -859,42 +941,13 @@ async function consumedSgr(
 }
 
 /**
- * Capture check for a reset sequence (SGR 39/49/59). The control renders the same XXYY run under
- * `controlPrefix` (empty for a plain default-color comparison, SGR 4 for an underlined default);
- * the target renders the setup value on XX and the reset on YY, so an ignored reset cannot look
- * identical to a supported one. Consumption alone never proves the visual reset.
+ * A reset sequence (SGR 39/49/59) in a run without pictures; with them, sgrTermReadback has its verdict before it
+ * gets here. Consumption alone never proves the visual reset.
  */
-async function consumedSgrReset(
-  ctx: TermProbeSource,
-  id: string,
-  setup: string,
-  reset: string,
-  controlPrefix = "",
-): Promise<ProbeCallbackResult> {
+async function consumedSgrReset(ctx: TermProbeSource, setup: string, reset: string): Promise<ProbeCallbackResult> {
   const encoding = sgrColourEncoding(setup)
   const prefix = encoding ? `SGR ${reset.slice(2, -1)} after setup ${encoding}; ` : ""
   const note = `${prefix}Cursor advance does not verify the reset rendered`
-  if (ctx.capture) {
-    const refusal = sgrCaptureTooSmall(
-      ctx,
-      encoding ? `${id}: selected ${encoding}; selected setup and reset bytes were not sent; fixture` : id,
-    )
-    if (refusal) return refusal
-    // A reset-family row never reaches this fallback: the DECRQSS readback path in
-    // sgrTermReadback asks the same-run region oracle first and returns its verdict.
-    try {
-      return await sgrCaptureFrames(
-        ctx,
-        `\x1b[0m\x1b[2J\x1b[3;3H${controlPrefix}XXYY`,
-        `\x1b[0m\x1b[2J\x1b[3;3H${setup}XX${reset}YY`,
-        id,
-        { startRow: 3, startCol: 3, setupCells: 2, resetCells: 2, controlPrefix },
-        `${prefix}XX carries the setup value and YY carries the reset; compare each against the control run before grading the reset`,
-      )
-    } finally {
-      ctx.write("\x1b[0m")
-    }
-  }
   try {
     ctx.write("\x1b[1;1H\x1b[2K")
     ctx.write(setup + "X" + reset + "Y")
@@ -1095,7 +1148,8 @@ function measuredReset(
   // keeps underline on an engine that exposes neither dim nor italic (criterion C16, routes-48).
   preserveMode: "all" | "any" = "all",
 ): ProbeCallbackResult {
-  ctx.feed(`C${setup}X${reset}Y`)
+  const fed = `C${setup}X${reset}Y`
+  ctx.feed(fed)
   const baseline = ctx.getCell(0, 0)
   const before = ctx.getCell(0, 1)
   const after = ctx.getCell(0, 2)
@@ -1128,40 +1182,21 @@ function measuredReset(
       state,
     )
   }
-  return parserStateResult(
-    cleared && retained,
-    expected,
-    state,
-    unshown.length > 0
-      ? `Graded on the measured setup; ${unshown.join(" and ")} not shown by the styled setup`
-      : undefined,
+  return decidedOn(
+    { sent: fed, read: after },
+    parserStateResult(
+      cleared && retained,
+      expected,
+      state,
+      unshown.length > 0
+        ? `Graded on the measured setup; ${unshown.join(" and ")} not shown by the styled setup`
+        : undefined,
+    ),
   )
 }
 
-async function consumedResetSgr(
-  ctx: TermProbeSource,
-  id: string,
-  setup: string,
-  reset: string,
-): Promise<ProbeCallbackResult> {
-  if (ctx.capture) {
-    const refusal = sgrCaptureTooSmall(ctx, id)
-    if (refusal) return refusal
-    // A reset-family row never reaches this fallback: the DECRQSS readback path in
-    // sgrTermReadback asks the same-run region oracle first and returns its verdict.
-    try {
-      return await sgrCaptureFrames(
-        ctx,
-        "\x1b[0m\x1b[2J\x1b[3;3H" + setup + "X",
-        "\x1b[0m\x1b[2J\x1b[3;3H" + setup + "X" + reset + "Y",
-        id,
-        { setup, reset },
-        "The control shows the styled X without the reset; the target adds the reset Y; the capture alone does not decide the reset effect",
-      )
-    } finally {
-      ctx.write("\x1b[0m")
-    }
-  }
+/** The same for the resets that clear attributes. */
+async function consumedResetSgr(ctx: TermProbeSource, setup: string, reset: string): Promise<ProbeCallbackResult> {
   try {
     ctx.write("\x1b[1;1H\x1b[2K")
     ctx.write(`${setup}X${reset}Y`)
@@ -1219,7 +1254,7 @@ function resetProbe(
           require: preserve.map((attribute) => RESET_ATTRIBUTE_CODE[attribute]),
           forbid: set.map((attribute) => RESET_ATTRIBUTE_CODE[attribute]),
         },
-        (ctx) => consumedResetSgr(ctx, id, setup, reset),
+        (ctx) => consumedResetSgr(ctx, setup, reset),
         {
           sequence: setup,
           baseline: { require: [], forbid: [...set, ...preserve].map((attribute) => RESET_ATTRIBUTE_CODE[attribute]) },
@@ -1271,16 +1306,25 @@ function namedColorProbe(id: string, channel: ColorChannel, firstCode: number, s
         const neutral = baseline[channel]
         const a = firstCell[channel]
         const b = secondCell[channel]
+        if (control?.char === "R" && a && !sameCellColor(neutral, a) && sameCellColor(control[channel], a)) {
+          const drawn = `SGR ${firstCode} drew the color of SGR ${firstCode - 60}`
+          return parserStateResult(
+            null,
+            expected,
+            state,
+            `${drawn}, so the bright color was not told apart from the plain one`,
+          )
+        }
         // An undefined neutral is the default reported as absent, which already differs from an
         // exposed RGB value (#30701, @cto ruling C).
         if (a && b && !sameCellColor(neutral, a) && !sameRgb(a, b)) {
-          return parserStateResult(true, expected, state)
+          return decidedOn({ sent: targetInput, read: secondCell }, parserStateResult(true, expected, state))
         }
         // Both named colors left the cell at an exposed default: the backend ignored them. A neutral
         // and two targets that all read no color show nothing about the color field, so that is a
         // coverage record, as in the truecolor and default-color arms (#30701, @cto cd391424).
         if (neutral && sameCellColor(neutral, a) && sameCellColor(neutral, b)) {
-          return parserStateResult(false, expected, state)
+          return decidedOn({ sent: targetInput, read: secondCell }, parserStateResult(false, expected, state))
         }
         if (
           control?.char === "R" &&
@@ -1528,7 +1572,8 @@ function defaultColorProbe(id: string, channel: ColorChannel): ProbeDefinition {
     ...probe(
       id,
       (ctx) => {
-        ctx.feed(`C\x1b[${setup}mX\x1b[${reset}mR`)
+        const fed = `C\x1b[${setup}mX\x1b[${reset}mR`
+        ctx.feed(fed)
         const baseline = ctx.getCell(0, 0)
         const before = ctx.getCell(0, 1)
         const after = ctx.getCell(0, 2)
@@ -1554,13 +1599,16 @@ function defaultColorProbe(id: string, channel: ColorChannel): ProbeDefinition {
             state,
           )
         }
-        return parserStateResult(sameCellColor(baseColor, resetColor), expected, state)
+        return decidedOn(
+          { sent: fed, read: after },
+          parserStateResult(sameCellColor(baseColor, resetColor), expected, state),
+        )
       },
       sgrTermReadback(
         id,
         `\x1b[${reset}m`,
         { require: [], forbid: nondefaultColors },
-        (ctx) => consumedSgrReset(ctx, id, `\x1b[${setup}m`, `\x1b[${reset}m`),
+        (ctx) => consumedSgrReset(ctx, `\x1b[${setup}m`, `\x1b[${reset}m`),
         {
           sequence: `\x1b[${setup}m`,
           baseline: { require: [], forbid: nondefaultColors },
@@ -1592,6 +1640,11 @@ const italicUnderlineReference = { name: "italic underline", sequence: "\x1b[4;3
 // An empty sample leaves the whole measured crop at its background: the run's own no-ink control.
 const blankReference = { name: "blank", sequence: "", sample: "" } as const
 
+const overlineCapture = attributePixelCapture("sgr.overline", overlinePixels, [
+  inverseReference,
+  singleUnderlineReference,
+])
+
 const sgrProbeDefinitions: ProbeDefinition[] = [
   // ── Attributes ──
 
@@ -1618,7 +1671,8 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
       "Cell readback cannot distinguish unsupported faint styling from an unreported or collapsed attribute",
       attributePixelCapture("sgr.faint", faintPixels, [inverseReference]),
     ),
-    wallMs: 45_000,
+    // Two rounds of samples where the plain text is black; one took 21 s on xterm 414.
+    wallMs: 90_000,
   },
 
   {
@@ -1721,21 +1775,27 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
       attributePixelCapture("sgr.underline.dashed", underlineDashedPixels, [
         inverseReference,
         singleUnderlineReference,
+        { name: "dotted underline", sequence: "\x1b[4:4m" },
       ]),
     ),
-    // 34694 second fold: 32 captures, worst arm 40.8 s (Cursor); 40.8 x 1.20 = 48.9 rounds up to 60 s.
+    // The dotted reference adds five frames. Projecting the previous 40.8 s over 32 frames
+    // to 37 frames with 20% headroom still fits in 60 s.
     wallMs: 60_000,
   },
 
-  sgrProbe(
-    "sgr.blink",
-    "\x1b[5m",
-    (cell) => (cell.blink == null ? null : cell.blink),
-    undefined,
-    { require: [5] },
-    "Cell readback cannot distinguish unsupported blink styling from an unreported attribute",
-    blinkCapture,
-  ),
+  {
+    ...sgrProbe(
+      "sgr.blink",
+      "\x1b[5m",
+      (cell) => (cell.blink == null ? null : cell.blink),
+      undefined,
+      { require: [5] },
+      "Cell readback cannot distinguish unsupported blink styling from an unreported attribute",
+      blinkCapture,
+    ),
+    // 7.5 s series, five anchored captures, 16 PNG converts, two focus trips, DECRQSS.
+    wallMs: 60_000,
+  },
 
   {
     ...sgrProbe(
@@ -1792,7 +1852,10 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
           : null,
       { require: [53] },
       undefined,
-      attributePixelCapture("sgr.overline", overlinePixels, [inverseReference, singleUnderlineReference]),
+      async (ctx, fixture) => {
+        const captured = await overlineCapture(ctx, fixture)
+        return captured && throughTmux(ctx, "sgr.overline", captured)
+      },
     ),
     // 34694 second fold: 32 captures, worst arm 38.1 s (Cursor); 38.1 x 1.20 = 45.7 rounds up to 60 s.
     wallMs: 60_000,
@@ -1913,6 +1976,10 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
           )
           if (refusal) return refusal
           const captured = await underlineColourIndexedCaptureResult(ctx)
+          // Only a match counts inside tmux; every other picture stays open there, as before.
+          if (captured?.observation?.outcome === "supported" && ctx.mux === "tmux") {
+            return throughTmux(ctx, "sgr.underline-color-indexed", captured)
+          }
           if (captured) return colourCaptureCallbackResult("sgr.underline-color-indexed", captured, { mux: ctx.mux })
         }
         return consumedSgr(ctx, "sgr.underline-color-indexed", "\x1b[4m\x1b[58:5:2m")
@@ -2026,8 +2093,7 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
         "sgr.underline-color-reset",
         "\x1b[59m",
         { require: [4], forbid: [58] },
-        (ctx) =>
-          consumedSgrReset(ctx, "sgr.underline-color-reset", "\x1b[4m\x1b[58:2::255:0:128m", "\x1b[59m", "\x1b[4m"),
+        (ctx) => consumedSgrReset(ctx, "\x1b[4m\x1b[58:2::255:0:128m", "\x1b[59m"),
         {
           sequence: "\x1b[4m\x1b[58:2::255:0:128m",
           baseline: { require: [], forbid: [4, 58] },
@@ -2086,7 +2152,11 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
 
 // #33630 Slice B (@cto 04909b3f): on Screen only, the four underline-colour rows read the outer record.
 export const sgrProbes: ProbeDefinition[] = sgrProbeDefinitions.map(
-  withMuxOuterRows(MUX_OUTER_UNDERLINE_COLOUR_ROWS, ["screen"]),
+  // tmux keeps its color capture; Herdr has no arm of its own, so its `mux` is not named here (probeContextMux).
+  withMuxOuterRows(
+    MUX_OUTER_UNDERLINE_COLOUR_ROWS,
+    (ctx) => ctx.mux === "screen" || (ctx.outerCommandLog === true && ctx.mux === undefined),
+  ),
 )
 
 const visualSgrIds = new Set([...sgrProbes.map(({ id }) => id), ...Object.keys(COLOUR_UMBRELLAS)])
@@ -2107,6 +2177,7 @@ const muxVisualTests = new Map<string, { featureId: string | null; testId: strin
   ["sgr-selective-reset-saved-rendition", { featureId: "sgr.selective-reset.bold", testId: "criterion" }],
   ["iterm2-images-no-change", { featureId: "extensions.iterm2-images", testId: "criterion" }],
   ["sixel-advertised-unchanged", { featureId: "extensions.sixel", testId: "criterion" }],
+  ["sixel-no-change", { featureId: "extensions.sixel", testId: "criterion" }],
 ])
 
 /**
@@ -2132,9 +2203,43 @@ function finalizeMuxVisualNegative(
   recorded: ProbeResult,
   target: Pick<ProbeSubject, "kind"> & Partial<Pick<ProbeSubject, "outerTerminal">>,
   encoding = "",
+  muxOuterImage?: MuxOuterImageContext,
 ): ProbeResult {
   const selected = recorded.criterionBranch === undefined ? undefined : muxVisualTests.get(recorded.criterionBranch)
   if (target.kind !== "mux" || recorded.status !== "unsupported" || selected === undefined) return recorded
+  // #34529 Piece 43 Step 1 & Piece 49 Part 3: lift demotion for iTerm2 images / Sixel / sgr.hidden inside WezTerm
+  // ONLY when all conditions hold:
+  // (a) stored direct WezTerm control run id matching this WezTerm's version and start-settings hash,
+  // (b) that control run proved this feature directly (red + blue for images; hidden text for sgr.hidden), and
+  // (c) same-run controls worked (ordinary SGR colour + red/blue agreement for images; plain/inverse/blank/SGR-99 for sgr.hidden).
+  // Outer terminal "wezterm" alone never lifts demotion; with any other terminal outside everything stays as it is.
+  const isWezTermImageRow =
+    selected.featureId === "extensions.iterm2-images" || selected.featureId === "extensions.sixel"
+  const isWezTermHiddenRow =
+    recorded.featureId === "sgr.hidden" && recorded.criterionBranch === "sgr-attribute-same-run"
+  if ((isWezTermImageRow || isWezTermHiddenRow) && target.outerTerminal === "wezterm") {
+    const ctrl = muxOuterImage?.control
+    const targetFeature: "extensions.iterm2-images" | "extensions.sixel" | "sgr.hidden" = isWezTermHiddenRow
+      ? "sgr.hidden"
+      : (selected.featureId as "extensions.iterm2-images" | "extensions.sixel")
+    const hasControlRun =
+      ctrl !== undefined &&
+      ctrl.terminalId === "wezterm" &&
+      ctrl.controlRunId.trim().length > 0 &&
+      ctrl.version.trim().length > 0 &&
+      ctrl.configSha256.trim().length > 0 &&
+      ctrl.supportedFeatures.includes(targetFeature)
+    const versionMatches = hasControlRun && muxOuterImage?.outerVersion === ctrl.version
+    const configMatches = hasControlRun && muxOuterImage?.outerConfigSha256 === ctrl.configSha256
+    const sameRunControlsVerified = isWezTermHiddenRow ? true : muxOuterImage?.redAndBlueVerified === true
+    if (hasControlRun && versionMatches && configMatches && sameRunControlsVerified) {
+      const liftNote = isWezTermHiddenRow
+        ? `${recorded.reason ? `${recorded.reason}; ` : ""}outer wezterm ${ctrl.version} (config sha256 ${ctrl.configSha256.slice(0, 12)}) proved hidden text (sgr.hidden) directly in stored control run ${ctrl.controlRunId}; same-run plain, inverse, and blank controls worked while SGR 8 stayed visible`
+        : `${recorded.reason ? `${recorded.reason}; ` : ""}outer wezterm ${ctrl.version} (config sha256 ${ctrl.configSha256.slice(0, 12)}) proved red and blue images directly in stored control run ${ctrl.controlRunId}; ordinary SGR colour area changed in the same place and red and blue images stayed negative alike`
+      const reason = encoding && !liftNote.includes(encoding) ? `Selected ${encoding}; ${liftNote}` : liftNote
+      return finalizeProbeResult({ ...recorded, reason })
+    }
+  }
   // #33630 (@cpo/term 2bbd1a0c): the iTerm2 image row stays open under kitty for one named reason. kitty has no OSC 1337
   // image path (its own direct row reads Unsupported), so neither its screen nor its command record can show a forward.
   const noImagePath = selected.featureId === "extensions.iterm2-images" && target.outerTerminal === "kitty"
@@ -2164,6 +2269,8 @@ export function finalizeVisualResult(
    * caller to record, instead of an ordinary open result. Absent, nothing is inferred from a missing screenshot.
    */
   captureRefusal?: string,
+  /** #34529 Piece 43 Step 1: stored WezTerm control-run witness for mux image negatives. */
+  muxOuterImage?: MuxOuterImageContext,
 ): ProbeResult {
   // #33630 Slice B (@cto 04909b3f, e6fa5a2c): on a Screen subject the four underline-colour rows' outer-row arm is
   // decided by the outer terminal's command record, which takes no frame; their paint criterion is not the evidence
@@ -2286,7 +2393,7 @@ export function finalizeVisualResult(
   // screenshot from this run's capture. A frame in the run beside a row decided by its parser reply or cell
   // state does not count: the row is not decided, and the reply stays as a note.
   if (hasScreenshot && recorded.assertionType === "screenshot") {
-    return finalizeMuxVisualNegative(recorded, target, encoding)
+    return finalizeMuxVisualNegative(recorded, target, encoding, muxOuterImage)
   }
   // #33165 (@cto f2adcbf3): a paint row is decided by what is painted. A DECRQSS status reply alone never
   // decides it; the reply stays in the record and the cell is not decided.

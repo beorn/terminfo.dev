@@ -37,10 +37,16 @@ type TTYOperationLease = {
   /** The run this operation belongs to; a client that leaves aborts every wait and write below (#34941). */
   signal?: AbortSignal
   verify?: () => Promise<void>
-  startResponseTimer?: () => void
 }
 const operationContext = new AsyncLocalStorage<TTYOperationLease>()
-const runAbort = new AsyncLocalStorage<AbortSignal | undefined>()
+/** A question that went out and has had no answer. Its answer may still come, however late. */
+type OwedAnswer = {
+  sequence: string
+  /** Present once the marker after it is out (see `nothingOwed`). */
+  marker?: { answered: boolean; stop: (reason: string) => void }
+}
+/** One batch: the client it stops for (#34941), and the answer its terminal still owes (#34529). */
+const currentRun = new AsyncLocalStorage<{ signal?: AbortSignal; owed?: OwedAnswer }>()
 const collectorOpenedControllingOutputs = new WeakSet<NodeJS.WriteStream>()
 
 /** Open the controlling terminal for CLI runs whose stdout carries JSON. */
@@ -82,7 +88,11 @@ const nativeTTYHost = {
   },
   matchResponse: matchResponseNative,
 }
-const queryTraceContext = new AsyncLocalStorage<{ host: typeof nativeTTYHost; mark: () => TTYTraceMark }>()
+const queryTraceContext = new AsyncLocalStorage<{
+  host: typeof nativeTTYHost
+  mark: () => TTYTraceMark
+  countUnasked: () => void
+}>()
 
 /** Standalone helpers intentionally use native I/O outside a recording/replay scope. */
 function ttyHost(): typeof nativeTTYHost {
@@ -93,13 +103,22 @@ function traceRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
+function validMatchArray(value: unknown): value is Array<string | undefined | null> {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    typeof value[0] === "string" &&
+    value.slice(1).every((item) => typeof item === "string" || item === undefined || item === null)
+  )
+}
+
 function projectedQuery(value: unknown): QueryOutcome {
   if (
     !traceRecord(value) ||
     !["reply", "timeout", "sentinel"].includes(String(value.reason)) ||
     typeof value.raw !== "string" ||
     typeof value.rawBase64 !== "string" ||
-    !(value.match === null || (Array.isArray(value.match) && value.match.every((item) => typeof item === "string")))
+    !(value.match === null || validMatchArray(value.match))
   ) {
     throw new IncompleteReplay("TTY call log contains an invalid query outcome")
   }
@@ -121,7 +140,7 @@ function projectedQuery(value: unknown): QueryOutcome {
     reason: value.reason as QueryOutcome["reason"],
     raw: value.raw,
     rawBase64: value.rawBase64,
-    match: value.match === null ? null : [...value.match],
+    match: value.match === null ? null : (value.match.map((item) => (item === null ? undefined : item)) as string[]),
     ...(measuredSentinel === undefined ? {} : { sentinel: measuredSentinel }),
   }
 }
@@ -185,6 +204,8 @@ export interface TTYTraceScope {
   abandon(): void
   /** This scope's live position, for a bracket that must prove no terminal I/O began inside it (34645). */
   mark(): TTYTraceMark
+  /** How many questions and key presses of this scope were held back by an answer still owed (#34529). */
+  unasked(): number
 }
 
 /**
@@ -228,6 +249,7 @@ export async function withTTYQueryTrace<T>(
   let scopeFailed = false
   let abandoned = false
   let projected = false
+  let unasked = 0
   // An abandoned callback's finally still runs, whenever it wakes. Projection happens once, so the
   // wall's snapshot is the trace and the late wake cannot append a second copy.
   const project = (artifact: unknown) => {
@@ -240,6 +262,7 @@ export async function withTTYQueryTrace<T>(
   const mark = (): TTYTraceMark => ({ mode, ...callLogProgress(log), abandoned })
   options?.onScope?.({
     mark,
+    unasked: () => unasked,
     abandon() {
       if (abandoned) return
       abandoned = true
@@ -248,7 +271,7 @@ export async function withTTYQueryTrace<T>(
     },
   })
   try {
-    return await queryTraceContext.run({ host: session.context, mark }, fn)
+    return await queryTraceContext.run({ host: session.context, mark, countUnasked: () => (unasked += 1) }, fn)
   } catch (error) {
     scopeFailed = true
     scopeFailure = error
@@ -272,13 +295,20 @@ export async function withTTYQueryTrace<T>(
 }
 
 /**
- * Bind one run's cancellation to every TTY operation it starts (#34941).
+ * Bind one run's cancellation (#34941) and its owed answer (#34529) to every TTY operation it starts.
  *
- * The batch is one async tree, so the signal travels in context rather than through every call site.
- * A caller that never binds one keeps the old behaviour: nothing is raced and no write is refused.
+ * The batch is one async tree, so both travel in context rather than through every call site.
+ * A caller that never binds one keeps the old behaviour: nothing is raced, no write is refused, nothing is owed.
  */
-export function withRunSignal<T>(signal: AbortSignal | undefined, fn: () => T): T {
-  return runAbort.run(signal, fn)
+export function withRunSignal<T>(signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T> {
+  const run: { signal?: AbortSignal; owed?: OwedAnswer } = signal === undefined ? {} : { signal }
+  return currentRun.run(run, async () => {
+    try {
+      return await fn()
+    } finally {
+      run.owed?.marker?.stop("The run ended before the terminal answered")
+    }
+  })
 }
 
 /** The cancellation error a wait or write raises once its run's client has left. */
@@ -329,7 +359,6 @@ export function withTTYOperation<T>(
     operationContext.run(lease, async () => {
       try {
         await withAbort(lease.signal, lease.verify?.() ?? Promise.resolve())
-        lease.startResponseTimer?.()
         return await withAbort(lease.signal, fn())
       } finally {
         lease.active = false
@@ -339,13 +368,12 @@ export function withTTYOperation<T>(
   if (active?.active) {
     if (out && out !== active.out) throw new Error("Nested TTY operation changed output stream")
     const check = verify ?? active.verify
-    return check || active.startResponseTimer
+    return check
       ? execute({
           active: true,
           out: active.out,
           ...(active.signal !== undefined && { signal: active.signal }),
           verify: check,
-          startResponseTimer: active.startResponseTimer,
         })
       : fn()
   }
@@ -353,7 +381,7 @@ export function withTTYOperation<T>(
   const current = previous
     .catch(() => {})
     .then(() => {
-      const signal = runAbort.getStore()
+      const signal = currentRun.getStore()?.signal
       return execute({
         active: true,
         out: out ?? process.stdout,
@@ -378,7 +406,7 @@ export function withTTYOperation<T>(
  */
 export function assertWriteAllowed(): void {
   const lease = operationContext.getStore()
-  const signal = lease?.signal ?? runAbort.getStore()
+  const signal = lease?.signal ?? currentRun.getStore()?.signal
   if (signal?.aborted) throw abortedByClient(signal)
 }
 
@@ -400,7 +428,7 @@ async function matchResponse(
   sentinel = false,
   sequence = "",
   graceMs: number = sentinelGraceMs(),
-  deferTimer?: (start: () => void, cancel: () => void) => void,
+  deferTimer?: (start: () => void, cancel: (refusal: string) => void) => void,
 ): Promise<QueryOutcome> {
   return (await ttyHost().matchResponse(pattern, timeoutMs, write, sentinel, sequence, graceMs, deferTimer)).response
 }
@@ -412,9 +440,9 @@ function matchResponseNative(
   sentinel = false,
   sequence = "",
   graceMs: number = sentinelGraceMs(),
-  deferTimer?: (start: () => void, cancel: () => void) => void,
+  deferTimer?: (start: () => void, cancel: (refusal: string) => void) => void,
 ): Promise<RecordedResponse> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     let buf = ""
     let settled = false
@@ -529,9 +557,10 @@ function matchResponseNative(
       deadlineTimer = setTimeout(decideAtDeadline, timeoutMs)
     }
     if (deferTimer) {
-      deferTimer(startTimer, () => {
+      deferTimer(startTimer, (refusal) => {
         settled = true
         cleanup()
+        reject(new Error(refusal))
       })
     } else startTimer()
 
@@ -546,6 +575,74 @@ function matchResponseNative(
   })
 }
 
+/** What the caller gets for a question or key press that was held back: no answer, and no bytes. */
+const HELD_BACK: QueryOutcome = { match: null, reason: "timeout", raw: "", rawBase64: "" }
+
+/** The reason of a row that held something back. Its silence is ours, so nothing the row concluded from it stands. */
+export const ANSWER_STILL_OWED =
+  "The terminal still owed the answer to an earlier question, so this test could not ask its own"
+
+/**
+ * True when the terminal owes this run no answer, so whatever arrives next belongs to what is sent next (#34529).
+ *
+ * A question that ran out of time may still be answered, and its late answer would be read as the next question's.
+ * Terminals answer in order, so a marker goes out behind it: once that is answered, the owed answer has come or
+ * never will. Without this an app that ignores an unknown question would look as if it owed an answer for good.
+ * The marker is the status question, or the position question when the status question is the one owed.
+ *
+ * No marker answer within `timeoutMs`, the time the held-back question would have had: nothing may be sent yet.
+ */
+async function nothingOwed(timeoutMs: number): Promise<boolean> {
+  const run = currentRun.getStore()
+  const owed = run?.owed
+  if (run === undefined || owed === undefined) return true
+  const [question, answer] = owed.sequence.includes("\x1b[5n")
+    ? ["\x1b[6n", /\x1b\[\d+;\d+R/]
+    : ["\x1b[5n", /\x1b\[[03]n/]
+  let heard = owed.marker?.answered === true
+  if (owed.marker === undefined) {
+    // Listens without a time limit, also between rows: an answer that nobody heard would look owed for good.
+    const marker = { answered: false, stop: (_reason: string) => {} }
+    matchResponseNative(answer, 0, undefined, false, "", 0, (_start, cancel) => (marker.stop = cancel)).then(
+      () => (marker.answered = true),
+      () => {},
+    )
+    try {
+      const send = () => {
+        ttyHost().write(question, "query")
+        owed.marker = marker
+      }
+      heard = (await matchResponse(answer, timeoutMs, send, false, question)).match !== null
+    } finally {
+      if (owed.marker === undefined) marker.stop("The marker was not sent")
+    }
+  } else if (!heard) {
+    heard = (await matchResponse(answer, timeoutMs)).match !== null || owed.marker.answered
+  }
+  if (!heard) {
+    queryTraceContext.getStore()?.countUnasked()
+    return false
+  }
+  if (run.owed === owed) delete run.owed
+  return true
+}
+
+/** Send one question once nothing else is owed, and keep it on the books until its answer has come. */
+function ask(sequence: string, timeoutMs: number, read: (send: () => void) => Promise<QueryOutcome>) {
+  return withTTYOperation(async () => {
+    if (!(await nothingOwed(timeoutMs))) return HELD_BACK
+    const run = currentRun.getStore()
+    const asked: OwedAnswer = { sequence }
+    const outcome = await read(() => {
+      ttyHost().write(sequence, "query")
+      if (run) run.owed = asked
+    })
+    // With a marker out, only the marker decides: its own answer is owed as well.
+    if (outcome.reason !== "timeout" && run?.owed === asked && asked.marker === undefined) delete run.owed
+    return outcome
+  })
+}
+
 /** Arm the stdin listener, then run inject, and keep the raw bytes. queryOutcome writes first and returns before a later inject. */
 export function readInjectedOutcome(
   pattern: RegExp,
@@ -553,24 +650,24 @@ export function readInjectedOutcome(
   inject: () => Promise<void>,
 ): Promise<QueryOutcome> {
   return withTTYOperation(async () => {
+    if (!(await nothingOwed(timeoutMs))) return HELD_BACK
     let start!: () => void
-    let cancel!: () => void
+    let cancel!: (refusal: string) => void
     const outcome = matchResponse(pattern, timeoutMs, undefined, false, "", undefined, (arm, release) => {
       start = arm
       cancel = release
     })
-    const lease = operationContext.getStore() as TTYOperationLease
-    const previous = lease.startResponseTimer
-    lease.startResponseTimer = start
+    // The reader listens already; its time runs from the last post, however long the platform's posts take (#30723).
     try {
       await inject()
       start()
       return await outcome
     } catch (error) {
-      cancel()
+      // The read ends with the refusal, not with a timeout nobody waited for; left open it would refuse the whole
+      // run's record (#30723).
+      cancel(error instanceof Error ? error.message : String(error))
+      await outcome.catch(() => {})
       throw error
-    } finally {
-      lease.startResponseTimer = previous
     }
   })
 }
@@ -581,26 +678,23 @@ export function readResponse(
   inject?: () => Promise<void>,
 ): Promise<string[] | null> {
   return withTTYOperation(async () => {
+    if (!(await nothingOwed(timeoutMs))) return HELD_BACK.match
     let start!: () => void
-    let cancel!: () => void
+    let cancel!: (refusal: string) => void
     const outcome = matchResponse(pattern, timeoutMs, undefined, false, "", undefined, (arm, release) => {
       start = arm
       cancel = release
     })
-    // withTTYOperation enters its context before invoking this body.
-    const lease = operationContext.getStore() as TTYOperationLease
-    const previous = lease.startResponseTimer
-    // The existing nested injection lease checks custody, then arms this already-listening reader.
-    lease.startResponseTimer = start
     try {
       if (inject) await inject()
-      start() // Direct inject callbacks and read-only waits have no nested lease.
+      start()
       return (await outcome).match
     } catch (error) {
-      cancel()
+      // The read ends with the refusal, not with a timeout nobody waited for; left open it would refuse the whole
+      // run's record (#30723).
+      cancel(error instanceof Error ? error.message : String(error))
+      await outcome.catch(() => {})
       throw error
-    } finally {
-      lease.startResponseTimer = previous
     }
   })
 }
@@ -622,9 +716,7 @@ export type QueryOutcome = TerminalQueryOutcome
 
 /** Return the response disposition and exact received bytes for a plain query. */
 export async function queryOutcome(sequence: string, responsePattern: RegExp, timeoutMs = 1000): Promise<QueryOutcome> {
-  return withTTYOperation(() =>
-    matchResponse(responsePattern, timeoutMs, () => ttyHost().write(sequence, "query"), false, sequence),
-  )
+  return ask(sequence, timeoutMs, (send) => matchResponse(responsePattern, timeoutMs, send, false, sequence))
 }
 
 /** Preserve the reason for a missing reply; DA1 is only an end marker. */
@@ -638,16 +730,8 @@ export async function queryWithSentinelOutcome(
   if (sequence === "\x1b[c") {
     return queryOutcome(sequence, responsePattern, timeoutMs)
   }
-  return withTTYOperation(() =>
-    matchResponse(
-      responsePattern,
-      timeoutMs,
-      () => ttyHost().write(sequence + "\x1b[c", "query"),
-      true,
-      sequence + "\x1b[c",
-      graceMs,
-    ),
-  )
+  const sent = sequence + "\x1b[c"
+  return ask(sent, timeoutMs, (send) => matchResponse(responsePattern, timeoutMs, send, true, sent, graceMs))
 }
 
 /**

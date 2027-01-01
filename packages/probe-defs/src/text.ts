@@ -1,4 +1,13 @@
-import type { AssertionType, ProbeDefinition, ProbeCallbackResult, LibProbeSource } from "./types.ts"
+import type {
+  AssertionType,
+  ProbeDefinition,
+  ProbeCallbackResult,
+  LibProbeSource,
+  ObservationFrame,
+  TermProbeSource,
+  DecidedOn,
+} from "./types.ts"
+import { beginCaptureLifecycle, endCaptureLifecycle } from "./region-readback.ts"
 import {
   activeScreenRow,
   isBlank,
@@ -12,9 +21,11 @@ import {
   renderedWidthFailure,
   graphemeModeQualifier,
   measureUnderGraphemeMode,
+  triedUnderGraphemeMode,
   columnsWord,
   type GraphemeAttempt,
 } from "./helpers.ts"
+import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
 import { controlledWrapEffect } from "./modes.ts"
 
@@ -122,6 +133,7 @@ function tabCombinedResult(
   comparison: CursorPosition | null,
   owned: CursorPosition | null,
   cols: number,
+  sent: string,
 ): ProbeCallbackResult {
   const response = JSON.stringify({ cols, home, comparison, owned })
   if (!home) {
@@ -195,6 +207,7 @@ function tabCombinedResult(
           kind: "positive",
           expected,
           observed: JSON.stringify({ home, comparison, owned }),
+          [DECIDED_ON]: { sent, read: owned },
         },
       ],
     }
@@ -214,6 +227,7 @@ function tabCombinedResult(
           kind: "negative",
           expected,
           observed: JSON.stringify({ home, comparison, owned }),
+          [DECIDED_ON]: { sent, read: owned },
         },
       ],
     }
@@ -264,13 +278,19 @@ function tabClearResult(
     }
   }
   const pass = after.row === 1 && after.col === cols
-  const failedClear = after.row === 1 && [1, 9, 17, 25].includes(after.col)
+  // A Tab that stays in column 1 found no stop at all: that is no old stop left standing.
+  const failedClear = after.row === 1 && [9, 17, 25].includes(after.col)
   return {
     pass,
     response,
     observation: {
       outcome: pass ? "supported" : failedClear ? "unsupported" : "inconclusive",
-      ...(pass || failedClear ? {} : { reason: "insufficient-evidence" as const }),
+      ...(pass || failedClear
+        ? {}
+        : {
+            reason: "insufficient-evidence" as const,
+            note: `After clearing all tab stops, Tab stopped at row ${after.row}, column ${after.col}: neither an old stop nor the right margin`,
+          }),
       assertionType,
     },
     ...(pass || failedClear
@@ -292,6 +312,7 @@ function tabPositionResult(
   position: { row: number; col: number },
   expectedCol: number,
   assertionType: AssertionType,
+  reading: DecidedOn,
 ): ProbeCallbackResult {
   const response = JSON.stringify(position)
   const pass = position.row === 1 && position.col === expectedCol
@@ -305,9 +326,47 @@ function tabPositionResult(
         kind: pass ? "positive" : "negative",
         expected: `row 1, col ${expectedCol}`,
         observed: response,
+        [DECIDED_ON]: reading,
       },
     ],
   }
+}
+
+/**
+ * CHT and CBT move between the two stops of the fixture. Where a plain Tab from column 1 does not stop at both, the
+ * stops may be missing and not the command, so its No becomes open. A Yes stopped there and needs no such check.
+ */
+function onlyWithStops(result: ProbeCallbackResult, ...tabs: (CursorPosition | null)[]): ProbeCallbackResult {
+  if (tabs.every((at, index) => at?.row === 1 && at.col === [9, 17][index])) return result
+  return {
+    pass: false,
+    response: JSON.stringify({ moved: result.response, tabs }),
+    observation: {
+      outcome: "inconclusive",
+      reason: "insufficient-evidence",
+      assertionType: result.observation!.assertionType,
+      note: "A plain Tab was not seen to stop at columns 9 and 17 either, so the stops may be missing and not this command",
+    },
+  }
+}
+
+function checkStops(ctx: LibProbeSource, result: ProbeCallbackResult): ProbeCallbackResult {
+  if (result.pass) return result
+  const tab = (write: string) => {
+    ctx.feed(write)
+    const { x, y } = ctx.getCursor()
+    return { row: y + 1, col: x + 1 }
+  }
+  return onlyWithStops(result, tab("\x1b[1;1H\t"), tab("\t"))
+}
+
+async function checkAppStops(ctx: TermProbeSource, result: ProbeCallbackResult): Promise<ProbeCallbackResult> {
+  if (result.pass) return result
+  const tab = async (write: string) => {
+    ctx.write(write)
+    return ctx.queryCursorPosition()
+  }
+  return onlyWithStops(result, await tab("\x1b[1;1H\t"), await tab("\t"))
 }
 
 /** Exact declared-width samples measured by the shared termless emoji-width helper. */
@@ -337,6 +396,208 @@ type DeclaredWidthSample = {
 /** Why an app's flag row is not graded (#38772, @cpo/term 448f3c70). */
 const FLAGS_NEED_SCREENSHOT =
   "Flag drawing needs a screenshot route: a cursor advance of two cannot tell one flag from two narrow letters"
+
+function parseHexRgb(hex: string | undefined): readonly [number, number, number] | undefined {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex ?? "")
+  return m ? [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)] : undefined
+}
+
+/** True only when a captured emoji crop carries genuinely chromatic (non-grayscale) foreground pixels (#34529 Piece 86 B). */
+function hasColorEmojiPixels(rendering: ObservationFrame["rendering"]): boolean {
+  if (!rendering || rendering.inkCount <= 0) return false
+  const bg = parseHexRgb(rendering.background) ?? [0, 0, 0]
+  if (rendering.rgb && rendering.rgb.length >= 3) {
+    let chromatic = 0
+    for (let i = 0; i + 2 < rendering.rgb.length; i += 3) {
+      const r = rendering.rgb[i]!
+      const g = rendering.rgb[i + 1]!
+      const b = rendering.rgb[i + 2]!
+      if (Math.abs(r - bg[0]) + Math.abs(g - bg[1]) + Math.abs(b - bg[2]) < 40) continue
+      if (Math.max(r, g, b) - Math.min(r, g, b) >= 40) chromatic++
+    }
+    return chromatic >= 4 && chromatic * 10 >= rendering.inkCount
+  }
+  const ink = parseHexRgb(rendering.inkColour)
+  return ink !== undefined && Math.max(...ink) - Math.min(...ink) >= 40
+}
+
+/** Two flags share their first scalar. Separate letters keep the same first cell
+ * when the second is overwritten. One double-width drawing clears both cells.
+ * Compare both halves in the same frame so a missing glyph cannot pass by width. */
+async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  const capture = ctx.capture
+  const geometry = ctx.captureGeometry?.geometry
+  if (!capture || !geometry || ctx.captureKind === "text-cells") return notTestedResult(FLAGS_NEED_SCREENSHOT, {})
+  const refusal = tooSmall(ctx, 4, 10) ?? (await utf8DecodingRefusal(ctx, "text.wide.emoji-flags"))
+  if (refusal) return refusal
+  const frames: ObservationFrame[] = []
+  const row2Frames: ObservationFrame[] = []
+  const cells = { top: 2, left: 3, bottom: 2, right: 3 }
+  const controlCells = { ...cells, left: 4, right: 4 }
+  const emojiCells = { top: 3, left: 3, bottom: 3, right: 4 }
+  const shot = async (label: string, role: ObservationFrame["role"]) => {
+    const frame = await capture({ label, role, cells, controlCells, pixelGeometry: geometry })
+    frames.push(frame)
+    row2Frames.push(frame)
+    return { left: frame.regionDigest, right: frame.controlRegionDigest, ref: frame.ref }
+  }
+  const home = "\x1b[2;3H"
+  const draw = async (label: string, text: string, role: ObservationFrame["role"]) => {
+    ctx.write(home + "    " + home + text)
+    const cursor = await ctx.queryCursorPosition()
+    const before = await shot(label, role)
+    ctx.write("\x1b[2;4H ")
+    const after = await shot(label + ", column two overwritten", role)
+    return { cursor, before, after }
+  }
+  const lone = async (label: string, text: string) => {
+    ctx.write(home + "    " + home + text)
+    return shot(label, "control")
+  }
+  beginCaptureLifecycle(ctx)
+  try {
+    ctx.write("\x1b[3;3H    ")
+    const emojiBlankFrame = await capture({
+      label: "Empty color emoji control",
+      role: "control",
+      cells: emojiCells,
+      pixelGeometry: geometry,
+    })
+    ctx.write("\x1b[3;3H    \x1b[3;3H\u{1F600}")
+    const emojiFrame = await capture({
+      label: "Color emoji control",
+      role: "control",
+      cells: emojiCells,
+      pixelGeometry: geometry,
+    })
+    frames.push(emojiBlankFrame, emojiFrame)
+    ctx.write(home + "    ")
+    const blank = await shot("Empty pair", "control")
+    const firstLetter = await lone("First letter", "A ")
+    // Don't check the cursor for the lone U: in the Windows console it is two columns wide (#34529 Piece 19).
+    const loneU = await lone("First regional indicator", "\u{1F1FA} ")
+    // Verify that the second regional indicator alone does not reach left into column 1 (guards the shaped branch).
+    const loneS = await lone("Second regional indicator S", " \u{1F1F8}")
+    const loneA = await lone("Second regional indicator A", " \u{1F1E6}")
+    const letters = await draw("Two letters", "AB", "control")
+    const wide = await draw("Wide character", "中", "control")
+    const us = await draw("US flag", "\u{1F1FA}\u{1F1F8}", "target")
+    const ua = await draw("UA flag", "\u{1F1FA}\u{1F1E6}", "target")
+    const colorEmojiDrawn =
+      emojiFrame.regionDigest !== undefined &&
+      emojiBlankFrame.regionDigest !== undefined &&
+      emojiFrame.regionDigest !== emojiBlankFrame.regionDigest
+    const colorEmojiInColor = colorEmojiDrawn && hasColorEmojiPixels(emojiFrame.rendering)
+    const colorEmojiControl = {
+      blankRef: emojiBlankFrame.ref,
+      ref: emojiFrame.ref,
+      drawn: colorEmojiDrawn,
+      inColor: colorEmojiInColor,
+      ...(ctx.emojiFont ? { font: ctx.emojiFont } : {}),
+    }
+    const evidence = { blank, firstLetter, loneU, loneS, loneA, letters, wide, us, ua, colorEmojiControl }
+    const open = (reason: string) => notTestedResult(reason, evidence)
+    const origin = row2Frames[0]?.regionRectangle
+    const sameCell = (rect: ObservationFrame["regionRectangle"], offset: number) =>
+      origin &&
+      rect &&
+      rect.y === origin.y &&
+      rect.x === origin.x + offset &&
+      rect.width === geometry.cellWidth &&
+      rect.height === geometry.cellHeight
+    const sameEmojiRect = (rect: ObservationFrame["regionRectangle"]) =>
+      origin &&
+      rect &&
+      rect.y === origin.y + geometry.cellHeight &&
+      rect.x === origin.x &&
+      rect.width === geometry.cellWidth * 2 &&
+      rect.height === geometry.cellHeight
+    if (
+      !row2Frames.every(
+        (f) =>
+          f.regionDigest &&
+          f.controlRegionDigest &&
+          sameCell(f.regionRectangle, 0) &&
+          sameCell(f.controlRegionRectangle, geometry.cellWidth),
+      ) ||
+      !sameEmojiRect(emojiBlankFrame.regionRectangle) ||
+      !sameEmojiRect(emojiFrame.regionRectangle)
+    )
+      return open("The flag comparison needs the same two measured cell rectangles throughout")
+    const visibleStart = (pair: typeof letters) =>
+      pair.cursor?.row === 2 && pair.cursor.col === 5 && pair.before.left !== blank.left
+    const visiblePair = (pair: typeof letters) => visibleStart(pair) && pair.before.right !== blank.right
+    const cleared = (pair: typeof letters) => pair.after.left === blank.left && pair.after.right === blank.right
+    const matchesSingle = (pair: typeof letters, single: typeof blank) =>
+      single.left !== blank.left &&
+      pair.after.left === single.left &&
+      pair.after.right === single.right &&
+      pair.after.right !== pair.before.right
+    const splitLetters = letters.after.left === letters.before.left && matchesSingle(letters, firstLetter)
+    // The wide character is one character when its first half disappears although only the second column was
+    // overwritten. Its second half may be empty before that: without a Chinese font, Ghostty on Linux draws a narrow "?".
+    // Comparing "AB" after overwrite against a fresh "A " tolerates 0 pixels of error while handling 1 px font overhang
+    // from "A" into the empty second cell (Menlo on macOS iTerm2/Terminal.app, run 52887884103).
+    if (!visiblePair(letters) || !splitLetters || !visibleStart(wide) || !cleared(wide))
+      return open("Overwriting the second column did not distinguish two letters from a wide character")
+    // Four columns, and both flags begin with the same picture: their shared first letter stands there by itself
+    // (classic Windows console, run 52824498125). The wide character took two columns on the same question. One flag
+    // drawn over four columns would begin differently for two countries, and stays open. The second column says nothing:
+    // there, the A of the UA flag reaches one pixel into it from the third.
+    const fourColumns =
+      [us, ua].every(({ cursor, before }) => cursor?.row === 2 && cursor.col === 7 && before.left !== blank.left) &&
+      us.before.left === ua.before.left
+    if (!fourColumns && (!visiblePair(us) || !visiblePair(ua) || us.before.right === ua.before.right))
+      return open("Two distinct flag drawings spanning two columns were not visible")
+    const joined = cleared(us) && cleared(ua) && us.before.left !== ua.before.left
+    const secondStaysRight =
+      loneS.left === blank.left &&
+      loneS.right !== blank.right &&
+      loneA.left === blank.left &&
+      loneA.right !== blank.right
+    // Terminal.app on macOS draws each flag as one drawing across two columns (distinct left halves, neither equal to
+    // the lone U before, and neither second letter leaking left into col 1), while storing two separate 1-column cells
+    // so overwriting col 2 leaves the lone U in both cells.
+    const shaped =
+      !fourColumns &&
+      secondStaysRight &&
+      us.before.left !== ua.before.left &&
+      us.before.left !== loneU.left &&
+      ua.before.left !== loneU.left &&
+      matchesSingle(us, loneU) &&
+      matchesSingle(ua, loneU)
+    const splitFlag = (pair: typeof letters) => pair.after.left === pair.before.left && matchesSingle(pair, loneU)
+    const separate = fourColumns || (splitFlag(us) && splitFlag(ua) && us.before.left === ua.before.left)
+    const supported = joined || shaped
+    if (!supported && !separate) return open("The two flag drawings did not agree on a single or split character")
+    if (!supported && !colorEmojiInColor) {
+      return open("The color emoji control (U+1F600) was not drawn in color, so split flags stay open")
+    }
+    const response = JSON.stringify(evidence)
+    return {
+      pass: supported,
+      response,
+      observation: {
+        outcome: supported ? "supported" : "unsupported",
+        assertionType: "screenshot",
+        frames,
+        screenshotRef: us.before.ref,
+      },
+      assertions: [
+        {
+          assertionType: "screenshot",
+          kind: supported ? "positive" : "negative",
+          expected: shaped
+            ? "Each flag is one drawing across two columns. Overwriting its second column leaves the first letter."
+            : "Each flag is a single drawing across two columns. Overwriting its second column clears both.",
+          observed: response,
+        },
+      ],
+    }
+  } finally {
+    endCaptureLifecycle(ctx)
+  }
+}
 
 /** Why a sample whose base is already wide alone proves nothing about the selector after it. */
 const WIDE_BASE_REASON =
@@ -429,11 +690,14 @@ function emojiWidthResult(
     // #41761 (@cto 5d781149 Q2a): calibration passed, so a sentinel at home with the scalar gone is a measured drop.
     // probe-todo stays for "can't tell"; an engine that drops a supplementary-plane scalar draws no emoji at all.
     if (controlIndex === 0 && controlCursor.y === 0 && controlCursor.x === 1) {
-      return parserStateResult(
-        false,
-        expected,
-        { control, controlCursor, controlIndex },
-        "The engine dropped the supplementary-plane scalar after ASCII calibration passed, so no emoji was drawn",
+      return decidedOn(
+        { sent: supplementary + marker, read: controlCursor },
+        parserStateResult(
+          false,
+          expected,
+          { control, controlCursor, controlIndex },
+          "The engine dropped the supplementary-plane scalar after ASCII calibration passed, so no emoji was drawn",
+        ),
       )
     }
     if (!controlQualified) {
@@ -463,7 +727,7 @@ function emojiWidthResult(
     // first; a miss tries DECSET 2027 only when the terminal knows the mode (@45557, @cpo/term ef7ef92c).
     const states: object[] = []
     let lastState: object = {}
-    const attempt = (): GraphemeAttempt<{ width: number; wide: boolean; split: boolean; state: object }> => {
+    const attempt = (): GraphemeAttempt<{ width: number; wide: boolean; split: boolean; cell: object }> => {
       ctx.feed(home)
       const cursorBefore = ctx.getCursor()
       ctx.feed(sample + marker)
@@ -492,12 +756,13 @@ function emojiWidthResult(
         return { unmeasured: "Sentinel cursor or cell disagreed; the marker is not a validated one-column glyph" }
       }
       const width = markerColumn
-      const wide = ctx.getCell(0, 0).wide
+      const cell = ctx.getCell(0, 0)
+      const { wide } = cell
       const measured = { ...state, width, wide }
       states.push(measured)
       // #41761 (@cto 5d781149 Q1): two one-column cells never pass as one two-column grapheme, on any engine.
       const split = oneCell === true && width === 2 && !isBlank(target[1] ?? "")
-      return { reading: { width, wide, split, state: measured } }
+      return { reading: { width, wide, split, cell } }
     }
     const passed = (reading: { width: number; wide: boolean; split: boolean }) =>
       reading.width === 2 && !reading.split && reading.wide
@@ -546,7 +811,10 @@ function emojiWidthResult(
         ? "The sample filled two columns as one-column cells, not one wide cell, so no two-column glyph was drawn"
         : "Declared sample measured a width other than two parser columns"
     const pass = outcome.kind === "passed"
-    return parserStateResult(pass, expected, response, pass ? qualifier : `${miss}; ${outcome.why}`)
+    return decidedOn(
+      { sent: sample + marker, read: reading.cell },
+      parserStateResult(pass, expected, response, pass ? qualifier : `${miss}; ${outcome.why}`),
+    )
   } finally {
     ctx.feed(home)
   }
@@ -860,7 +1128,7 @@ export const textProbes: ProbeDefinition[] = [
           ctx.write("\x1b[1;6H\x1bH\x1b[1;1H")
           ctx.write("\t")
           const owned = await ctx.queryCursorPosition()
-          return tabCombinedResult(home, comparison, owned, ctx.cols)
+          return tabCombinedResult(home, comparison, owned, ctx.cols, "\t")
         } finally {
           restoreDefaultTabs(ctx.write, ctx.cols)
         }
@@ -936,6 +1204,7 @@ export const textProbes: ProbeDefinition[] = [
               kind: pass ? "positive" : "negative",
               expected: "🎉 occupies two columns after ASCII calibration",
               observed: JSON.stringify({ ascii, width }),
+              [DECIDED_ON]: { sent: "\u{1f389}", read: width },
             },
           ],
         }
@@ -1011,6 +1280,7 @@ export const textProbes: ProbeDefinition[] = [
               kind: pass ? "positive" : "negative",
               expected: "中 occupies two columns after ASCII calibration",
               observed: JSON.stringify({ ascii, width }),
+              [DECIDED_ON]: { sent: "\u4e2d", read: width },
             },
           ],
         }
@@ -1324,6 +1594,7 @@ export const textProbes: ProbeDefinition[] = [
               kind: pass ? "positive" : "negative",
               expected: "e plus accent occupies one column after ASCII calibration",
               observed: JSON.stringify({ ascii, width }),
+              [DECIDED_ON]: { sent: "e\u0301", read: width },
             },
           ],
         }
@@ -1361,7 +1632,7 @@ export const textProbes: ProbeDefinition[] = [
           ctx.write("\x1b[1;6H\x1bH\x1b[1;1H")
           ctx.write("\t")
           const owned = await ctx.queryCursorPosition()
-          return tabCombinedResult(home, comparison, owned, ctx.cols)
+          return tabCombinedResult(home, comparison, owned, ctx.cols, "\x1b[1;6H\x1bH\x1b[1;1H")
         } finally {
           restoreDefaultTabs(ctx.write, ctx.cols)
         }
@@ -1467,7 +1738,11 @@ export const textProbes: ProbeDefinition[] = [
           }
           ctx.feed("\x1b[2I")
           const cursor = ctx.getCursor()
-          return tabPositionResult({ row: cursor.y + 1, col: cursor.x + 1 }, 17, "buffer_state")
+          const reading = { sent: "\x1b[2I", read: cursor }
+          return checkStops(
+            ctx,
+            tabPositionResult({ row: cursor.y + 1, col: cursor.x + 1 }, 17, "buffer_state", reading),
+          )
         } finally {
           restoreDefaultTabs(ctx.feed, cols)
         }
@@ -1509,7 +1784,8 @@ export const textProbes: ProbeDefinition[] = [
               "no parsable cursor position reply; the public projection returned null and retained no bytes",
             )
           }
-          return tabPositionResult(position, 17, "query_reply")
+          const reading = { sent: "\x1b[2I", read: position }
+          return await checkAppStops(ctx, tabPositionResult(position, 17, "query_reply", reading))
         } finally {
           restoreDefaultTabs(ctx.write, ctx.cols)
         }
@@ -1551,7 +1827,11 @@ export const textProbes: ProbeDefinition[] = [
           }
           ctx.feed("\x1b[Z")
           const cursor = ctx.getCursor()
-          return tabPositionResult({ row: cursor.y + 1, col: cursor.x + 1 }, 17, "buffer_state")
+          const reading = { sent: "\x1b[Z", read: cursor }
+          return checkStops(
+            ctx,
+            tabPositionResult({ row: cursor.y + 1, col: cursor.x + 1 }, 17, "buffer_state", reading),
+          )
         } finally {
           restoreDefaultTabs(ctx.feed, cols)
         }
@@ -1594,7 +1874,8 @@ export const textProbes: ProbeDefinition[] = [
               "no parsable cursor position reply; the public projection returned null and retained no bytes",
             )
           }
-          return tabPositionResult(position, 17, "query_reply")
+          const reading = { sent: "\x1b[Z", read: position }
+          return await checkAppStops(ctx, tabPositionResult(position, 17, "query_reply", reading))
         } finally {
           restoreDefaultTabs(ctx.write, ctx.cols)
         }
@@ -1610,9 +1891,10 @@ export const textProbes: ProbeDefinition[] = [
     ...probe(
       "text.wide.emoji-flags",
       (ctx) => emojiWidthResult(ctx, { sample: "\u{1F1FA}\u{1F1F8}", maxColumns: 4, oneCell: true }),
-      // #44175: the App needs an image comparison to certify one flag glyph.
-      () => Promise.resolve(notTestedResult(FLAGS_NEED_SCREENSHOT, {})),
+      flagDrawing,
+      "screenshot",
     ),
+    termNeedsGeometry: true,
   },
 
   {
@@ -1626,7 +1908,7 @@ export const textProbes: ProbeDefinition[] = [
           oneCell: true,
           unicodeVersionSwitch: true,
         }),
-      async (ctx) => {
+      triedUnderGraphemeMode(async (ctx) => {
         const refusal = tooSmall(ctx, 1, 3)
         if (refusal) return refusal
         const decoding = await utf8DecodingRefusal(ctx, "text.wide.emoji-vs16")
@@ -1779,6 +2061,7 @@ export const textProbes: ProbeDefinition[] = [
                 kind: "negative" as const,
                 expected,
                 observed: response,
+                [DECIDED_ON]: { sent: "\u263A\uFE0F", read: width },
               },
             ],
           }
@@ -1796,6 +2079,7 @@ export const textProbes: ProbeDefinition[] = [
                 kind: "positive" as const,
                 expected: "VS16 sample occupies two columns after ASCII calibration and a one-column bare base",
                 observed: JSON.stringify({ ascii, base, selector, width }),
+                [DECIDED_ON]: { sent: "\u263A\uFE0F", read: width },
               },
             ],
           }
@@ -1854,6 +2138,7 @@ export const textProbes: ProbeDefinition[] = [
                 expected:
                   "VS16 sample occupies two columns while U+4E16 + U+FE0F adds no column, after ASCII calibration and a one-column bare base",
                 observed: response,
+                [DECIDED_ON]: { sent: "\u4E16\uFE0F", read: pair },
               },
             ],
           }
@@ -1875,7 +2160,7 @@ export const textProbes: ProbeDefinition[] = [
             },
           ],
         }
-      },
+      }),
     ),
     termNeedsGeometry: true,
   },
@@ -1884,7 +2169,7 @@ export const textProbes: ProbeDefinition[] = [
     ...probe(
       "text.wide.emoji-zwj",
       (ctx) => emojiWidthResult(ctx, { sample: "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", maxColumns: 6 }),
-      async (ctx) => {
+      triedUnderGraphemeMode(async (ctx) => {
         const refusal = tooSmall(ctx, 1, 4)
         if (refusal) return refusal
         const decoding = await utf8DecodingRefusal(ctx, "text.wide.emoji-zwj")
@@ -1928,10 +2213,11 @@ export const textProbes: ProbeDefinition[] = [
               kind: pass ? "positive" : "negative",
               expected: "ZWJ sample occupies two columns after ASCII calibration",
               observed: JSON.stringify({ ascii, width }),
+              [DECIDED_ON]: { sent: "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", read: width },
             },
           ],
         }
-      },
+      }),
     ),
     termNeedsGeometry: true,
   },

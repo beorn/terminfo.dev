@@ -19,7 +19,7 @@ import {
   type TerminalQueryOutcome,
 } from "../types.ts"
 import { splitDecidableBasis } from "../decidable-basis.ts"
-import { fencedSilenceStatus, isFencedSilence } from "../helpers.ts"
+import { fencedSilenceStatus, isFencedSilence, withGuardedTerminalGeometry } from "../helpers.ts"
 
 /** One feature's contract: the id, the outcome it must read when its controls hold, and its claim. */
 export interface ContractRow {
@@ -380,6 +380,7 @@ export interface StoredQuery {
 export function replayTermProbeSource(
   bySequence: ReadonlyMap<string, StoredQuery>,
   defaults: Partial<TermProbeSource> = {},
+  probe?: Pick<ProbeDefinition, "id" | "termNeedsGeometry">,
 ): TermProbeSource {
   const outcome = (sequence: string, pattern: RegExp): TerminalQueryOutcome => {
     const stored = bySequence.get(sequence)
@@ -393,23 +394,24 @@ export function replayTermProbeSource(
     }
   }
   let draws = 0
-  return {
-    kind: "live",
+  const geometry = { rows: defaults.rows ?? 24, cols: defaults.cols ?? 80 }
+  const { rows: _rows, cols: _cols, ...rest } = defaults
+  const source = {
+    kind: "live" as const,
     now: () => Date.now(),
     randomUUID: () => `00000000-0000-4000-8000-${String(++draws).padStart(12, "0")}`,
     write: () => {},
     queryCursorPosition: async () => null,
     measureRenderedWidth: async () => ({ kind: "no-reply", step: "sample" }) as const,
-    query: async (sequence, pattern) => outcome(sequence, pattern).match,
-    queryWithSentinel: async (sequence, pattern) => outcome(sequence, pattern).match,
-    queryOutcome: async (sequence, pattern) => outcome(sequence, pattern),
-    queryWithSentinelOutcome: async (sequence, pattern) => outcome(sequence, pattern),
+    query: async (sequence: string, pattern: RegExp) => outcome(sequence, pattern).match,
+    queryWithSentinel: async (sequence: string, pattern: RegExp) => outcome(sequence, pattern).match,
+    queryOutcome: async (sequence: string, pattern: RegExp) => outcome(sequence, pattern),
+    queryWithSentinelOutcome: async (sequence: string, pattern: RegExp) => outcome(sequence, pattern),
     queryMode: async () => null,
-    cols: 80,
-    rows: 24,
     locale: () => "en_US.UTF-8",
-    ...defaults,
+    ...rest,
   }
+  return probe ? withGuardedTerminalGeometry(source, probe, geometry) : { ...source, ...geometry }
 }
 
 export interface RegradeResult {
@@ -436,7 +438,19 @@ export async function regradeRow(
 ): Promise<RegradeResult> {
   let result: ProbeCallbackResult | undefined
   if (probe.lib && sources.headless !== undefined) result = probe.lib(sources.headless)
-  else if (probe.term && sources.term !== undefined) result = await probe.term(sources.term)
+  else if (probe.term && sources.term !== undefined) {
+    const term = sources.term
+    const clone = Object.defineProperties(
+      Object.create(Object.getPrototypeOf(term) as object),
+      Object.getOwnPropertyDescriptors(term),
+    ) as TermProbeSource
+    const guarded = withGuardedTerminalGeometry(
+      clone,
+      probe,
+      probe.termNeedsGeometry ? { rows: term.rows, cols: term.cols } : undefined,
+    )
+    result = await probe.term(guarded)
+  }
   const after = gradedOutcome(result)
   return {
     id: probe.id,

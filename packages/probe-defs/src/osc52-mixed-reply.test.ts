@@ -41,7 +41,7 @@ const AROUND_DA1: Answer = (encoded) => `\x1b]52;c;${DA1}${encoded}\x07`
  * read answers from it in the given form. The shared reader's outcome is rebuilt as it reports such a read: a
  * complete plain frame is a reply, a DA1 answer without one is a sentinel outcome with no match.
  */
-function terminal(row: Row, answer: Answer, mux?: "screen" | "tmux") {
+function terminal(row: Row, answer: Answer, mux?: "screen" | "tmux", insideMultiplexer = mux !== undefined) {
   let clock = 0
   let clipboard = "run sentinel"
   const uuids: string[] = [...STORED[row].uuids]
@@ -50,6 +50,7 @@ function terminal(row: Row, answer: Answer, mux?: "screen" | "tmux") {
     rows: 24,
     cols: 80,
     ...(mux && { mux }),
+    ...(insideMultiplexer && { insideMultiplexer: true }),
     now: () => (clock += 5),
     randomUUID: () => {
       const next = uuids.shift()
@@ -76,15 +77,17 @@ function terminal(row: Row, answer: Answer, mux?: "screen" | "tmux") {
     queryWithSentinelOutcome: async (_sequence: string, pattern: RegExp): Promise<TerminalQueryOutcome> => {
       const raw = answer(btoa(clipboard))
       const found = pattern.exec(raw)
+      // The collector keeps the marker's timing when its answer came before the reply, or alone.
+      const marker = { sentinel: { atMs: STORED[row].atMs, graceMs: 250 } }
       const outcome: TerminalQueryOutcome = found
-        ? { raw, rawBase64: btoa(raw), match: [...found], reason: "reply" }
+        ? { raw, rawBase64: btoa(raw), match: [...found], reason: "reply", ...(raw.startsWith(DA1) && marker) }
         : raw.includes(DA1)
           ? {
               raw,
               rawBase64: btoa(raw),
               match: null,
               reason: "sentinel",
-              sentinel: { atMs: STORED[row].atMs, graceMs: 250 },
+              ...marker,
             }
           : { raw, rawBase64: btoa(raw), match: null, reason: "timeout" }
       replies.push(outcome)
@@ -108,10 +111,10 @@ function record(featureId: string, callback: ProbeCallbackResult) {
   })
 }
 
-async function run(row: Row, answer: Answer, mux?: "screen" | "tmux") {
+async function run(row: Row, answer: Answer, mux?: "screen" | "tmux", insideMultiplexer?: boolean) {
   const definition = ALL_PROBES.find((entry) => entry.id === row)
   if (!definition?.term) throw new Error(`${row} has no app arm`)
-  const { source, replies } = terminal(row, answer, mux)
+  const { source, replies } = terminal(row, answer, mux, insideMultiplexer)
   const result = await definition.term(source)
   const stored = record(row, result)
   return { result, replies, recorded: stored.status, reason: stored.reason }
@@ -214,3 +217,24 @@ test.each(ROWS)(
     }
   },
 )
+
+// Zellij and herdr have no name of their own here (`mux` is undefined), and take the path every app takes.
+// Here the run has no log of the terminal around the multiplexer: nothing shows where the question went.
+test.each(ROWS)("%s: silence in Zellij or Herdr decides nothing without that log", async (row) => {
+  const { recorded, reason } = await run(row, () => DA1, undefined, true)
+  expect(recorded).toBe("probe-todo")
+  expect(reason).toContain("this run can't show whether the question left the multiplexer")
+})
+
+// The clipboard belongs to nobody in between, so an answer handed on counts like a write handed on (@cpo/term ce0e07ec).
+test.each(ROWS)("%s: a reply after the multiplexer's own marker answer counts", async (row) => {
+  const late: Answer = (encoded) => `${DA1}\x1b]52;c;${encoded}\x07`
+  for (const mux of [undefined, "screen", "tmux"] as const) {
+    expect((await run(row, late, mux, true)).recorded, String(mux)).toBe("supported")
+    const foreign = await run(row, () => late(btoa("somebody else's clipboard")), mux, true)
+    expect(foreign.recorded, String(mux)).toBe("probe-todo")
+    const own = await run(row, (encoded) => `\x1b]52;c;${encoded}\x07${DA1}`, mux, true)
+    expect(own.recorded, String(mux)).toBe("supported")
+  }
+  expect((await run(row, late)).recorded).toBe("supported")
+})

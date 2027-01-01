@@ -2,7 +2,7 @@
  * One generic, pure-TypeScript PNG decoder for every reader in this repo (#39295).
  *
  * The site cropper (`docs/data/crop-png.ts`) and the retained-frame reader the SGR collectors use
- * (`packages/terminfo.dev/src/retained-png.ts`) both decode collector output, and the Linux
+ * (`packages/terminfo.dev/src/retained-pixel-source.ts`) both decode collector output, and the Linux
  * collectors emit indexed-palette PNGs while macOS emits RGBA. Two decoders drifted: the retained
  * reader accepted only bit depth 8 / colour type 6 and refused every palette PNG by name, so the
  * exact-colour rows stayed undecided. This module is the single implementation both call.

@@ -627,7 +627,18 @@ test.each([
     reason: "no-response",
     assertionType: "query_reply",
   })
-  expect(headless).toStrictEqual(await term(replayingLive(outcomes)))
+  const live = replayingLive(outcomes)
+  const asked: string[] = []
+  if (id === "device.tertiary-da") {
+    // Two DA1 answers in a row may be the app's own answer to CSI = c, so live asks a status report (CSI 5 n) first
+    // (#34529). Here that stays silent, so nothing is proven and the result stays the headless one.
+    live.queryOutcome = async (sequence) => {
+      asked.push(sequence)
+      return { raw: "", match: null, elapsedMs: 250, reason: "timeout" }
+    }
+  }
+  expect(headless).toStrictEqual(await term(live))
+  expect(asked).toEqual(id === "device.tertiary-da" ? ["\x1b[5n"] : [])
 })
 
 test("extensions.kitty-keyboard: once detection answers, a silent flags query records the same probe result as live", async () => {
@@ -676,7 +687,7 @@ const ANSWERED_CASES: {
   liveFirst?: TerminalQueryOutcome[]
   /** The headless arm does more than the live arm, so the two results are not compared. */
   noLiveTwin?: true
-  /** The answer decides nothing by itself: both arms keep the window in a no-result record with this reason. */
+  /** The live replay can store a flag but has no input route to press a key. */
   noResult?: string
   /** What only the live record says about its host. */
   liveHostGap?: HostGap
@@ -688,7 +699,7 @@ const ANSWERED_CASES: {
     liveFirst: [
       { match: ["\x1b[?0u", "0"], reason: "reply", raw: KITTY_DETECTION, rawBase64: base64(KITTY_DETECTION) },
     ],
-    // #44175 row 9: the flags reply shows the stored setting; neither a library nor this replay presses a key.
+    // xterm.js leaves encoding to the app. The live replay has no key route.
     noResult: "The terminal stored the setting; no key was pressed.",
     liveHostGap: "no-owned-input-route",
   },
@@ -727,14 +738,24 @@ test.each(ANSWERED_CASES)(
     const frame = graded?.match?.[0]
     if (!graded || !frame) throw new Error(`${id}: the member gave no answered outcome`)
     // The probe reads only the frame; the result records everything the read window held.
-    if (noResult === undefined) expect(headless.observation?.outcome, id).toBe("supported")
-    else expect(headless.notTested?.noObservable, id).toBe(noResult)
     expect(graded.raw, id).toBe(`${frame}${DA1}`)
-    expect(headless.response, id).toBe(graded.raw)
+    if (noResult !== undefined) {
+      expect(headless.tests?.[0]).toMatchObject({
+        status: "untestable",
+        reason: expect.stringContaining("@xterm/headless"),
+      })
+      expect(JSON.parse(headless.response!)).toMatchObject({ flagsReply: graded.raw, keyEncoderAvailable: false })
+    } else {
+      expect(headless.observation?.outcome, id).toBe("supported")
+      expect(headless.response, id).toBe(graded.raw)
+    }
     if (noLiveTwin) return
     const { hostGap, ...live } = await term(replayingLive([...liveFirst, ...outcomes]))
     expect(hostGap, id).toBe(liveHostGap)
-    expect(headless).toStrictEqual(live)
+    if (noResult !== undefined) {
+      expect(live.notTested?.noObservable).toBe(noResult)
+      expect(live.response).toBe(graded.raw)
+    } else expect(headless).toStrictEqual(live)
   },
 )
 

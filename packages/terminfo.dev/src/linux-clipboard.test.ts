@@ -245,6 +245,13 @@ try {
       config:"--config NONE",permissions:"clipboard: read=default,write=default"}),{mode:0o600})
   }
   const factory=()=>createLinuxClipboardAdapter(receiptPath,launch,{path:exe("kitty"),sha256:hash("kitty-bytes")},capture,24)
+  // A recorded scrollbar override without the matching live Kitty option
+  // must never qualify a capture, even if the window owner matches.
+  initialize("tmux","valid")
+  const mismatched = JSON.parse(real.readFileSync(receiptPath, "utf8"))
+  mismatched.config += " -o scrollbar=never"
+  real.writeFileSync(receiptPath, JSON.stringify(mismatched))
+  await nodeAssert.rejects(factory(), /Kitty scrollbar setting differs from the recorded launch/)
   // #32164: an xterm paste route reads X11 PRIMARY. Its own baseline is owned, written, restored and verified on
   // PRIMARY alone, and CLIPBOARD stays untouched; a receipt without it exposes no PRIMARY transaction at all.
   initialize("tmux","valid",true)
@@ -1802,11 +1809,11 @@ test("a helper that is not our child, taken by any other client, refuses before 
   expect(fixture.state.writes).toEqual(["clipboard-restore"])
 })
 
-test("only xterm 414 and Alacritty 0.17.0 are documented with reading off, so only they are asked as shipped (#44175)", () => {
+test("only xterm 414, Alacritty 0.17.0 and one Warp are documented with reading off, each version for itself (#44175)", () => {
   const off = Object.entries(CLIPBOARD_READ_DEFAULTS).flatMap(([app, cited]) =>
     cited.filter(({ posture }) => posture === "deny").map(({ version }) => `${app} ${version}`),
   )
-  expect(off.sort()).toEqual(["alacritty 0.17.0", "xterm 414"])
+  expect(off.sort()).toEqual(["alacritty 0.17.0", "warp v0.2026.12.09.08.19.stable_01", "xterm 414"])
   expect(clipboardReadDefault("xterm", "default", "414").readDefault?.posture).toBe("deny")
   // Another version answers for itself: no posture, so the batch doesn't ask and the row stays open.
   expect(clipboardReadDefault("xterm", "default", "413")).toEqual({

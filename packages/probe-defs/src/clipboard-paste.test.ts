@@ -16,7 +16,6 @@ if (!paste) throw new Error("extensions.clipboard-paste has no term arm")
 
 const uuid = "00000000-0000-4000-8000-000000000000"
 const nonce = `terminfo-paste-${uuid}`
-const route = { selection: "clipboard" as const, key: "ctrl-v", binding: "test fixture, bound at the tested version" }
 
 type Delivery = "framed" | "partial-frame" | "unframed"
 
@@ -38,7 +37,7 @@ function harness(delivery: Delivery) {
       chunks.push("a")
       return
     }
-    if (keys !== route.key) throw new Error(`unexpected key ${keys}`)
+    if (keys !== "ctrl-v") throw new Error(`unexpected key ${keys}`)
     if (mode === "reset") {
       chunks.push(clipboard)
       return
@@ -57,6 +56,12 @@ function harness(delivery: Delivery) {
       if (match) return [...match]
     }
     return null
+  }
+  const route = {
+    selection: "clipboard" as const,
+    label: "ctrl-v",
+    binding: "test fixture, bound at the tested version",
+    press: () => injectKey("ctrl-v"),
   }
   const ctx = {
     kind: "live",

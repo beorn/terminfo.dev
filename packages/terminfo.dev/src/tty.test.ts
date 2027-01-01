@@ -17,6 +17,7 @@ import {
   queryWithSentinelOutcome,
   readInjectedOutcome,
   readResponse,
+  releaseTTYQueue,
   withRawMode,
   withRunSignal,
   withTTYOperation,
@@ -24,6 +25,7 @@ import {
   currentTTYTraceMark,
   writeTTY,
   type TTYTraceEvent,
+  type TTYTraceScope,
   type TTYQueryTrace,
 } from "./tty.ts"
 import { extensionsProbes, sentinelGraceMs, type TermProbeSource } from "@terminfo/probe-defs"
@@ -156,13 +158,7 @@ describe("TTY transaction replies", () => {
           },
         },
       )
-      if (settled) {
-        await expect(attempt).rejects.toBe(failure)
-      } else {
-        await expect(attempt).rejects.toBeInstanceOf(IncompleteReplay)
-        await expect(attempt).rejects.toMatchObject({ cause: failure })
-      }
-      await expect(attempt).rejects.toThrow(/Input injection lost custody/)
+      await expect(attempt).rejects.toBe(failure)
       expect(published).toBe(false)
       if (settled) {
         expect(queries).toEqual([
@@ -496,7 +492,7 @@ describe("TTY transaction replies", () => {
     expect(outcome.rawBase64).toBe(Buffer.from([0x85, 0x61]).toString("base64"))
   })
 
-  it("starts the input reply budget after nested custody verification and releases a refused listener", async () => {
+  it("starts the input reply budget after the last post, however slow, and releases a refused listener", async () => {
     const listeners = process.stdin.listenerCount("data")
     vi.useFakeTimers()
     try {
@@ -509,7 +505,8 @@ describe("TTY transaction replies", () => {
             withTTYOperation(
               async () => {
                 expect(process.stdin.listenerCount("data")).toBe(listeners + 1)
-                expect(vi.getTimerCount()).toBe(1)
+                // A click on a Mac takes over a second to post; its answer must not find the window closed (#30723).
+                await vi.advanceTimersByTimeAsync(75)
                 reply("a")
               },
               undefined,
@@ -1264,6 +1261,31 @@ describe("live TTY trace mark", () => {
     expect(seen.settled?.started).toBeGreaterThan(0)
   })
 
+  // Run 52797559960: the Mac's helper refused a click inside a read, the caller handled it, and the read that never
+  // ended refused the record of the whole run.
+  it.each([
+    ["readResponse", readResponse],
+    ["readInjectedOutcome", readInjectedOutcome],
+  ])("keeps the record when a press inside %s is refused and the caller goes on", async (_name, read) => {
+    const seen = await withTTYOperation(
+      () =>
+        withTTYQueryTrace([], [], async () => {
+          const refused = await read(/^a/, 200, async () => {
+            throw new Error("the helper refused the click")
+          }).then(
+            () => "no refusal",
+            (error: Error) => error.message,
+          )
+          const next = await readResponse(/^b/, 200, async () => reply("b"))
+          return { refused, next, mark: currentTTYTraceMark() }
+        }),
+      sink(),
+    )
+    expect(seen.refused).toBe("the helper refused the click")
+    expect(seen.next).toEqual(["b"])
+    expect(seen.mark?.unsettled).toBe(0)
+  })
+
   it("reports an abandoned scope and is absent outside any trace", async () => {
     expect(currentTTYTraceMark()).toBeUndefined()
     let scope: { abandon(): void; mark(): unknown } | undefined
@@ -1335,4 +1357,218 @@ it("34941 releases the operation lease after a cancelled run", async () => {
   })
   await expect(later).resolves.toBe("ran")
   expect(writes.some((write) => write.includes("after-cancel"))).toBe(true)
+})
+
+// @failure A question that ran out of time left its answer owed, and the next question read that late answer as its
+//   own: a stalled wide-character row made unicode.tab-stops read Unsupported (#34529).
+// @consumer Every question and key read of one collector run.
+describe("an answer that comes after its question ran out of time", () => {
+  const POSITION = /\x1b\[\d+;\d+R/
+  const ASK_POSITION = "\x1b[6n"
+  const MARKER = "\x1b[5n"
+
+  /** A terminal that answers in order, and keeps its answers to itself while it is held. */
+  function terminal(...positions: string[]) {
+    const writes: string[] = []
+    const waiting: string[] = []
+    let held = false
+    process.stdout.write = ((chunk: unknown) => {
+      const sent = String(chunk)
+      writes.push(sent)
+      const answer = sent === ASK_POSITION ? positions.shift() : sent === MARKER ? "\x1b[0n" : undefined
+      if (answer !== undefined && held) waiting.push(answer)
+      else if (answer !== undefined) reply(answer)
+      return true
+    }) as typeof process.stdout.write
+    return {
+      writes,
+      hold: () => void (held = true),
+      release() {
+        held = false
+        for (const answer of waiting.splice(0)) reply(answer)
+      },
+    }
+  }
+
+  /** One row: its result, and how much it held back. */
+  async function row<T>(callback: () => Promise<T>) {
+    let scope: TTYTraceScope | undefined
+    const queries: TTYQueryTrace[] = []
+    const value = await withTTYQueryTrace(queries, [], callback, { onScope: (opened) => (scope = opened) })
+    return { value, queries, heldBack: scope?.unasked() }
+  }
+  const askPosition = (timeoutMs: number) => queryOutcome(ASK_POSITION, POSITION, timeoutMs)
+  const soon = (work: () => void) => setTimeout(work, 10)
+
+  it("is never read as the answer to the next question", async () => {
+    const page = terminal("\x1b[2;3R", "\x1b[1;10R")
+    await withRunSignal(undefined, async () => {
+      page.hold()
+      expect((await row(() => askPosition(20))).value.reason).toBe("timeout")
+      soon(page.release)
+      const next = await row(() => askPosition(2000))
+      expect(next.value.match?.[0]).toBe("\x1b[1;10R")
+      expect(next.heldBack).toBe(0)
+      // The late answer stays on record, under the marker that brought it to light.
+      expect(next.queries.map(({ sequence, raw }) => [sequence, raw])).toEqual([
+        [MARKER, "\x1b[2;3R\x1b[0n"],
+        [ASK_POSITION, "\x1b[1;10R"],
+      ])
+    })
+    expect(page.writes).toEqual([ASK_POSITION, MARKER, ASK_POSITION])
+  })
+
+  it("holds back every question and key until it has come, even when it comes between two rows", async () => {
+    const page = terminal("\x1b[2;3R", "\x1b[1;10R")
+    const press = vi.fn(async () => {})
+    await withRunSignal(undefined, async () => {
+      page.hold()
+      await row(() => askPosition(20))
+      for (const read of [
+        () => askPosition(20),
+        () => queryWithSentinelOutcome("\x1b[?25$p", /\x1b\[\?25;\d\$y/, 20),
+        () => readInjectedOutcome(/a/, 20, press),
+      ]) {
+        const { value, heldBack } = await row(read)
+        expect(value).toEqual({ match: null, reason: "timeout", raw: "", rawBase64: "" })
+        expect(heldBack).toBe(1)
+      }
+      expect((await row(() => readResponse(/a/, 20, press))).heldBack).toBe(1)
+      expect(press).not.toHaveBeenCalled()
+      expect(page.writes, "one marker is enough").toEqual([ASK_POSITION, MARKER])
+
+      page.release()
+      const next = await row(() => askPosition(2000))
+      expect(next.value.match?.[0]).toBe("\x1b[1;10R")
+      expect(next.heldBack).toBe(0)
+      expect((await row(() => readResponse(/a/, 20, press))).heldBack).toBe(0)
+      expect(press).toHaveBeenCalledOnce()
+    })
+  })
+
+  it("holds nothing back when the app only ignored a question it doesn't know", async () => {
+    const page = terminal("\x1b[1;10R")
+    await withRunSignal(undefined, async () => {
+      expect((await queryOutcome("\x1b[?99999n", POSITION, 20)).reason).toBe("timeout")
+      const next = await row(() => askPosition(2000))
+      expect(next.value.match?.[0]).toBe("\x1b[1;10R")
+      expect(next.heldBack).toBe(0)
+    })
+    expect(page.writes).toEqual(["\x1b[?99999n", MARKER, ASK_POSITION])
+  })
+
+  it("is still owed after its row was cut off with the question open", async () => {
+    const page = terminal("\x1b[2;3R", "\x1b[1;10R")
+    await withRunSignal(undefined, async () => {
+      page.hold()
+      let scope: TTYTraceScope | undefined
+      const cutOff = withTTYOperation(() =>
+        withTTYQueryTrace([], [], () => askPosition(5000), { onScope: (opened) => (scope = opened) }),
+      )
+      cutOff.catch(() => {})
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      scope?.abandon()
+      releaseTTYQueue()
+      soon(page.release)
+      const next = await row(() => askPosition(2000))
+      expect(next.value.match?.[0]).toBe("\x1b[1;10R")
+    })
+    expect(page.writes).toEqual([ASK_POSITION, MARKER, ASK_POSITION])
+  })
+
+  it("uses the position as its marker when the status question itself is owed", async () => {
+    const page = terminal("\x1b[7;7R", "\x1b[1;10R")
+    await withRunSignal(undefined, async () => {
+      page.hold()
+      expect((await queryOutcome(MARKER, /\x1b\[[03]n/, 20)).reason).toBe("timeout")
+      soon(page.release)
+      expect((await askPosition(2000)).match?.[0]).toBe("\x1b[1;10R")
+    })
+    expect(page.writes).toEqual([MARKER, ASK_POSITION, ASK_POSITION])
+  })
+
+  it("retains optional-capture regex replies like bare OSC 7501 through recording and replay, while refusing malformed match arrays", async () => {
+    const callback = extensionsProbes.find((probe) => probe.id === "extensions.osc7501-query")?.term
+    if (!callback) throw new Error("Missing terminal callback for extensions.osc7501-query")
+    const queries: TTYQueryTrace[] = []
+    const events: TTYTraceEvent[] = []
+    let captured: CallLog | undefined
+    const body = () => callback({ queryWithSentinelOutcome, write: writeTTY } as TermProbeSource)
+    const result = await withTTYOperation(
+      () =>
+        withTTYQueryTrace(queries, events, body, {
+          onLog(log) {
+            captured = log
+          },
+        }),
+      {
+        write(sequence: string) {
+          if (sequence.startsWith("\x1b]7501;?\x1b\\")) {
+            reply("\x1b]7501;?\x1b\\\x1b[?1;2c")
+          } else if (sequence.startsWith("\x1b]7999;?\x1b\\")) {
+            reply("\x1b[?1;2c")
+          }
+          return true
+        },
+      } as unknown as NodeJS.WriteStream,
+    )
+    expect(result).toMatchObject({ pass: true, observation: { outcome: "supported", assertionType: "query_reply" } })
+    expect(queries).toHaveLength(2)
+    expect(queries[0]).toMatchObject({
+      sequence: "\x1b]7501;?\x1b\\\x1b[c",
+      reason: "reply",
+      raw: "\x1b]7501;?\x1b\\\x1b[?1;2c",
+      match: ["\x1b]7501;?\x1b\\", undefined],
+    })
+    expect(queries[1]).toMatchObject({
+      sequence: "\x1b]7999;?\x1b\\\x1b[c",
+      reason: "sentinel",
+      raw: "\x1b[?1;2c",
+      match: null,
+    })
+
+    const persisted = JSON.parse(JSON.stringify(captured)) as { calls: Array<{ path: string; value?: unknown }> }
+    const replayQueries: TTYQueryTrace[] = []
+    const replayed = await withTTYOperation(
+      () => withTTYQueryTrace(replayQueries, [], body, { mode: "replay", log: readCallLog(persisted) }),
+      {
+        write() {
+          throw new Error("OSC 7501 replay attempted native I/O")
+        },
+      } as unknown as NodeJS.WriteStream,
+    )
+    expect(replayed).toEqual(result)
+    expect(replayQueries).toEqual(queries)
+
+    // Corrupted match arrays (empty, non-string match[0], non-string/non-null entries) still refuse replay.
+    for (const badMatch of [
+      { kind: "array", values: [], entries: [] },
+      { kind: "array", values: [null], entries: [] },
+      { kind: "array", values: [123], entries: [] },
+      { kind: "array", values: ["\x1b]7501;?\x1b\\", { kind: "object", entries: [] }], entries: [] },
+    ]) {
+      const broken = JSON.parse(JSON.stringify(persisted)) as {
+        calls: Array<{ path: string; value?: { entries?: Array<[string, { entries?: Array<[string, unknown]> }]> } }>
+      }
+      const matchCall = broken.calls.find((call) => call.path === "context.matchResponse")!
+      const responseEntry = matchCall.value!.entries!.find(([k]) => k === "response")![1]
+      const matchEntry = responseEntry.entries!.find(([k]) => k === "match")!
+      matchEntry[1] = badMatch
+      await expect(
+        withTTYOperation(() => withTTYQueryTrace([], [], body, { mode: "replay", log: readCallLog(broken) }), {
+          write: () => true,
+        } as unknown as NodeJS.WriteStream),
+      ).rejects.toThrow("TTY call log contains an invalid query outcome")
+    }
+  })
+
+  it("leaves no listener behind when the run ends with the answer still owed", async () => {
+    const page = terminal("\x1b[2;3R")
+    await withRunSignal(undefined, async () => {
+      page.hold()
+      await askPosition(20)
+      expect((await askPosition(20)).match).toBeNull()
+    })
+    expect(process.stdin.listenerCount("data")).toBe(0)
+  })
 })

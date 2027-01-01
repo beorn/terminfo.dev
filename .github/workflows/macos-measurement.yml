@@ -48,7 +48,7 @@ on:
         required: false
         default: false
       setting:
-        description: "Turn on one setting for the tests it names, and only for those (#34529): iterm2-clear-history or cmux-clipboard-read from packages/admin/src/non-default-settings.json. iterm2-clear-asks turns nothing on; it leaves out our own refusal, so iTerm2 asks as delivered"
+        description: "Turn on one setting for the tests it names, and only for those (#34529): iterm2-clear-history, cmux-clipboard-read, com.microsoft.VSCode-text-blinking, cursor-text-blinking, com.microsoft.VSCode-font-ligatures, cursor-font-ligatures, iterm2-font-ligatures, warp-font-ligatures, com.microsoft.VSCode-follow-system, warp-follow-system or terminal-app-profile-basic from packages/admin/src/non-default-settings.json. iterm2-clear-asks turns nothing on; it leaves out our own refusal, so iTerm2 asks as delivered"
         type: string
         required: false
         default: ""
@@ -231,7 +231,7 @@ jobs:
               url="https://github.com/wezterm/wezterm/releases/download/${version}/WezTerm-macos-${version}.zip"
               expected_sha256=e77388cad55f2e9da95a220a89206a6c58f865874a629b7c3ea3c162f5692224
               installer="$RUNNER_TEMP/measurement-artifacts/WezTerm-macos-${version}.zip"
-              curl --location --fail --silent --show-error "$url" --output "$installer"
+              curl --location --fail --silent --show-error --retry 2 --retry-all-errors "$url" --output "$installer"
               actual_sha256="$(shasum -a 256 "$installer" | awk '{print $1}')"
               jq -n --arg app "$APP_ID" --arg url "$url" --arg expectedSha256 "$expected_sha256" --arg actualSha256 "$actual_sha256" \
                 '{app:$app,url:$url,expectedSha256:$expectedSha256,actualSha256:$actualSha256}' > "$RUNNER_TEMP/measurement-artifacts/$APP_ID-installer.json"
@@ -269,7 +269,7 @@ jobs:
             const status = await result.exited;
             if (status !== 0) throw new Error(argv[0] + " exited " + status);
           }
-          await run(["curl", "--location", "--fail", "--silent", "--show-error", "--connect-timeout", "15", "--max-time", "180", url, "--output", installer]);
+          await run(["curl", "--location", "--fail", "--silent", "--show-error", "--retry", "2", "--retry-all-errors", "--connect-timeout", "15", "--max-time", "180", url, "--output", installer]);
           const actualSha256 = createHash("sha256").update(new Uint8Array(await Bun.file(installer).arrayBuffer())).digest("hex");
           writeFileSync(out + "/editor-installer.json", JSON.stringify({ app, arch: process.arch, url, expectedSha256, actualSha256 }));
           if (actualSha256 !== expectedSha256) throw new Error("Editor installer checksum mismatch: expected " + expectedSha256 + ", actual " + actualSha256);
@@ -299,7 +299,7 @@ jobs:
             const status = await child.exited;
             if (status !== 0) throw new Error(argv[0] + " exited " + status);
           }
-          await run(["curl", "--location", "--fail", "--silent", "--show-error", url, "--output", installer]);
+          await run(["curl", "--location", "--fail", "--silent", "--show-error", "--retry", "2", "--retry-all-errors", url, "--output", installer]);
           if (expectedSha256 !== undefined) {
             const actualSha256 = createHash("sha256").update(new Uint8Array(await Bun.file(installer).arrayBuffer())).digest("hex");
             const out = process.env.RUNNER_TEMP + "/measurement-artifacts";
@@ -345,6 +345,7 @@ jobs:
           csreq_hex="$(xxd -p "$RUNNER_TEMP/screen-capture.csreq" | tr -d '\n')"
           now="$(date +%s)"
           row="'kTCCServiceScreenCapture','$bundle_id',0,2,4,1,X'$csreq_hex',NULL,0,'UNUSED',NULL,0,$now,NULL,NULL,'UNUSED',$now"
+          # macOS writes these files too: without a waiting time one such moment ends the run ("database is locked").
           grant() {
             local db="${*: -1}"
             "$@" "INSERT OR REPLACE INTO access VALUES($row);"
@@ -352,8 +353,8 @@ jobs:
             test "$granted" = 2 || { echo "Screen Recording grant for $bundle_id did not read back from $db (got '$granted')" >&2; exit 1; }
             printf 'Screen Recording granted to %s in %s\n' "$bundle_id" "$db"
           }
-          grant sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"
-          grant sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+          grant sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"
+          grant sqlite3 -cmd ".timeout 10000" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
           approvals="$HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist"
           mkdir -p "$(dirname "$approvals")"
           defaults write "$approvals" "$executable" -date "3024-01-01 00:00:00 +0000"
@@ -379,9 +380,9 @@ jobs:
                 test "$granted" = 2 || { echo "Accessibility grant for $bundle_id did not read back from $db (got '$granted')" >&2; exit 1; }
                 printf 'Accessibility granted to %s in %s\n' "$bundle_id" "$db"
               }
-              grant_a11y sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"
-              grant_a11y sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
-              printf 'Accessibility rows for %s: %s\n' "$bundle_id" "$(sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT client_type||'/'||coalesce(indirect_object_identifier,'-')||'/'||auth_value FROM access WHERE service='kTCCServiceAccessibility' AND client='$bundle_id';" | tr '\n' ' ')"
+              grant_a11y sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"
+              grant_a11y sqlite3 -cmd ".timeout 10000" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+              printf 'Accessibility rows for %s: %s\n' "$bundle_id" "$(sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT client_type||'/'||coalesce(indirect_object_identifier,'-')||'/'||auth_value FROM access WHERE service='kTCCServiceAccessibility' AND client='$bundle_id';" | tr '\n' ' ')"
               ;;
           esac
 
@@ -416,8 +417,8 @@ jobs:
             test "$granted" = 2 || { echo "Automation grant for /opt/hca/hosted-compute-agent to $bundle_id did not read back from $db (got '$granted')" >&2; exit 1; }
             printf 'Automation granted to /opt/hca/hosted-compute-agent for %s in %s\n' "$bundle_id" "$db"
           }
-          grant_events sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"
-          grant_events sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+          grant_events sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"
+          grant_events sqlite3 -cmd ".timeout 10000" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
 
       - name: Launch, emit the receipt, and collect as the last mutating step
         id: collect
@@ -433,6 +434,12 @@ jobs:
           # The name in front also keeps a line that starts with "::" from running as a workflow command.
           trap '
             code=$?
+            # Warp raw debug log (#34529) lies outside $OUT and goes with the step, however it ends.
+            # If it stays, the step fails, also after a finished collection. No path is printed: this log can be opened.
+            if [ -n "${WARP_RAW_LOG_DIR:-}" ]; then
+              { rm -f "$WARP_RAW_LOG_DIR/warp-stderr.log"; rmdir "$WARP_RAW_LOG_DIR"; } 2>/dev/null || true
+              if [ -e "$WARP_RAW_LOG_DIR" ]; then collected=""; echo "The private debug log could not be removed" >&2; fi
+            fi
             [ -z "${collected-}" ] || exit 0
             for log in collector.log launcher.log; do tail -n 200 "$OUT/$log" | LC_ALL=C sed "s/^/$log: /" || true; done >&2
             exit $((code ? code : 1))
@@ -504,6 +511,74 @@ jobs:
           fi
           PROBE_IDS_ARGS=""
           if [[ "$PROBE_IDS" != null ]]; then PROBE_IDS_ARGS="$(printf ' --probe-ids %q' "$PROBE_IDS")"; fi
+          # #34529: font ligatures setup (JetBrains Mono v2.304, SIL OFL 1.1) — installed only on a disposable
+          # GitHub-hosted runner for a single-row ["extensions.font-ligatures"] run, into this runner's own user
+          # font folder ($HOME/Library/Fonts), verified against its pinned SHA-256 before any app launches.
+          TERMINFO_LIGATURE_FONT_FAMILY=""
+          TERMINFO_LIGATURE_FONT_POSTSCRIPT=""
+          TERMINFO_LIGATURE_FONT_TTF=""
+          TERMINFO_LIGATURE_FONT_SHA256=""
+          TERMINFO_HACK_FONT_TTF=""
+          TERMINFO_HACK_FONT_SHA256=""
+          HACK_ZIP_URL=""
+          HACK_ZIP_SHA=""
+          if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] && jq -e --argjson ids "$PROBE_IDS" '($ids | type) == "array" and $ids == ["extensions.font-ligatures"]' >/dev/null <<<'null'; then
+            FONT_ZIP="$OUT/JetBrainsMono-2.304.zip"
+            FONT_ZIP_URL="https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip"
+            FONT_ZIP_SHA="6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf"
+            curl -fsSL "$FONT_ZIP_URL" -o "$FONT_ZIP"
+            ACTUAL_FONT_ZIP_SHA="$(shasum -a 256 "$FONT_ZIP" | awk '{print $1}')"
+            test "$ACTUAL_FONT_ZIP_SHA" = "$FONT_ZIP_SHA" || {
+              echo "JetBrainsMono-2.304.zip SHA-256 mismatch: expected $FONT_ZIP_SHA, got $ACTUAL_FONT_ZIP_SHA" >&2
+              exit 1
+            }
+            mkdir -p "$HOME/Library/Fonts"
+            unzip -oj "$FONT_ZIP" 'fonts/ttf/JetBrainsMono-*.ttf' -d "$HOME/Library/Fonts" > "$OUT/ligature-font-unzip.log"
+            rm -f "$FONT_ZIP"
+            TERMINFO_LIGATURE_FONT_FAMILY="JetBrains Mono"
+            TERMINFO_LIGATURE_FONT_POSTSCRIPT="JetBrainsMono-Regular"
+            TERMINFO_LIGATURE_FONT_TTF="$HOME/Library/Fonts/JetBrainsMono-Regular.ttf"
+            test -f "$TERMINFO_LIGATURE_FONT_TTF" || {
+              echo "Extracted JetBrainsMono-Regular.ttf missing from $HOME/Library/Fonts" >&2
+              exit 1
+            }
+            TERMINFO_LIGATURE_FONT_SHA256="$(shasum -a 256 "$TERMINFO_LIGATURE_FONT_TTF" | awk '{print $1}')"
+            # #34529 piece 31b: for Warp only, keep Hack v3.003 zip and TTF outside $OUT (under $RUNNER_TEMP,
+            # never $OUT or $HOME/Library/Fonts) so neither the upload step nor any app ever receives the font file.
+            if [ "$APP_ID" = warp ]; then
+              HACK_DIR="$RUNNER_TEMP/hack-reference-font"
+              mkdir -p "$HACK_DIR"
+              HACK_ZIP="$HACK_DIR/Hack-v3.003-ttf.zip"
+              HACK_ZIP_URL="https://github.com/source-foundry/Hack/releases/download/v3.003/Hack-v3.003-ttf.zip"
+              HACK_ZIP_SHA="0c2604631b1f055041c68a0e09ae4801acab6c5072ba2db6a822f53c3f8290ac"
+              HACK_TTF_SHA="15f55cc0c85a2988d2b4b3a8cdb5d77fdfbaf319e1bb5309d725db9818fb7125"
+              curl -fsSL "$HACK_ZIP_URL" -o "$HACK_ZIP"
+              ACTUAL_HACK_ZIP_SHA="$(shasum -a 256 "$HACK_ZIP" | awk '{print $1}')"
+              test "$ACTUAL_HACK_ZIP_SHA" = "$HACK_ZIP_SHA" || {
+                echo "Hack-v3.003-ttf.zip SHA-256 mismatch: expected $HACK_ZIP_SHA, got $ACTUAL_HACK_ZIP_SHA" >&2
+                exit 1
+              }
+              unzip -oj "$HACK_ZIP" 'ttf/Hack-Regular.ttf' -d "$HACK_DIR" > "$OUT/hack-font-unzip.log"
+              rm -f "$HACK_ZIP"
+              TERMINFO_HACK_FONT_TTF="$HACK_DIR/Hack-Regular.ttf"
+              test -f "$TERMINFO_HACK_FONT_TTF" || {
+                echo "Extracted Hack-Regular.ttf missing from $HACK_DIR" >&2
+                exit 1
+              }
+              TERMINFO_HACK_FONT_SHA256="$(shasum -a 256 "$TERMINFO_HACK_FONT_TTF" | awk '{print $1}')"
+              test "$TERMINFO_HACK_FONT_SHA256" = "$HACK_TTF_SHA" || {
+                echo "Hack-Regular.ttf SHA-256 mismatch: expected $HACK_TTF_SHA, got $TERMINFO_HACK_FONT_SHA256" >&2
+                exit 1
+              }
+            fi
+            jq -n --arg family "$TERMINFO_LIGATURE_FONT_FAMILY" --arg ps "$TERMINFO_LIGATURE_FONT_POSTSCRIPT" \
+              --arg url "$FONT_ZIP_URL" --arg zipSha "$FONT_ZIP_SHA" --arg ttf "$TERMINFO_LIGATURE_FONT_TTF" \
+              --arg ttfSha "$TERMINFO_LIGATURE_FONT_SHA256" \
+              --arg hackUrl "$HACK_ZIP_URL" --arg hackZipSha "$HACK_ZIP_SHA" \
+              --arg hackTtf "$TERMINFO_HACK_FONT_TTF" --arg hackSha "$TERMINFO_HACK_FONT_SHA256" \
+              '{family:$family,postScriptName:$ps,version:"2.304",license:"SIL OFL 1.1",zipUrl:$url,zipSha256:$zipSha,ttfPath:$ttf,ttfSha256:$ttfSha} + (if $hackTtf != "" then {hackReferenceFont:{family:"Hack",version:"3.003",zipUrl:$hackUrl,zipSha256:$hackZipSha,ttfPath:$hackTtf,ttfSha256:$hackSha}} else {} end)' > "$OUT/ligature-font.json"
+            export TERMINFO_LIGATURE_FONT_FAMILY TERMINFO_LIGATURE_FONT_POSTSCRIPT TERMINFO_LIGATURE_FONT_TTF TERMINFO_LIGATURE_FONT_SHA256 TERMINFO_HACK_FONT_TTF TERMINFO_HACK_FONT_SHA256
+          fi
           # #34529: the run records the setting with the line read back from the app's own store, so it can't claim one
           # the launch skipped. A run that also asks for another test, or for another app, is refused here.
           SETTING_STORE=""
@@ -518,13 +593,47 @@ jobs:
             }
             case "$RUN_SETTING" in
               iterm2-clear-history) SETTING_STORE="/usr/bin/defaults read com.googlecode.iterm2 | tr -d ';'" ;;
+              iterm2-font-ligatures) SETTING_STORE="cat \"$OUT/iterm2-dynamic-profile.json\"" ;;
               cmux-*) SETTING_STORE='cat "$HOME/.config/ghostty/config"' ;;
+              warp-font-ligatures|warp-follow-system) SETTING_STORE='cat "$HOME/.warp/settings.toml"' ;;
+              com.microsoft.VSCode-text-blinking|com.microsoft.VSCode-font-ligatures|com.microsoft.VSCode-follow-system) SETTING_STORE="cat \"\$(jq -er '.run | \"\\(.directory)/vscode-\\(.id)/User/settings.json\"' \"$OUT/editor-launch.json\")\"" ;;
+              cursor-text-blinking|cursor-font-ligatures) SETTING_STORE="cat \"\$(jq -er '.run | \"\\(.directory)/cursor-\\(.id)/User/settings.json\"' \"$OUT/editor-launch.json\")\"" ;;
+              terminal-app-profile-basic)
+                if [ "${GITHUB_ACTIONS:-}" != true ] || [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ]; then
+                  echo "Setting $RUN_SETTING runs on hosted GitHub macOS runners only; launch refused" >&2
+                  exit 1
+                fi
+                SETTING_STORE="jq -er '.profileSetup | \"before=\" + .before + \", profile = \" + .after' \"$OUT/terminal-launch.json\""
+                ;;
               iterm2-clear-asks) ;; # the app as delivered: nothing is written, so nothing is read back
               *)
                 echo "Setting $RUN_SETTING has no way to switch it on here; launch refused" >&2
                 exit 1
                 ;;
             esac
+          fi
+          # #34529 Piece 62: enable Warp's own ANSI debug log (`RUST_LOG=warp_terminal::model::ansi=debug`)
+          # ONLY when this Warp run explicitly selects a `WARP_DEBUG_LOG_PROBES` row. The raw stderr file lives
+          # in a private 0700 directory outside `$OUT`, is never copied to `$OUT`, never printed, and never uploaded.
+          # The step's own EXIT trap above removes it: a second trap here would replace that one.
+          WARP_RAW_LOG_DIR=""
+          WARP_RAW_LOG_PATH=""
+          WARP_LOG_SWITCH=""
+          if [ "$APP_ID" = warp ] && [ -n "${PROBE_IDS:-}" ] && [ "$PROBE_IDS" != null ]; then
+            warp_log_needed="$(PROBE_IDS="$PROBE_IDS" bun --eval '
+              const { WARP_DEBUG_LOG_PROBES } = require(process.cwd() + "/packages/probe-defs/src/console-facts.ts");
+              const ids = JSON.parse(process.env.PROBE_IDS || "null");
+              if (!Array.isArray(ids)) throw new Error("Expected PROBE_IDS JSON array");
+              process.stdout.write(ids.some((id) => WARP_DEBUG_LOG_PROBES.includes(id)) ? "yes" : "no");
+            ')"
+            if [ "$warp_log_needed" = yes ]; then
+              WARP_RAW_LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/terminfo-warp-log.XXXXXX" 2>/dev/null)" && chmod 700 "$WARP_RAW_LOG_DIR" 2>/dev/null || {
+                echo "The private debug log could not be set up" >&2
+                exit 1
+              }
+              WARP_RAW_LOG_PATH="$WARP_RAW_LOG_DIR/warp-stderr.log"
+              WARP_LOG_SWITCH="RUST_LOG=warp_terminal::model::ansi=debug"
+            fi
           fi
           cat > "$COMMAND_PATH" <<SCRIPT
           #!/bin/bash
@@ -540,12 +649,14 @@ jobs:
           # out of the log (@cpo/term runs L, M, N and O: the collector writes no Accessibility row on any route).
           export RUNNER_ENVIRONMENT="${RUNNER_ENVIRONMENT:-}"
           export GITHUB_ACTIONS="${GITHUB_ACTIONS:-}"
-          if [ -n '${SETTING_STORE:+set}' ]; then
-            setting_name="\$(jq -r .setting "$OUT/setting.json")"
-            setting_line="\$(${SETTING_STORE:-true} | grep -F "\$setting_name")"
-            TERMINFO_NON_DEFAULT_SETTING="\$(jq -c --arg line "\$setting_line" '. + {launchEvidence: \$line}' "$OUT/setting.json")"
-            export TERMINFO_NON_DEFAULT_SETTING
-          fi
+          export TERMINFO_LIGATURE_FONT_FAMILY="${TERMINFO_LIGATURE_FONT_FAMILY:-}"
+          export TERMINFO_LIGATURE_FONT_TTF="${TERMINFO_LIGATURE_FONT_TTF:-}"
+          export TERMINFO_LIGATURE_FONT_SHA256="${TERMINFO_LIGATURE_FONT_SHA256:-}"
+          export TERMINFO_HACK_FONT_TTF="${TERMINFO_HACK_FONT_TTF:-}"
+          export TERMINFO_HACK_FONT_SHA256="${TERMINFO_HACK_FONT_SHA256:-}"
+          export TERMINFO_ITERM2_PARSER_LOG_PATH="$OUT/iterm2-parser-log.json"
+          export TERMINFO_WARP_RAW_LOG_PATH="${WARP_RAW_LOG_PATH:-}"
+          export TERMINFO_WARP_LOG_SWITCH="${WARP_LOG_SWITCH:-}"
           printf 'phase=entry utc=%s pid=%s tty=%s\n' "\$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "\$\$" "\$(tty)" >> "$OUT/collector.log"
           exec 2>> "$OUT/collector.log"
           attempts=0
@@ -555,6 +666,12 @@ jobs:
             sleep 1
           done
           printf 'phase=receipt-ready\n' >&2
+          if [ -n '${SETTING_STORE:+set}' ]; then
+            setting_name="\$(jq -r .setting "$OUT/setting.json")"
+            setting_line="\$(${SETTING_STORE:-true} | grep -F "\$setting_name")"
+            TERMINFO_NON_DEFAULT_SETTING="\$(jq -c --arg line "\$setting_line" '. + {launchEvidence: \$line}' "$OUT/setting.json")"
+            export TERMINFO_NON_DEFAULT_SETTING
+          fi
           # Parse receipt custody even when the editor already supplied a clean launch identity.
           # The receipt identifies this hosted job; the matching inherited pair identifies its child.
           hosted_run_id="\$(jq -er .runId "$OUT/host-measured.json")" || {
@@ -584,11 +701,11 @@ jobs:
           # (Ghostty, WezTerm, Alacritty, Warp). This job's receipt run id, read from the job-start sample and refused when
           # absent, goes into the app's own launch environment with TERM_FEATURES removed; an app already running
           # from this bundle is refused, because a reused process cannot carry this run's marker. The child reader
-          # (terminal-child-environment.ts) measures only when both variables equal the run id. Terminal.app opens
-          # its window inside an AppleScript-started process and keeps its named PROBE TODO. iTerm2 and cmux start
-          # through LaunchServices, which drops this shell's environment, so they carry the two variables as
-          # `open --env` (#38933, @cto c743635d): the running-process refusal runs again immediately before that
-          # open, and an `open` that rejects --env fails the step by name; there is no plain-open fallback.
+          # (terminal-child-environment.ts) measures only when both variables equal the run id. Terminal.app (on
+          # GitHub's throwaway runner only, #34529 Piece 21 a), iTerm2 and cmux start through LaunchServices, which
+          # drops this shell's environment, so they carry the two variables as `open --env` (#38933, @cto c743635d):
+          # the running-process refusal runs again immediately before that open, and an `open` that rejects --env
+          # fails the step by name; there is no plain-open fallback.
           term_features_launch_env() {
             local run_id
             run_id="$(node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" run-id "$OUT/job-start.json")" || {
@@ -604,17 +721,76 @@ jobs:
           }
           case "$APP_ID" in
             terminal-app)
-              COMMAND_PATH="$COMMAND_PATH" bun --eval "$(cat <<'HOSTED_TERMINAL_LAUNCH'
-          const { writeFileSync } = require("node:fs");
+              TERMINAL_LAUNCH_RUN_ID=""
+              if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+                APP_BUNDLE="${APP_BUNDLE:-/System/Applications/Utilities/Terminal.app}"
+                term_features_launch_env || exit 1
+                TERMINAL_LAUNCH_RUN_ID="$TERM_FEATURES_RUN_ID"
+              fi
+              COMMAND_PATH="$COMMAND_PATH" TERMINFO_LAUNCH_RUN_ID="$TERMINAL_LAUNCH_RUN_ID" bun --eval "$(cat <<'HOSTED_TERMINAL_LAUNCH'
+          const { spawnSync } = require("node:child_process");
+          const { readFileSync, writeFileSync } = require("node:fs");
           const { join } = require("node:path");
           const { launchTerminalWindowCensus } = require(process.cwd() + "/packages/admin/src/terminal-app-receipt.ts");
+          const out = join(process.env.RUNNER_TEMP, "measurement-artifacts");
+          const hosted = process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted";
+          if (process.env.RUN_SETTING === "terminal-app-profile-basic") {
+            if (!hosted) {
+              throw new Error("Setting terminal-app-profile-basic runs on hosted GitHub macOS runners only; launch refused");
+            }
+            const declared = JSON.parse(readFileSync(join(out, "setting.json"), "utf8"));
+            process.env.TERMINFO_TERMINAL_PROFILE = declared.value;
+          }
+          // #34529 Piece 21, part a: on a GitHub-hosted throwaway runner only, cold-start Terminal.app with open --env
+          // so its child inherits TERMINFO_TERM_FEATURES_LAUNCH and TERMINFO_RUN_ID without touching any app
+          // setting. Refuse an already-running Terminal or an open --env failure by name (no fallback); on a
+          // kept machine, the start stays as it is.
+          if (hosted) {
+            const runId = process.env.TERMINFO_LAUNCH_RUN_ID ?? "";
+            if (!/^[0-9a-f]{32}$/.test(runId)) throw new Error("Terminal.app clean-launch marker: no receipt run id");
+            const existing = spawnSync("/usr/bin/pgrep", ["-x", "Terminal"], { encoding: "utf8", timeout: 5000 });
+            if (existing.error || existing.signal) {
+              throw new Error(`Terminal.app pgrep before open failed: ${existing.error?.message || existing.signal}`);
+            }
+            if (existing.status === 0) {
+              throw new Error("Terminal.app is already running immediately before open; a reused process cannot carry the marker of this run");
+            }
+            if (existing.status !== 1) throw new Error(`Terminal.app pgrep before open failed (${existing.status})`);
+            const bundle = process.env.APP_BUNDLE || "/System/Applications/Utilities/Terminal.app";
+            const opened = spawnSync(
+              "/usr/bin/open",
+              ["-a", bundle, "--env", `TERMINFO_TERM_FEATURES_LAUNCH=${runId}`, "--env", `TERMINFO_RUN_ID=${runId}`],
+              { encoding: "utf8", timeout: 10000 },
+            );
+            if (opened.error || opened.signal || opened.status !== 0) {
+              throw new Error(
+                `Terminal.app open --env failed (${opened.status ?? opened.signal ?? opened.error?.message}): ${(opened.stderr ?? "").trim()}; no plain-open fallback`,
+              );
+            }
+            let started = false;
+            const deadline = Date.now() + 15000;
+            while (Date.now() < deadline) {
+              const probe = spawnSync("/usr/bin/pgrep", ["-x", "Terminal"], { encoding: "utf8", timeout: 5000 });
+              if (probe.status === 0) {
+                started = true;
+                break;
+              }
+              // Status 1 means not started yet; any other end is a fault of pgrep itself.
+              if (probe.error || probe.signal || probe.status !== 1) {
+                throw new Error(`Terminal.app pgrep after open failed (${probe.error?.message || probe.signal || probe.status})`);
+              }
+              Bun.sleepSync(250);
+            }
+            if (!started) throw new Error("Terminal.app did not appear after open --env within 15000 ms; launch refused");
+          }
           // The owned-window launch replaces `open -a`: the window id and exact tab TTY are the close handle.
           // #33152 (@cto 5c2b1f65): the launch transaction census goes in the launch record.
-          const { terminalWindow, beforeIds, afterIds, newIds } = launchTerminalWindowCensus(process.env.COMMAND_PATH);
+          // #34529 condition 3 & piece 30: when JetBrains Mono is installed for ligatures or Basic profile is set for
+          // light/dark, launchTerminalWindowCensus applies it to our window and reads back before collector-ready.
+          const { terminalWindow, beforeIds, afterIds, newIds, initialProfile, profileSetup, fontSetup } = launchTerminalWindowCensus(process.env.COMMAND_PATH);
           if (!terminalWindow || !terminalWindow.tty) throw new Error("Hosted Terminal launch resolved no owned window id and TTY");
-          const out = join(process.env.RUNNER_TEMP, "measurement-artifacts");
-          writeFileSync(join(out, "terminal-launch.json"), JSON.stringify({ appId: process.env.APP_ID, terminalWindow, beforeIds, afterIds, newIds }), { mode: 0o600 });
-          console.log(JSON.stringify({ terminalWindow }));
+          writeFileSync(join(out, "terminal-launch.json"), JSON.stringify({ appId: process.env.APP_ID, terminalWindow, beforeIds, afterIds, newIds, ...(initialProfile !== undefined ? { initialProfile } : {}), ...(profileSetup ? { profileSetup } : {}), ...(fontSetup ? { fontSetup } : {}) }), { mode: 0o600 });
+          console.log(JSON.stringify({ terminalWindow, ...(initialProfile !== undefined ? { initialProfile } : {}), ...(profileSetup ? { profileSetup } : {}), ...(fontSetup ? { fontSetup } : {}) }));
           HOSTED_TERMINAL_LAUNCH
           )" > "$OUT/launcher.log" 2>&1
               ;;
@@ -636,7 +812,13 @@ jobs:
               iterm_profiles="$HOME/Library/Application Support/iTerm2/DynamicProfiles"
               iterm_keypad=
               if [ "$ITERM_KEYPAD_ALLOWED" = true ]; then iterm_keypad=',"Application Keypad Allowed":true'; fi
-              if ! mkdir -p "$iterm_profiles" || ! printf '%s\n' '{"Profiles":[{"Name":"terminfo-measure","Guid":"terminfo-measure-0001","Show Offscreen Command line":false'"$iterm_keypad"'}]}' > "$iterm_profiles/terminfo-measure.json" || ! cp "$iterm_profiles/terminfo-measure.json" "$OUT/iterm2-dynamic-profile.json"; then
+              iterm_font=
+              if [ -n "${TERMINFO_LIGATURE_FONT_POSTSCRIPT:-}" ]; then iterm_font=',"Normal Font":"'"$TERMINFO_LIGATURE_FONT_POSTSCRIPT"' 12"'; fi
+              iterm_ligatures=
+              if [ "${RUN_SETTING:-}" = iterm2-font-ligatures ]; then
+                iterm_ligatures=",$(jq -r '"\(.setting | tojson):\(.value)"' "$OUT/setting.json")"
+              fi
+              if ! mkdir -p "$iterm_profiles" || ! printf '%s\n' '{"Profiles":[{"Name":"terminfo-measure","Guid":"terminfo-measure-0001","Show Offscreen Command line":false'"$iterm_keypad$iterm_font$iterm_ligatures"'}]}' > "$iterm_profiles/terminfo-measure.json" || ! cp "$iterm_profiles/terminfo-measure.json" "$OUT/iterm2-dynamic-profile.json"; then
                 echo "iTerm2 dynamic profile could not be written to $iterm_profiles" >&2
                 printf 'iterm_launch_end=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
                 echo 'iterm_failure=true' >> "$GITHUB_OUTPUT"
@@ -646,6 +828,157 @@ jobs:
                 printf 'iterm_launch_end=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
                 echo 'iterm_failure=true' >> "$GITHUB_OUTPUT"
                 exit 1
+              fi
+              # #34529 Piece 45 point 3: when iTerm2's run includes any of the four debug-log-traced OSCs
+              # (176, 440, 666, 3008), run a short pre-session with StartDebugLoggingAutomatically=true
+              # (iTermApplicationDelegate.m:1490-1492, zero modal dialogs), quit cleanly so applicationWillTerminate:
+              # (:1245) flushes /tmp/debuglog.txt, extract ONLY this run's fenced VT100Token entries, delete
+              # /tmp/debuglog.txt immediately, and unset StartDebugLoggingAutomatically before the main run.
+              ITERM2_DEBUG_LOG_CMDS=()
+              if [ -n "${PROBE_IDS:-}" ]; then
+                while IFS= read -r cmd; do
+                  [ -n "$cmd" ] && ITERM2_DEBUG_LOG_CMDS+=("$cmd")
+                done < <(bun --eval '
+                  const { ITERM2_DEBUG_LOG_PROBES, TRACED_COMMANDS } = require(process.cwd() + "/packages/probe-defs/src/console-facts.ts");
+                  const ids = JSON.parse(process.env.PROBE_IDS || "[]");
+                  const cmds = [...new Set(ids.filter((id) => ITERM2_DEBUG_LOG_PROBES.includes(id)).flatMap((id) => TRACED_COMMANDS[id] ?? []))];
+                  for (const c of cmds) process.stdout.write(c + "\n");
+                ')
+              fi
+              if [ "${#ITERM2_DEBUG_LOG_CMDS[@]}" -gt 0 ]; then
+                # #34529 @dev/43 repair 1: run the debug-log pre-session in an isolated subshell whose EXIT trap
+                # restores StartDebugLoggingAutomatically (verified absent via readback) and removes only this
+                # run's /tmp/debuglog.txt on every exit path. Any error aborts before the main run starts.
+                (
+                  set -euo pipefail
+                  ITERM2_PRE_SCRIPT="$OUT/iterm2-debug-log-send.sh"
+                  ITERM2_PRE_PLAN="$OUT/iterm2-debug-log-plan.json"
+                  ITERM2_PRE_DONE="$OUT/iterm2-debug-log-send.done"
+                  ITERM2_EXE_SHA="$(shasum -a 256 "$APP_BUNDLE/Contents/MacOS/iTerm2" | awk '{print $1}')"
+                  ITERM2_DEBUG_SETTING_SET=0
+                  ITERM2_OWN_DEBUG_LOG=0
+                  ITERM2_LAUNCHED_PRE=0
+
+                  cleanup_iterm2_debug_log() {
+                    body_rc=$?
+                    set +e
+                    cleanup_rc=0
+                    if [ "$ITERM2_LAUNCHED_PRE" -eq 1 ]; then
+                      /usr/bin/osascript -e 'tell application "iTerm2" to quit' >/dev/null 2>&1 || true
+                      quit_wait=0
+                      while /usr/bin/pgrep -x iTerm2 >/dev/null 2>&1 && [ "$quit_wait" -lt 30 ]; do
+                        sleep 1
+                        quit_wait=$((quit_wait + 1))
+                      done
+                      if /usr/bin/pgrep -x iTerm2 >/dev/null 2>&1; then
+                        echo "iTerm2 did not quit after the debug-log pre-session" >&2
+                        cleanup_rc=1
+                      fi
+                    fi
+                    if [ "$ITERM2_DEBUG_SETTING_SET" -eq 1 ]; then
+                      if ! del_out="$(/usr/bin/defaults delete com.googlecode.iterm2 StartDebugLoggingAutomatically 2>&1)"; then
+                        case "$del_out" in
+                          *"not found"*|*"does not exist"*) ;;
+                          *)
+                            echo "Failed to delete StartDebugLoggingAutomatically: $del_out" >&2
+                            cleanup_rc=1
+                            ;;
+                        esac
+                      fi
+                      if readback="$(/usr/bin/defaults read com.googlecode.iterm2 StartDebugLoggingAutomatically 2>&1)"; then
+                        echo "iTerm2 StartDebugLoggingAutomatically is still set ($readback); refusing to start main run" >&2
+                        cleanup_rc=1
+                      else
+                        case "$readback" in
+                          *"does not exist"*) ;;
+                          *)
+                            echo "iTerm2 StartDebugLoggingAutomatically readback in doubt ($readback); refusing to start main run" >&2
+                            cleanup_rc=1
+                            ;;
+                        esac
+                      fi
+                    fi
+                    if [ "$ITERM2_OWN_DEBUG_LOG" -eq 1 ]; then
+                      if [ -e /tmp/debuglog.txt ] || [ -L /tmp/debuglog.txt ]; then
+                        if ! rm /tmp/debuglog.txt; then
+                          echo "Failed to remove this run's /tmp/debuglog.txt" >&2
+                          cleanup_rc=1
+                        elif [ -e /tmp/debuglog.txt ] || [ -L /tmp/debuglog.txt ]; then
+                          echo "/tmp/debuglog.txt still exists after removal" >&2
+                          cleanup_rc=1
+                        fi
+                      fi
+                    fi
+                    if [ "$cleanup_rc" -ne 0 ]; then
+                      exit 1
+                    fi
+                    exit "$body_rc"
+                  }
+                  trap cleanup_iterm2_debug_log EXIT
+
+                  if [ -e /tmp/debuglog.txt ] || [ -L /tmp/debuglog.txt ]; then
+                    echo "Refusing iTerm2 debug-log pre-session: /tmp/debuglog.txt already exists (leaving it untouched)" >&2
+                    exit 1
+                  fi
+                  {
+                    printf '#!/bin/bash\n'
+                    printf 'export PATH="%s:%s:/usr/local/bin:/opt/homebrew/bin:$PATH"\n' "$BUN_DIR" "$NODE_DIR"
+                    printf '%q --no-env-file %q --send %q %q' "$COLLECTOR_BUN" "$GITHUB_WORKSPACE/packages/terminfo.dev/src/iterm2-parser-log.ts" "$ITERM2_PRE_PLAN" "$TERM_FEATURES_RUN_ID"
+                    for cmd in "${ITERM2_DEBUG_LOG_CMDS[@]}"; do
+                      printf ' %q' "$cmd"
+                    done
+                    printf ' 2>> %q\n' "$OUT/iterm2-debug-log-send.log"
+                    printf 'printf "%%s\\n" "$?" > %q\n' "$ITERM2_PRE_DONE"
+                  } > "$ITERM2_PRE_SCRIPT"
+                  chmod +x "$ITERM2_PRE_SCRIPT"
+                  /usr/bin/defaults write com.googlecode.iterm2 OpenNoWindowsAtStartup -bool true
+                  # iTerm2 asks "Check for updates automatically?" at its second start, over the measured window
+                  # (run 53011428767). An answer on file keeps the question away; no result depends on it.
+                  /usr/bin/defaults write com.googlecode.iterm2 SUEnableAutomaticChecks -bool false
+                  if [ "$(/usr/bin/defaults read com.googlecode.iterm2 SUEnableAutomaticChecks)" != "0" ]; then
+                    echo "iTerm2 SUEnableAutomaticChecks readback failed" >&2
+                    exit 1
+                  fi
+                  ITERM2_DEBUG_SETTING_SET=1
+                  /usr/bin/defaults write com.googlecode.iterm2 StartDebugLoggingAutomatically -bool true
+                  if [ "$(/usr/bin/defaults read com.googlecode.iterm2 StartDebugLoggingAutomatically)" != "1" ]; then
+                    echo "iTerm2 StartDebugLoggingAutomatically readback failed" >&2
+                    exit 1
+                  fi
+                  ITERM2_OWN_DEBUG_LOG=1
+                  ITERM2_LAUNCHED_PRE=1
+                  /usr/bin/open -a /Applications/iTerm.app --args "--command=/bin/bash $ITERM2_PRE_SCRIPT"
+                  pre_wait=0
+                  while [ ! -f "$ITERM2_PRE_DONE" ] && [ "$pre_wait" -lt 60 ]; do
+                    sleep 1
+                    pre_wait=$((pre_wait + 1))
+                  done
+                  if [ ! -f "$ITERM2_PRE_DONE" ]; then
+                    echo "iTerm2 debug-log pre-session timed out after 60s waiting for $ITERM2_PRE_DONE" >&2
+                    exit 1
+                  fi
+                  pre_status="$(tr -d '[:space:]' < "$ITERM2_PRE_DONE")"
+                  if [ "$pre_status" != "0" ]; then
+                    echo "iTerm2 debug-log sender exited with status ${pre_status:-empty}" >&2
+                    exit 1
+                  fi
+                  /usr/bin/osascript -e 'tell application "iTerm2" to quit' >/dev/null 2>&1 || true
+                  quit_wait=0
+                  while /usr/bin/pgrep -x iTerm2 >/dev/null 2>&1 && [ "$quit_wait" -lt 30 ]; do
+                    sleep 1
+                    quit_wait=$((quit_wait + 1))
+                  done
+                  if /usr/bin/pgrep -x iTerm2 >/dev/null 2>&1; then
+                    echo "iTerm2 did not quit after the debug-log pre-session" >&2
+                    exit 1
+                  fi
+                  ITERM2_LAUNCHED_PRE=0
+                  if [ ! -s "$ITERM2_PRE_PLAN" ]; then
+                    echo "iTerm2 debug-log plan $ITERM2_PRE_PLAN is missing or empty" >&2
+                    exit 1
+                  fi
+                  "$COLLECTOR_BUN" --no-env-file "$GITHUB_WORKSPACE/packages/terminfo.dev/src/iterm2-parser-log.ts" --extract /tmp/debuglog.txt "$ITERM2_PRE_PLAN" "$OUT/iterm2-parser-log.json" "$ITERM2_EXE_SHA"
+                )
               fi
               if node - "$APP_BUNDLE" "--command=$launch_command" "$TERM_FEATURES_RUN_ID" > "$OUT/launcher.log" 2>&1 <<'ITERM_STARTUP'
           const { spawnSync } = require('node:child_process');
@@ -671,6 +1004,9 @@ jobs:
           // Set the fresh runner's preference before launch: iTerm treats trailing YES as a file to run.
           const policy = run('startup policy', '/usr/bin/defaults', ['write', 'com.googlecode.iterm2', 'OpenNoWindowsAtStartup', '-bool', 'true']);
           if (policy.status !== 0) throw new Error(`iTerm2 startup policy failed (${policy.status})`);
+          // The question about automatic updates comes at the second start and covers the window (run 53011428767).
+          const updates = run('update question policy', '/usr/bin/defaults', ['write', 'com.googlecode.iterm2', 'SUEnableAutomaticChecks', '-bool', 'false']);
+          if (updates.status !== 0) throw new Error(`iTerm2 update question policy failed (${updates.status})`);
           // This job measures an explicitly consented transfer/display policy, not user defaults.
           // Both settings and their outcomes remain in the retained launcher.log.
           const consent = run('transfer consent policy', '/usr/bin/defaults', ['write', 'com.googlecode.iterm2', 'NoSyncSuppressDownloadConfirmation', '-bool', 'true']);
@@ -760,9 +1096,9 @@ jobs:
               # Warp's stable binary inherits this bun process's environment (spawn without env); whether Warp
               # hands it to its child shell is what the first hosted run proves (@cto c8b7704b point 2).
               term_features_launch_env || exit 1
-              COMMAND_PATH="$COMMAND_PATH" "${TERM_FEATURES_LAUNCH_ENV[@]}" bun --eval "$(cat <<'HOSTED_WARP_START'
-          const { mkdirSync, writeFileSync, copyFileSync, statSync, constants } = require("node:fs");
-          const { join } = require("node:path");
+              COMMAND_PATH="$COMMAND_PATH" WARP_RAW_LOG_PATH="$WARP_RAW_LOG_PATH" WARP_LOG_SWITCH="$WARP_LOG_SWITCH" "${TERM_FEATURES_LAUNCH_ENV[@]}" bun --eval "$(cat <<'HOSTED_WARP_START'
+          const { closeSync, mkdirSync, openSync, readFileSync, writeFileSync, copyFileSync, statSync, constants } = require("node:fs");
+          const { dirname, join } = require("node:path");
           const { homedir } = require("node:os");
           const { randomUUID } = require("node:crypto");
           const { spawn, spawnSync } = require("node:child_process");
@@ -778,6 +1114,12 @@ jobs:
           // needs restoring; the prior value, its type and its absence are recorded here and in the receipt
           // launch deviation. Every other Warp run keeps the header off exactly as before.
           const stockChrome = process.env.WARP_BLOCK_CHROME === "true";
+          const generalSettings = [
+            { defaultsKey: "RestoreSession", tomlKey: "restore_session", value: false },
+            ...(stockChrome ? [] : [{ defaultsKey: "SnackbarEnabled", tomlKey: "snackbar_enabled", value: false }]),
+          ];
+          const restoreSetting = generalSettings[0];
+          const snackbarSetting = generalSettings[1];
           // #34899 setup refusal (@dev/11 21:57): the header-off path reads this key too, and a fresh hosted runner has
           // never run Warp, so the key is absent and `defaults read-type` exits 1 exactly as `read` does. Both modes
           // record the prior state: the hidden mode overwrites it, and a receipt that cannot say what it overwrote — or
@@ -797,18 +1139,18 @@ jobs:
               ["readback", ["/usr/bin/defaults", "read", domain, key]],
               ["type", ["/usr/bin/defaults", "read-type", domain, key]],
               // Public preferences are also NSString JSON; the app owns fresh TOML migration.
-              ["restore-write", ["/usr/bin/defaults", "write", domain, "RestoreSession", "-string", "false"]],
-              ["restore-readback", ["/usr/bin/defaults", "read", domain, "RestoreSession"]],
-              ["restore-type", ["/usr/bin/defaults", "read-type", domain, "RestoreSession"]],
+              ["restore-write", ["/usr/bin/defaults", "write", domain, restoreSetting.defaultsKey, "-string", String(restoreSetting.value)]],
+              ["restore-readback", ["/usr/bin/defaults", "read", domain, restoreSetting.defaultsKey]],
+              ["restore-type", ["/usr/bin/defaults", "read-type", domain, restoreSetting.defaultsKey]],
               // 33000 (@cto 6d29aed9, da23ce0a): the Warp sticky command header (its "snackbar") covers grid rows 1-3
               // while probes run. SnackbarEnabled is the preference key of that setting (general.snackbar_enabled), read
               // from the Warp binary; appLaunch.launchDeviation records this override from the readback below.
               ["snackbar-before", ["/usr/bin/defaults", "read", domain, "SnackbarEnabled"]],
               ["snackbar-type", ["/usr/bin/defaults", "read-type", domain, "SnackbarEnabled"]],
-              ...(stockChrome ? [] : [
-                ["snackbar-write", ["/usr/bin/defaults", "write", domain, "SnackbarEnabled", "-string", "false"]],
-                ["snackbar-readback", ["/usr/bin/defaults", "read", domain, "SnackbarEnabled"]],
-              ]),
+              ...(snackbarSetting ? [
+                ["snackbar-write", ["/usr/bin/defaults", "write", domain, snackbarSetting.defaultsKey, "-string", String(snackbarSetting.value)]],
+                ["snackbar-readback", ["/usr/bin/defaults", "read", domain, snackbarSetting.defaultsKey]],
+              ] : []),
             ]) {
               const started = new Date().toISOString();
               const maxBuffer = label === "processes" ? 1024 * 1024 : 65536;
@@ -829,7 +1171,8 @@ jobs:
               }
               if (label === "processes") assertWarpIdle(stdout);
               if (label === "readback" && stdout.trim() !== "true") throw new Error("readback: expected exact string true");
-              if ((label === "restore-readback" || label === "snackbar-readback") && stdout.trim() !== "false") throw new Error(label + ": expected exact string false");
+              if (label === "restore-readback" && stdout.trim() !== String(restoreSetting.value)) throw new Error("restore-readback: expected exact string " + restoreSetting.value);
+              if (label === "snackbar-readback" && (!snackbarSetting || stdout.trim() !== String(snackbarSetting.value))) throw new Error("snackbar-readback: expected exact string " + snackbarSetting?.value);
               if ((label === "type" || label === "restore-type" || (label === "snackbar-type" && setup.snackbar.absent !== true)) && stdout.trim() !== "Type is string") throw new Error(label + ": expected string preference");
               if (label === "snackbar-before") {
                 setup.snackbar.absent = result.status === 1;
@@ -854,6 +1197,41 @@ jobs:
           } finally {
             writeFileSync(setupPath, JSON.stringify(setup, null, 2), { flag: "wx", mode: 0o600 });
           }
+          const warpFollowSystem = process.env.RUN_SETTING === "warp-follow-system";
+          if (process.env.TERMINFO_LIGATURE_FONT_FAMILY || warpFollowSystem) {
+            if (setup.settingsFile.exists) {
+              throw new Error(
+                (warpFollowSystem ? "Warp follow-system setup" : "Warp ligature font setup") +
+                  " refuses to overwrite existing " +
+                  setup.settingsFile.path,
+              );
+            }
+            // #34529 piece 25 & 29: pre-creating settings.toml skips native NSUserDefaults migration, so mirror the
+            // same public [general] values from generalSettings above.
+            const lines = [
+              "[general]",
+              ...generalSettings.map((entry) => entry.tomlKey + " = " + String(entry.value)),
+            ];
+            if (process.env.TERMINFO_LIGATURE_FONT_FAMILY) {
+              lines.push(
+                "",
+                "[appearance.text]",
+                "font_name = " + JSON.stringify(process.env.TERMINFO_LIGATURE_FONT_FAMILY),
+              );
+              if (process.env.RUN_SETTING === "warp-font-ligatures") {
+                const declared = JSON.parse(readFileSync(join(out, "setting.json"), "utf8"));
+                lines.push(declared.setting + " = " + declared.value);
+              }
+            }
+            if (warpFollowSystem) {
+              const declared = JSON.parse(readFileSync(join(out, "setting.json"), "utf8"));
+              lines.push("", "[appearance.themes]", declared.setting + " = " + declared.value);
+            }
+            const toml = lines.join("\n") + "\n";
+            mkdirSync(dirname(setup.settingsFile.path), { recursive: true, mode: 0o700 });
+            writeFileSync(setup.settingsFile.path, toml, { flag: "wx", mode: 0o600 });
+            writeFileSync(join(out, "warp-settings.toml"), toml, { flag: "wx", mode: 0o600 });
+          }
           const name = warpRunName(randomUUID());
           const { directory, path: configPath, uri, yaml } = warpLaunchConfiguration(homedir(), name, process.cwd(), process.env.COMMAND_PATH);
           mkdirSync(directory, { recursive: true });
@@ -861,11 +1239,34 @@ jobs:
           copyFileSync(process.env.COMMAND_PATH, join(out, "collect.command"), constants.COPYFILE_EXCL);
           writeFileSync(join(out, "warp-launch.yaml"), yaml, { flag: "wx", mode: 0o600 });
           const launchStart = new Date().toISOString();
-          writeFileSync(join(out, "warp-launch.json"), JSON.stringify({ name, configPath, commandPath: process.env.COMMAND_PATH, launchStart }), { flag: "wx", mode: 0o600 });
-          const child = spawn(process.env.APP_BUNDLE + "/Contents/MacOS/stable", [uri], {
-            detached: true, stdio: "inherit"
-          });
-          writeFileSync(join(out, "warp-launch-process.json"), JSON.stringify({ name, childPid: child.pid ?? null, launchStart, launchEnd: new Date().toISOString() }), { flag: "wx", mode: 0o600 });
+          const warpLogSwitch = process.env.WARP_LOG_SWITCH || "";
+          const warpRawLogPath = process.env.WARP_RAW_LOG_PATH || "";
+          const warpDebugLog = warpLogSwitch === "RUST_LOG=warp_terminal::model::ansi=debug" && warpRawLogPath.length > 0;
+          writeFileSync(join(out, "warp-launch.json"), JSON.stringify({ name, configPath, commandPath: process.env.COMMAND_PATH, launchStart, ...(warpDebugLog ? { logSwitch: warpLogSwitch } : {}) }), { flag: "wx", mode: 0o600 });
+          let child;
+          if (warpDebugLog) {
+            let rawLogFd;
+            try {
+              rawLogFd = openSync(warpRawLogPath, "wx", 0o600);
+            } catch {
+              console.error("The private debug log could not be opened");
+              process.exit(1);
+            }
+            try {
+              child = spawn(process.env.APP_BUNDLE + "/Contents/MacOS/stable", [uri], {
+                detached: true,
+                stdio: ["ignore", "ignore", rawLogFd],
+                env: { ...process.env, RUST_LOG: "warp_terminal::model::ansi=debug" },
+              });
+            } finally {
+              closeSync(rawLogFd);
+            }
+          } else {
+            child = spawn(process.env.APP_BUNDLE + "/Contents/MacOS/stable", [uri], {
+              detached: true, stdio: "inherit"
+            });
+          }
+          writeFileSync(join(out, "warp-launch-process.json"), JSON.stringify({ name, childPid: child.pid ?? null, launchStart, launchEnd: new Date().toISOString(), ...(warpDebugLog ? { logSwitch: warpLogSwitch } : {}) }), { flag: "wx", mode: 0o600 });
           child.unref();
           HOSTED_WARP_START
           )" > "$OUT/launcher.log" 2>&1

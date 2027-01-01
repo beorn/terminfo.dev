@@ -23,7 +23,13 @@ import {
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { runInNewContext } from "node:vm"
-import type { AppLaunchReceipt } from "@terminfo/probe-defs"
+import {
+  EDITOR_LOG_TRACED_PROBES,
+  WARP_DEBUG_LOG_PROBES,
+  WARP_LOG_SWITCH,
+  launchEvidenceApplies,
+  type AppLaunchReceipt,
+} from "@terminfo/probe-defs"
 import {
   assertOwnedWindowAssertion,
   expectedAppVersion,
@@ -315,7 +321,9 @@ beforeEach(() => {
   vi.mocked(readFileSync).mockImplementation((path) =>
     String(path) === "/Applications/Cursor.app/Contents/Info.plist"
       ? "<key>CFBundleShortVersionString</key><string>3.32.4</string>"
-      : String(path).startsWith("/Applications/Cursor.app/Contents/Resources/") ? shippedCursorBundle : "/dev/ttys009\n",
+      : String(path).startsWith("/Applications/Cursor.app/Contents/Resources/")
+        ? shippedCursorBundle
+        : "/dev/ttys009\n",
   )
 })
 
@@ -380,7 +388,9 @@ test("WezTerm preparation hands the collector its one declared non-default setti
   const version = "20240203-110809-5046fc22"
   vi.mocked(execFileSync).mockReturnValueOnce(`wezterm ${version}\n`)
   vi.mocked(readFileSync).mockImplementation(((path: string) =>
-    path === "/private/run/wezterm-private-run.lua" ? "return { enable_kitty_keyboard = true }\n" : "/dev/ttys009\n") as never)
+    path === "/private/run/wezterm-private-run.lua"
+      ? "return { enable_kitty_keyboard = true }\n"
+      : "/dev/ttys009\n") as never)
   try {
     const prepared = prepareCliLaunch("wezterm", {
       id: "private-run",
@@ -403,7 +413,11 @@ test("WezTerm preparation hands the collector its one declared non-default setti
 
 test("an app without a declared setting hands the collector none", () => {
   vi.mocked(execFileSync).mockReturnValueOnce("alacritty 0.17.0\n")
-  const prepared = prepareCliLaunch("alacritty", { id: "private-run", directory: "/private/run", scriptPath: "/private/run/serve.sh" })
+  const prepared = prepareCliLaunch("alacritty", {
+    id: "private-run",
+    directory: "/private/run",
+    scriptPath: "/private/run/serve.sh",
+  })
   expect(prepared.env.TERMINFO_NON_DEFAULT_SETTING).toBeUndefined()
 })
 
@@ -419,7 +433,9 @@ test("the Linux launcher generates the WezTerm setting from the one declaration"
   expect(linux).toContain("packages/admin/src/non-default-settings.json")
   expect(linux).not.toMatch(new RegExp(`${setting.setting}\\s*=\\s*${setting.value}`))
   // The exact jq program the launcher runs gives the app def's config line.
-  const linuxLine = realExec("jq", ["-r", ".wezterm | \"return { \\(.setting) = \\(.value) }\"", declaration], { encoding: "utf8" })
+  const linuxLine = realExec("jq", ["-r", '.wezterm | "return { \\(.setting) = \\(.value) }"', declaration], {
+    encoding: "utf8",
+  })
   expect(linux).toContain(`jq -r '"return { \\(.setting) = \\(.value) }"'`)
   expect(linuxLine).toBe(weztermConfigText(setting))
 })
@@ -435,7 +451,7 @@ test("the macOS CI step generates the WezTerm --config from the one declaration"
   expect(workflow).toContain("packages/admin/src/non-default-settings.json")
   expect(workflow).not.toMatch(new RegExp(`${setting.setting}\\s*=\\s*${setting.value}`))
   // The exact jq program the step runs gives the app def's setting=value.
-  const ciArg = realExec("jq", ["-r", ".wezterm | \"\\(.setting)=\\(.value)\"", declaration], { encoding: "utf8" }).trim()
+  const ciArg = realExec("jq", ["-r", '.wezterm | "\\(.setting)=\\(.value)"', declaration], { encoding: "utf8" }).trim()
   expect(workflow).toContain(`jq -r '"\\(.setting)=\\(.value)"'`)
   expect(ciArg).toBe(`${setting.setting}=${setting.value}`)
 })
@@ -2814,5 +2830,333 @@ describe("the version a run expects (#41973)", () => {
 
   test("an app with no declared source keeps the version read before the launch", () => {
     expect(expectedAppVersion({ name: "Ghostty" }, "1.3.1", { sessionVersion: "9.9.9" })).toBe("1.3.1")
+  })
+})
+
+describe("editor debug log switch (#34529)", () => {
+  const run = { id: "a".repeat(32), directory: "/private/run", scriptPath: "/private/run/serve.sh" }
+
+  test.each(["com.microsoft.VSCode", "cursor"] as const)(
+    "omits --log debug for %s when no log-traced probe is selected",
+    (appId) => {
+      const previous = process.env.PROBE_IDS
+      try {
+        delete process.env.PROBE_IDS
+        const noIds = prepareCliLaunch(appId, run)
+        expect(noIds.args).not.toContain("--log")
+        expect(noIds.env.TERMINFO_EDITOR_LOG_LEVEL).toBeUndefined()
+
+        process.env.PROBE_IDS = "null"
+        const fullSuite = prepareCliLaunch(appId, run)
+        expect(fullSuite.args).not.toContain("--log")
+        expect(fullSuite.env.TERMINFO_EDITOR_LOG_LEVEL).toBeUndefined()
+
+        process.env.PROBE_IDS = JSON.stringify(["sgr.blink", "modes.synchronized-output"])
+        const otherProbes = prepareCliLaunch(appId, run)
+        expect(otherProbes.args).not.toContain("--log")
+        expect(otherProbes.env.TERMINFO_EDITOR_LOG_LEVEL).toBeUndefined()
+      } finally {
+        if (previous === undefined) delete process.env.PROBE_IDS
+        else process.env.PROBE_IDS = previous
+      }
+    },
+  )
+
+  test.each(EDITOR_LOG_TRACED_PROBES)(
+    "adds --log debug and TERMINFO_EDITOR_LOG_LEVEL=debug for VS Code and Cursor when %s is selected",
+    (probeId) => {
+      const previous = process.env.PROBE_IDS
+      try {
+        delete process.env.PROBE_IDS
+        for (const appId of ["com.microsoft.VSCode", "cursor"] as const) {
+          const viaArg = prepareCliLaunch(appId, run, [probeId])
+          expect(viaArg.args.slice(-2)).toEqual(["--log", "debug"])
+          expect(viaArg.env.TERMINFO_EDITOR_LOG_LEVEL).toBe("debug")
+        }
+        process.env.PROBE_IDS = JSON.stringify([probeId])
+        for (const appId of ["com.microsoft.VSCode", "cursor"] as const) {
+          const viaEnv = prepareCliLaunch(appId, run)
+          expect(viaEnv.args.slice(-2)).toEqual(["--log", "debug"])
+          expect(viaEnv.env.TERMINFO_EDITOR_LOG_LEVEL).toBe("debug")
+        }
+        const alacritty = prepareCliLaunch("alacritty", run, [probeId])
+        expect(alacritty.args).not.toContain("--log")
+        expect(alacritty.env.TERMINFO_EDITOR_LOG_LEVEL).toBeUndefined()
+      } finally {
+        if (previous === undefined) delete process.env.PROBE_IDS
+        else process.env.PROBE_IDS = previous
+      }
+    },
+  )
+
+  test("refuses malformed PROBE_IDS loudly rather than silently dropping --log debug", () => {
+    const previous = process.env.PROBE_IDS
+    try {
+      process.env.PROBE_IDS = "{not-json"
+      expect(() => prepareCliLaunch("com.microsoft.VSCode", run)).toThrow(/Invalid PROBE_IDS JSON/)
+      process.env.PROBE_IDS = '{"not":"array"}'
+      expect(() => prepareCliLaunch("cursor", run)).toThrow(/expected a JSON array/)
+    } finally {
+      if (previous === undefined) delete process.env.PROBE_IDS
+      else process.env.PROBE_IDS = previous
+    }
+  })
+})
+
+describe("Warp ANSI debug log switch (#34529 Piece 62)", () => {
+  const run = { id: "b".repeat(32), directory: "/private/run", scriptPath: "/private/run/serve.sh" }
+
+  test("omits RUST_LOG for Warp when no Piece 62 probe is selected (including OSC 7 and full suite)", () => {
+    const previous = process.env.PROBE_IDS
+    const prevRust = process.env.RUST_LOG
+    try {
+      delete process.env.PROBE_IDS
+      delete process.env.RUST_LOG
+      for (const probeIds of [undefined, ["sgr.bold"], ["extensions.osc7-cwd"]] as const) {
+        const prepared = prepareCliLaunch("warp", run, probeIds)
+        expect(prepared.env.RUST_LOG).toBeUndefined()
+        expect(prepared.env.TERMINFO_WARP_LOG_SWITCH).toBeUndefined()
+      }
+      process.env.PROBE_IDS = "null"
+      const fullSuite = prepareCliLaunch("warp", run)
+      expect(fullSuite.env.RUST_LOG).toBeUndefined()
+      expect(fullSuite.env.TERMINFO_WARP_LOG_SWITCH).toBeUndefined()
+    } finally {
+      if (previous === undefined) delete process.env.PROBE_IDS
+      else process.env.PROBE_IDS = previous
+      if (prevRust === undefined) delete process.env.RUST_LOG
+      else process.env.RUST_LOG = prevRust
+    }
+  })
+
+  test.each(WARP_DEBUG_LOG_PROBES)(
+    "sets RUST_LOG=warp_terminal::model::ansi=debug for Warp (and never other apps) when %s is selected",
+    (probeId) => {
+      const previous = process.env.PROBE_IDS
+      const prevRust = process.env.RUST_LOG
+      try {
+        delete process.env.PROBE_IDS
+        delete process.env.RUST_LOG
+        const viaArg = prepareCliLaunch("warp", run, [probeId])
+        expect(viaArg.env.RUST_LOG).toBe("warp_terminal::model::ansi=debug")
+        expect(viaArg.env.TERMINFO_WARP_LOG_SWITCH).toBe(WARP_LOG_SWITCH)
+
+        process.env.PROBE_IDS = JSON.stringify([probeId])
+        const viaEnv = prepareCliLaunch("warp", run)
+        expect(viaEnv.env.RUST_LOG).toBe("warp_terminal::model::ansi=debug")
+        expect(viaEnv.env.TERMINFO_WARP_LOG_SWITCH).toBe(WARP_LOG_SWITCH)
+
+        const alacritty = prepareCliLaunch("alacritty", run, [probeId])
+        expect(alacritty.env.RUST_LOG).toBeUndefined()
+        expect(alacritty.env.TERMINFO_WARP_LOG_SWITCH).toBeUndefined()
+      } finally {
+        if (previous === undefined) delete process.env.PROBE_IDS
+        else process.env.PROBE_IDS = previous
+        if (prevRust === undefined) delete process.env.RUST_LOG
+        else process.env.RUST_LOG = prevRust
+      }
+    },
+  )
+})
+
+describe("editor text-blinking non-default setting (#34529)", () => {
+  const run = { id: "b".repeat(32), directory: "/private/run", scriptPath: "/private/run/serve.sh" }
+
+  test.each([
+    ["com.microsoft.VSCode", "com.microsoft.VSCode-text-blinking", "vscode"],
+    ["cursor", "cursor-text-blinking", "cursor"],
+  ] as const)(
+    "writes terminal.integrated.textBlinking into %s's run-scoped User/settings.json only when named for sgr.blink",
+    (appId, settingName, prefix) => {
+      const settingsPath = `/private/run/${prefix}-${run.id}/User/settings.json`
+      const prevSetting = process.env.RUN_SETTING
+      const prevProbes = process.env.PROBE_IDS
+      const written = new Map<string, string>()
+      const origWrite = vi.mocked(writeFileSync).getMockImplementation()
+      const origRead = vi.mocked(readFileSync).getMockImplementation()
+      vi.mocked(writeFileSync).mockImplementation(((path: string, data: string) => {
+        written.set(String(path), String(data))
+      }) as never)
+      vi.mocked(readFileSync).mockImplementation(((path: string, ...rest: unknown[]) =>
+        written.has(String(path))
+          ? written.get(String(path))!
+          : origRead
+            ? (origRead as (...args: unknown[]) => unknown)(path, ...rest)
+            : "/dev/ttys009\n") as never)
+      try {
+        delete process.env.RUN_SETTING
+        delete process.env.PROBE_IDS
+        const plain = prepareCliLaunch(appId, run)
+        expect(plain.env.TERMINFO_NON_DEFAULT_SETTING).toBeUndefined()
+        expect(JSON.parse(written.get(settingsPath)!)).not.toHaveProperty("terminal.integrated.textBlinking")
+
+        written.clear()
+        process.env.RUN_SETTING = settingName
+        process.env.PROBE_IDS = JSON.stringify(["sgr.blink"])
+        const enabled = prepareCliLaunch(appId, run)
+        const parsedSettings = JSON.parse(written.get(settingsPath)!)
+        expect(parsedSettings["terminal.integrated.textBlinking"]).toBe(true)
+        // Written strictly inside run.directory, never into the operator's home folder.
+        expect([...written.keys()].every((path) => path.startsWith(run.directory + "/"))).toBe(true)
+        const handedOver = JSON.parse(enabled.env.TERMINFO_NON_DEFAULT_SETTING!)
+        expect(handedOver).toEqual({
+          ...APP_NON_DEFAULT_SETTINGS[settingName],
+          launchEvidence: written.get(settingsPath),
+        })
+        expect(launchEvidenceApplies(handedOver, handedOver.launchEvidence)).toBe(true)
+        expect(launchEvidenceApplies(handedOver, JSON.stringify({ "terminal.integrated.textBlinking": false }))).toBe(
+          false,
+        )
+
+        // Refuses wrong app, extra probes, or full suite.
+        const otherApp = appId === "cursor" ? "com.microsoft.VSCode" : "cursor"
+        expect(() => prepareCliLaunch(otherApp, run, ["sgr.blink"], settingName)).toThrow(/launch refused/)
+        expect(() => prepareCliLaunch(appId, run, ["sgr.blink", "sgr.bold"], settingName)).toThrow(/launch refused/)
+        delete process.env.PROBE_IDS
+        expect(() => prepareCliLaunch(appId, run, undefined, settingName)).toThrow(/launch refused/)
+      } finally {
+        if (origWrite) vi.mocked(writeFileSync).mockImplementation(origWrite)
+        if (origRead) vi.mocked(readFileSync).mockImplementation(origRead)
+        if (prevSetting === undefined) delete process.env.RUN_SETTING
+        else process.env.RUN_SETTING = prevSetting
+        if (prevProbes === undefined) delete process.env.PROBE_IDS
+        else process.env.PROBE_IDS = prevProbes
+      }
+    },
+  )
+})
+
+describe("editor font-ligatures setup and non-default setting (#34529)", () => {
+  const run = { id: "d".repeat(32), directory: "/private/run", scriptPath: "/private/run/serve.sh" }
+
+  test.each([
+    ["com.microsoft.VSCode", "com.microsoft.VSCode-font-ligatures", "vscode"],
+    ["cursor", "cursor-font-ligatures", "cursor"],
+  ] as const)(
+    "writes JetBrains Mono into %s's run-scoped User/settings.json for ligatures and enables fontLigatures only when named",
+    (appId, settingName, prefix) => {
+      const settingsPath = `/private/run/${prefix}-${run.id}/User/settings.json`
+      const prevFont = process.env.TERMINFO_LIGATURE_FONT_FAMILY
+      const prevSetting = process.env.RUN_SETTING
+      const prevProbes = process.env.PROBE_IDS
+      const written = new Map<string, string>()
+      const origWrite = vi.mocked(writeFileSync).getMockImplementation()
+      const origRead = vi.mocked(readFileSync).getMockImplementation()
+      vi.mocked(writeFileSync).mockImplementation(((path: string, data: string) => {
+        written.set(String(path), String(data))
+      }) as never)
+      vi.mocked(readFileSync).mockImplementation(((path: string, ...rest: unknown[]) =>
+        written.has(String(path))
+          ? written.get(String(path))!
+          : origRead
+            ? (origRead as (...args: unknown[]) => unknown)(path, ...rest)
+            : "/dev/ttys009\n") as never)
+      try {
+        // Default ligature run: font alone, no fontLigatures.enabled switch.
+        process.env.TERMINFO_LIGATURE_FONT_FAMILY = "JetBrains Mono"
+        delete process.env.RUN_SETTING
+        process.env.PROBE_IDS = JSON.stringify(["extensions.font-ligatures"])
+        const fontOnly = prepareCliLaunch(appId, run)
+        expect(fontOnly.env.TERMINFO_NON_DEFAULT_SETTING).toBeUndefined()
+        const fontOnlySettings = JSON.parse(written.get(settingsPath)!)
+        expect(fontOnlySettings["terminal.integrated.fontFamily"]).toBe("JetBrains Mono")
+        expect(fontOnlySettings).not.toHaveProperty("terminal.integrated.fontLigatures.enabled")
+        expect([...written.keys()].every((path) => path.startsWith(run.directory + "/"))).toBe(true)
+
+        // Switch-on run: both font and terminal.integrated.fontLigatures.enabled = true.
+        written.clear()
+        process.env.RUN_SETTING = settingName
+        const switchOn = prepareCliLaunch(appId, run)
+        const switchSettings = JSON.parse(written.get(settingsPath)!)
+        expect(switchSettings["terminal.integrated.fontFamily"]).toBe("JetBrains Mono")
+        expect(switchSettings["terminal.integrated.fontLigatures.enabled"]).toBe(true)
+        const handedOver = JSON.parse(switchOn.env.TERMINFO_NON_DEFAULT_SETTING!)
+        expect(handedOver).toEqual({
+          ...APP_NON_DEFAULT_SETTINGS[settingName],
+          launchEvidence: written.get(settingsPath),
+        })
+        expect(launchEvidenceApplies(handedOver, handedOver.launchEvidence)).toBe(true)
+
+        // Refuses ligature font on any run that selects another probe.
+        delete process.env.RUN_SETTING
+        expect(() => prepareCliLaunch(appId, run, ["extensions.font-ligatures", "sgr.bold"])).toThrow(/launch refused/)
+      } finally {
+        if (origWrite) vi.mocked(writeFileSync).mockImplementation(origWrite)
+        if (origRead) vi.mocked(readFileSync).mockImplementation(origRead)
+        if (prevFont === undefined) delete process.env.TERMINFO_LIGATURE_FONT_FAMILY
+        else process.env.TERMINFO_LIGATURE_FONT_FAMILY = prevFont
+        if (prevSetting === undefined) delete process.env.RUN_SETTING
+        else process.env.RUN_SETTING = prevSetting
+        if (prevProbes === undefined) delete process.env.PROBE_IDS
+        else process.env.PROBE_IDS = prevProbes
+      }
+    },
+  )
+})
+
+describe("VS Code follow-system non-default setting (#34529)", () => {
+  const run = { id: "f".repeat(32), directory: "/private/run", scriptPath: "/private/run/serve.sh" }
+
+  test("writes window.autoDetectColorScheme into VS Code's run-scoped User/settings.json only when named for modes.color-scheme-reporting", () => {
+    const appId = "com.microsoft.VSCode"
+    const settingName = "com.microsoft.VSCode-follow-system"
+    const settingsPath = `/private/run/vscode-${run.id}/User/settings.json`
+    const prevSetting = process.env.RUN_SETTING
+    const prevProbes = process.env.PROBE_IDS
+    const written = new Map<string, string>()
+    const origWrite = vi.mocked(writeFileSync).getMockImplementation()
+    const origRead = vi.mocked(readFileSync).getMockImplementation()
+    vi.mocked(writeFileSync).mockImplementation(((path: string, data: string) => {
+      written.set(String(path), String(data))
+    }) as never)
+    vi.mocked(readFileSync).mockImplementation(((path: string, ...rest: unknown[]) =>
+      written.has(String(path))
+        ? written.get(String(path))!
+        : origRead
+          ? (origRead as (...args: unknown[]) => unknown)(path, ...rest)
+          : "/dev/ttys009\n") as never)
+    try {
+      // Plain run without the setting stays unchanged.
+      delete process.env.RUN_SETTING
+      process.env.PROBE_IDS = JSON.stringify(["modes.color-scheme-reporting"])
+      const plain = prepareCliLaunch(appId, run)
+      expect(plain.env.TERMINFO_NON_DEFAULT_SETTING).toBeUndefined()
+      expect(JSON.parse(written.get(settingsPath)!)).not.toHaveProperty("window.autoDetectColorScheme")
+
+      // Named run writes window.autoDetectColorScheme = true and hands over store readback.
+      written.clear()
+      process.env.RUN_SETTING = settingName
+      const enabled = prepareCliLaunch(appId, run)
+      const parsedSettings = JSON.parse(written.get(settingsPath)!)
+      expect(parsedSettings["window.autoDetectColorScheme"]).toBe(true)
+      expect([...written.keys()].every((path) => path.startsWith(run.directory + "/"))).toBe(true)
+      const handedOver = JSON.parse(enabled.env.TERMINFO_NON_DEFAULT_SETTING!)
+      expect(handedOver).toEqual({
+        ...APP_NON_DEFAULT_SETTINGS[settingName],
+        launchEvidence: written.get(settingsPath),
+      })
+      expect(launchEvidenceApplies(handedOver, handedOver.launchEvidence)).toBe(true)
+      expect(launchEvidenceApplies(handedOver, JSON.stringify({ "window.autoDetectColorScheme": false }))).toBe(false)
+
+      // Refuses unknown name, wrong app, extra probe, or full suite.
+      expect(() =>
+        prepareCliLaunch(appId, run, ["modes.color-scheme-reporting"], "com.microsoft.VSCode-follow-unknown"),
+      ).toThrow(/launch refused/)
+      expect(() => prepareCliLaunch("cursor", run, ["modes.color-scheme-reporting"], settingName)).toThrow(
+        /launch refused/,
+      )
+      expect(() => prepareCliLaunch(appId, run, ["modes.color-scheme-reporting", "sgr.bold"], settingName)).toThrow(
+        /launch refused/,
+      )
+      delete process.env.PROBE_IDS
+      expect(() => prepareCliLaunch(appId, run, undefined, settingName)).toThrow(/launch refused/)
+    } finally {
+      if (origWrite) vi.mocked(writeFileSync).mockImplementation(origWrite)
+      if (origRead) vi.mocked(readFileSync).mockImplementation(origRead)
+      if (prevSetting === undefined) delete process.env.RUN_SETTING
+      else process.env.RUN_SETTING = prevSetting
+      if (prevProbes === undefined) delete process.env.PROBE_IDS
+      else process.env.PROBE_IDS = prevProbes
+    }
   })
 })

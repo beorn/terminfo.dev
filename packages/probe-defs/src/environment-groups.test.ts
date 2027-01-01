@@ -50,7 +50,7 @@ describe("environment-group partition (D132 B)", () => {
     const graded = scoredFeatureIds(recordedIds)
     const environment = recordedIds.filter(isEnvironmentGroup)
     const expectedGradedCount = recordedIds.length - ENVIRONMENT_GROUP_IDS.length
-    expect(recordedIds.length).toBeGreaterThanOrEqual(278)
+    expect(recordedIds.length).toBeGreaterThanOrEqual(277)
     expect(environment).toHaveLength(ENVIRONMENT_GROUP_IDS.length)
     expect(graded).toHaveLength(expectedGradedCount)
     expect(graded.length + environment.length).toBe(recordedIds.length)

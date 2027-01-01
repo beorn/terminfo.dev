@@ -34,6 +34,7 @@ const INPUT_INSTALL_CLAIMS = new Set([
   ...INPUT_INSTALL_REFUSALS,
   "collector.inputInstall refused: keys-only macOS input needs the window its capture install selected, so every key targets the window the run reads (34313)",
   "collector.inputInstall keys only, CGEvent, self-test ok",
+  "collector.inputInstall clicks proved: fixture",
 ])
 
 function stderrWithoutInputInstall(stderr: string): string[] {
@@ -750,6 +751,7 @@ it.each([
   "inconclusive",
   "source-capable",
   "qualified Alacritty",
+  "qualified xterm",
   "Alacritty missing family",
 ])("retains %s font proof and its named TODO reason in final Linux visual evidence", (proofState) => {
   home = mkdtempSync(join(tmpdir(), "terminfo-serve-linux-origin-"))
@@ -776,15 +778,18 @@ it.each([
     const digest = seed => createHash("sha256").update(seed).digest("hex")
     // Synthetic receipt bytes exercise custody, not a claim about installed fonts or HarfBuzz.
     const fixtureCase = process.env.FONT_CONTROL_PROOF_STATE
+    const xterm = fixtureCase === "qualified xterm"
     const alacritty = fixtureCase === "qualified Alacritty" || fixtureCase === "Alacritty missing family"
-    const app = alacritty ? "alacritty" : "kitty", version = alacritty ? "0.17.0" : "0.49.2"
-    const proofState = alacritty ? "source-capable" : fixtureCase
+    const [app, version] = alacritty ? ["alacritty", "0.17.0"] : xterm ? ["xterm", "414"] : ["kitty", "0.49.2"]
+    const proofState = alacritty || xterm ? "source-capable" : fixtureCase
     const fontReceipt = proofState === "absent" ? "DejaVu Sans Mono | /fixture/dejavu.ttf" : JSON.stringify({
       fixture: "synthetic font-source receipt", proofState, reason: "synthetic source-control state",
       requestedFamily: "JetBrains Mono", face: "/fixture/JetBrainsMono-Regular.ttf",
       sample: "!= -> => <= ==", launch: { path: "/fixture/mono.ttf", matched: "/fixture/mono.ttf",
-        args: fixtureCase === "Alacritty missing family" ? [] : ["--option", 'font.normal.family="JetBrains Mono"'] },
+        args: fixtureCase === "Alacritty missing family" ? [] : xterm ? ["-fa", "JetBrains Mono"]
+          : ["--option", 'font.normal.family="JetBrains Mono"'] },
       source: { path: "/fixture/JetBrainsMono-Regular.ttf", sha256: digest("fixture font bytes") },
+      usualMono: { family: "DejaVu Sans Mono", path: "/fixture/DejaVuSansMono.ttf" },
       harfbuzz: { version: "fixture", text: "!= -> => <= ==", featuresOn: "liga=1,calt=1",
         featuresOff: "liga=0,calt=0", on: "fixture substituted clusters", off: "fixture separate clusters" } })
     const fontKey = "collector.fontSource", visualId = "extensions.font-ligatures"
@@ -867,6 +872,8 @@ it.each([
     mock.module("./packages/terminfo.dev/src/probes/unified.ts", () => ({ ...unified, runProbeBatch: async options => {
       assert.equal(options.qualifiedLigatureFont, fixtureCase === "qualified Alacritty"
         ? "JetBrains Mono (" + digest("fixture font bytes") + ")" : undefined)
+      assert.equal(options.linuxLigatureFont?.family, xterm ? "JetBrains Mono" : undefined)
+      assert.equal(typeof options.linuxLigatureFont?.verify, xterm ? "function" : "undefined")
       assert.equal(typeof options.prepareCapture, "function", "Linux serve installation must prepare capture before probe callbacks")
       source = { kind: "live", rows: 24, cols: 80 }
       const retained = []
@@ -1041,6 +1048,7 @@ it("selects a witnessed reverse screen per read and drops it on preparation and 
       fixture: "synthetic font-source receipt", proofState, reason: "synthetic source-control state",
       requestedFamily: "JetBrains Mono", face: "/fixture/JetBrainsMono-Regular.ttf",
       source: { path: "/fixture/JetBrainsMono-Regular.ttf", sha256: digest("fixture font bytes") },
+      usualMono: { family: "DejaVu Sans Mono", path: "/fixture/DejaVuSansMono.ttf" },
       harfbuzz: { version: "fixture", text: "!= -> => <= ==", featuresOn: "liga=1,calt=1",
         featuresOff: "liga=0,calt=0", on: "fixture substituted clusters", off: "fixture separate clusters" } })
     const fontKey = "collector.fontSource", visualId = "extensions.font-ligatures"
@@ -1307,7 +1315,8 @@ let nextCrop = { origin: calibratedOrigin }
 mock.module("./packages/terminfo.dev/src/sentinel-read.ts", () => ({
   ...sentinelRead,
   readThroughSentinel: async (input) => {
-    calls.push({ label: input.label, reading: input.reading, chooseOrigin: input.chooseOrigin })
+    const { label, reading, chooseOrigin, otherBackground } = input
+    calls.push({ label, reading, chooseOrigin, otherBackground })
     return {
       frame: {
         kind: "pixels",
@@ -1362,8 +1371,9 @@ mock.module("./packages/terminfo.dev/src/probes/unified.ts", () => ({
   runProbeBatch: async (options) => {
     const source = { kind: "live", rows: 39, cols: 123, write: () => {} }
     await options.prepareCapture({ source, featureId: "collector.captureCalibration", recordCapture: () => {} })
-    const read = (featureId, label) =>
+    const read = (featureId, label, extra = {}) =>
       options.capture({
+        ...extra,
         featureId,
         role: "control",
         label,
@@ -1373,7 +1383,9 @@ mock.module("./packages/terminfo.dev/src/probes/unified.ts", () => ({
     // 1. A probe that never proved a move gets no chooseOrigin.
     nextCrop = { origin: calibratedOrigin }
     await read("sgr.bold", "no-move-1")
-    await read("sgr.bold", "no-move-2")
+    // Only the picture that declares another background may be read on it.
+    await read("sgr.bold", "no-move-2", { otherBackground: [18, 52, 86] })
+    assert.deepEqual(calls.map((call) => call.otherBackground), [undefined, [18, 52, 86]])
     assert.equal(calls[0].chooseOrigin, undefined)
     assert.equal(calls[1].chooseOrigin, undefined)
     // 2. Proved acceptedRowMove carries chooseOrigin into subsequent reads of the SAME probe, while reading stays calibrated.
@@ -2153,7 +2165,7 @@ function runDarwinProcessCaptureFixture(ownerPid: number | undefined, processOwn
     mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
       createDarwinCapture: async (_directory, options) => {
         appPids.push(options.appPid)
-        captureOptions.push({ expectedWindowId: options.expectedWindowId ?? null, ownedHost: options.ownedHost })
+        captureOptions.push({ expectedWindowId: options.expectedWindowId ?? null })
         const refuse = async () => { throw new Error("capture must retain the calibration refusal") }
         // Keys-only input names the window this install selected (#30723 rev 2), so the census is real here too.
         return {
@@ -2332,12 +2344,12 @@ describe("private finite daemon startup", () => {
   })
 
   // 33845: the owned iTerm2 arm pins the capture to the CG window its owner census proved new, as
-  // Terminal.app pins its asserted window, and stays window-only on the owned host.
+  // Terminal.app pins its asserted window.
   it("pins the owned iTerm2 capture to its asserted CG window on the owned host", () => {
     const { observed } = runDarwinProcessCaptureFixture(4242, { provider: "iterm2", windowId: 41 })
-    expect(observed).toMatchObject({ appPids: [4242], captureOptions: [{ expectedWindowId: 41, ownedHost: true }] })
+    expect(observed).toMatchObject({ appPids: [4242], captureOptions: [{ expectedWindowId: 41 }] })
     const other = runDarwinProcessCaptureFixture(4242, { provider: "kitty" })
-    expect(other.observed).toMatchObject({ captureOptions: [{ expectedWindowId: null, ownedHost: true }] })
+    expect(other.observed).toMatchObject({ captureOptions: [{ expectedWindowId: null }] })
   })
 
   it("refuses an owned-process capture by name when the verified owner reports no pid", () => {
@@ -2347,6 +2359,363 @@ describe("private finite daemon startup", () => {
       calibrationCalls: 0,
       refusal: "Verified process terminal has no measured app PID for capture",
     })
+  })
+
+  // Piece 35c (#34529, real run 52989200552 VS Code): helpers.ts builds whole-window series requests
+  // (locate + windowComparison, neither cells nor pixelGeometry). Drive the real modes.synchronized-output
+  // probe through collectProbeRun -> serve.ts's captureSeries wrapper -> finishCapture so the real caller
+  // and real request shape are tested together (not a hand-written request).
+  it("runs modes.synchronized-output through serve.ts captureSeries with helpers.ts's whole-window requests and calibrated textArea", () => {
+    home = mkdtempSync(join(tmpdir(), "terminfo-serve-sync-series-"))
+    const script = `
+      import { mock } from "bun:test"
+      import { mkdirSync } from "node:fs"
+      Object.defineProperty(process, "platform", { value: "darwin" })
+      const tty = await import("./packages/terminfo.dev/src/tty.ts")
+      const owned = await import("./packages/terminfo.dev/src/owned-terminal.ts")
+      const receipt = await import("./packages/terminfo.dev/src/disposable-receipt.ts")
+      const captureCore = await import("./packages/terminfo.dev/src/capture-core.ts")
+      // Stored values from VS Code 1.151.0 run 52989200552: 39x133 grid, 7x14 cell, 931x546 at (73,76), sentinel [188,63,188].
+      const geometry = { status: "measured", rows: 39, cols: 133 }
+      const pixelGeometry = { cellWidth: 7, cellHeight: 14, textWidth: 931, textHeight: 546 }
+      const originPoint = { x: 73, y: 76 }
+      const sentinelRgb = [188, 63, 188]
+      const width = 1040
+      const height = 650
+      const makeRgba = (sentinelOn, chromeTick) => {
+        const rgba = Buffer.alloc(width * height * 4)
+        for (let i = 0; i < rgba.length; i += 4) {
+          rgba[i] = 24; rgba[i + 1] = 24; rgba[i + 2] = 24; rgba[i + 3] = 255
+        }
+        // Outside text area (chrome jitter at 5,5): must NOT break textArea comparison.
+        if (chromeTick) {
+          const ci = (5 * width + 5) * 4
+          rgba[ci] = 200; rgba[ci + 1] = 200; rgba[ci + 2] = 200
+        }
+        // Paint sentinel at cell (1,133): x = 73 + 132*7 = 997, y = 76.
+        if (sentinelOn) {
+          for (let dy = 0; dy < 14; dy++) {
+            for (let dx = 0; dx < 7; dx++) {
+              const pi = ((76 + dy) * width + (997 + dx)) * 4
+              rgba[pi] = sentinelRgb[0]; rgba[pi + 1] = sentinelRgb[1]; rgba[pi + 2] = sentinelRgb[2]
+            }
+          }
+        }
+        return rgba
+      }
+      let mode2026 = false
+      let painted = false
+      let heldDirty = false
+      let seriesCalls = 0
+      let shotIndex = 0
+      const realDateNow = Date.now.bind(Date)
+      let fakeNow = realDateNow()
+      Date.now = () => fakeNow
+      mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
+        detectTerminal: () => ({ name: "com.microsoft.VSCode", version: "1.151.0", os: "macos", osVersion: "26.7.3" })
+      }))
+      mock.module("./packages/terminfo.dev/src/disposable-receipt.ts", () => ({ ...receipt,
+        readDisposableReceipt: () => undefined,
+      }))
+      mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
+        ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => ({ basis: "disposable", scope: "process" }),
+        createOwnedTerminal: async () => ({
+          geometryAtGrant: geometry,
+          geometrySource: "stty size fixture",
+          appPid: 4242,
+          hostedAppId: "com.microsoft.VSCode",
+          summary: JSON.stringify({ preflightIdentity: { pid: process.pid, startedAtEpochSeconds: 1792698257, launchRunId: "a".repeat(32) } }),
+          readGeometry: async () => geometry,
+          dispose: async () => {},
+        })
+      }))
+      mock.module("./packages/terminfo.dev/src/tty.ts", () => ({ ...tty,
+        withRawMode: async (callback) => callback(),
+        drainStdin: async () => {},
+        writeTTY: (bytes) => {
+          if (bytes.includes("[?2026h")) mode2026 = true
+          if (bytes.includes("[45m ")) {
+            if (mode2026) heldDirty = true
+            else painted = true
+          }
+          if (bytes.includes("[0m \\x1b8") || (bytes.includes("[0m ") && !bytes.includes("[45m "))) {
+            painted = false
+            heldDirty = false
+          }
+          if (bytes.includes("[?2026l")) {
+            mode2026 = false
+            if (heldDirty) { painted = true; heldDirty = false }
+          }
+        },
+        queryWithSentinelOutcome: async (sequence, pattern) => {
+          const raw = sequence.includes("[?2026$p") ? "\\x1b[?2026;2$y\\x1b[?1;2c"
+            : sequence.includes("[18t") ? "\\x1b[8;39;133t\\x1b[?1;2c"
+            : sequence.includes("[16t") ? "\\x1b[6;14;7t\\x1b[?1;2c"
+            : sequence.includes("[14t") ? "\\x1b[4;546;931t\\x1b[?1;2c"
+            : "\\x1b[?1;2c"
+          return { raw, rawBase64: Buffer.from(raw).toString("base64"), match: pattern.exec(raw), reason: "reply" }
+        },
+        queryWithSentinel: async (sequence, pattern) => {
+          const raw = sequence.includes("[?2026$p") ? "\\x1b[?2026;2$y\\x1b[?1;2c"
+            : sequence.includes("[18t") ? "\\x1b[8;39;133t\\x1b[?1;2c"
+            : "\\x1b[?1;2c"
+          return pattern.exec(raw)
+        },
+      }))
+      mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
+        createDarwinCapture: async (directory) => {
+          mkdirSync(directory, { recursive: true })
+          const takeShot = async (checkpoint, origin, extraSource) => {
+            shotIndex++
+            const isHeld = checkpoint.label === "synchronized-output held"
+            const rgba = makeRgba(painted, isHeld)
+            const png = Buffer.from("fake-png-" + shotIndex)
+            const result = await captureCore.finishCapture({
+              directory,
+              onRetained: () => {},
+              checkpoint,
+              source: { bytes: png, format: "png", width, height, ...extraSource },
+              png,
+              decoded: { width, height, rgba },
+              origin,
+              trace: { platform: "darwin", series: Boolean(extraSource.captureStartedAt), shotIndex },
+            })
+            return { decoded: { width, height, rgba }, result }
+          }
+          return {
+            installCensus: { window: { id: 791, ownerPid: 4242, layer: 0, bounds: { x: 0, y: 0, width, height } }, observations: {}, ownedWindows: [], takenAt: "2026-12-31T15:23:52.000Z" },
+            capture: async (cp) => { throw new Error("unexpected cropped capture: " + cp.label) },
+            captureRaw: async (cp) => {
+              fakeNow += 50
+              return takeShot(cp, () => { throw new Error("raw capture cannot map cells") }, { capturedAt: fakeNow })
+            },
+            writesDuringSettle: false,
+            captureSeries: async (requests, origin, verifyEndOrigin) => {
+              seriesCalls++
+              const out = []
+              for (const req of requests) {
+                if (req.offsetMs > 0) fakeNow += req.offsetMs
+                req.beforeShot?.()
+                const captureStartedAt = fakeNow
+                fakeNow += 120
+                const capturedAt = fakeNow
+                const { result } = await takeShot(req.checkpoint, origin, { captureStartedAt, capturedAt })
+                out.push(result)
+              }
+              if (verifyEndOrigin) await verifyEndOrigin()
+              return out
+            },
+          }
+        }
+      }))
+      mock.module("./packages/terminfo.dev/src/capture-calibration.ts", () => ({
+        calibrateCaptureOrigin: async () => ({
+          origin: originPoint,
+          pixelGeometry,
+          basis: "measured by complete raster calibration",
+          sentinel: { form: "basic", rgb: sentinelRgb },
+          rasterBasis: "fixture 39x133 7x14 931x546 at 73,76",
+        })
+      }))
+      const unified = await import("./packages/terminfo.dev/src/probes/unified.ts")
+      globalThis.__TERMINFO_BUNDLED_SUITE__ = {
+        manifest: {
+          schemaVersion: 4,
+          catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(),
+          probeHash: "a".repeat(12),
+          probes: { term: unified.ALL_PROBES.map((p) => p.id).sort() },
+        },
+        collectorRevision: "b".repeat(40),
+      }
+      const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+      const run = await collectProbeRun({
+        ids: ["modes.synchronized-output"],
+      })
+      const row = run.results.find((entry) => entry.featureId === "modes.synchronized-output")
+      const heldFrames = (row?.frames ?? []).filter((f) => f.label === "synchronized-output held")
+      console.log("RESULT " + JSON.stringify({
+        seriesCalls,
+        status: row?.status,
+        reason: row?.reason,
+        frameCount: row?.frames?.length ?? 0,
+        heldComparisons: heldFrames.map((f) => f.windowComparison),
+      }))
+    `
+    const result = spawnSync(process.execPath, ["-e", script], {
+      cwd: packageRoot,
+      env: {
+        ...process.env,
+        HOME: home,
+        TERMINFO_CAPTURE_DIRECTORY: join(home, "captures"),
+        TERMINFO_DISPOSABLE_RECEIPT: "hardware-receipt-fixture",
+        TERMINFO_DARWIN_INPUT_HELPER: "",
+        TERMINFO_RUNTIME_PROVENANCE: "",
+        TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
+      },
+      encoding: "utf8",
+      timeout: 15_000,
+    })
+    const line = /RESULT (\{.*\})/.exec(result.stdout)?.[1]
+    if (!line) throw new Error(`sync series fixture printed no RESULT line; stderr: ${result.stderr}`)
+    const observed = JSON.parse(line) as {
+      seriesCalls: number
+      status: string
+      reason?: string
+      frameCount: number
+      heldComparisons: Array<{
+        textArea?: { x: number; y: number; width: number; height: number }
+        changedInsideTextArea?: number
+        changedOutsideTextArea?: number
+      }>
+    }
+    expect({ status: observed.status, reason: observed.reason, seriesCalls: observed.seriesCalls }).toEqual({
+      status: "supported",
+      reason: expect.any(String),
+      seriesCalls: 2,
+    })
+    expect(observed.frameCount).toBe(10)
+    expect(observed.heldComparisons).toHaveLength(2)
+    for (const cmp of observed.heldComparisons) {
+      expect(cmp.textArea).toEqual({ x: 73, y: 76, width: 931, height: 546 })
+      expect(cmp.changedInsideTextArea).toBe(0)
+      expect(cmp.changedOutsideTextArea).toBeGreaterThan(0)
+    }
+  })
+
+  // Piece 35c (#34529): sgr.blink's series stays as it is — still passes cells + pixelGeometry through
+  // serve.ts's captureSeries with calibrated origin and refuses uncropped/uncalibrated sgr.blink series.
+  it("keeps sgr.blink series calibration requirement unchanged through serve.ts captureSeries", () => {
+    home = mkdtempSync(join(tmpdir(), "terminfo-serve-blink-series-"))
+    const script = `
+      import { mock } from "bun:test"
+      import { mkdirSync } from "node:fs"
+      Object.defineProperty(process, "platform", { value: "darwin" })
+      const tty = await import("./packages/terminfo.dev/src/tty.ts")
+      const owned = await import("./packages/terminfo.dev/src/owned-terminal.ts")
+      const receipt = await import("./packages/terminfo.dev/src/disposable-receipt.ts")
+      const geometry = { status: "measured", rows: 39, cols: 133 }
+      const pixelGeometry = { cellWidth: 7, cellHeight: 14, textWidth: 931, textHeight: 546 }
+      const originPoint = { x: 73, y: 76 }
+      let sawOrigin = null
+      let sawVerifyEnd = false
+      let sawCells = false
+      let sawPixelGeometry = false
+      let rejectedUncropped = ""
+      mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
+        detectTerminal: () => ({ name: "com.microsoft.VSCode", version: "1.151.0", os: "macos", osVersion: "26.7.3" })
+      }))
+      mock.module("./packages/terminfo.dev/src/disposable-receipt.ts", () => ({ ...receipt,
+        readDisposableReceipt: () => undefined,
+      }))
+      mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
+        ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => ({ basis: "disposable", scope: "process" }),
+        createOwnedTerminal: async () => ({
+          geometryAtGrant: geometry,
+          geometrySource: "stty size fixture",
+          appPid: 4242,
+          hostedAppId: "com.microsoft.VSCode",
+          summary: JSON.stringify({ preflightIdentity: { pid: process.pid, startedAtEpochSeconds: 1792698257, launchRunId: "a".repeat(32) } }),
+          readGeometry: async () => geometry,
+          dispose: async () => {},
+        })
+      }))
+      mock.module("./packages/terminfo.dev/src/tty.ts", () => ({ ...tty,
+        withRawMode: async (callback) => callback(),
+        drainStdin: async () => {},
+        writeTTY: () => {},
+        queryWithSentinelOutcome: async (sequence, pattern) => {
+          const raw = sequence.includes("[18t") ? "\\x1b[8;39;133t\\x1b[?1;2c"
+            : sequence.includes("[16t") ? "\\x1b[6;14;7t\\x1b[?1;2c"
+            : sequence.includes("[14t") ? "\\x1b[4;546;931t\\x1b[?1;2c"
+            : "\\x1b[?1;2c"
+          return { raw, rawBase64: Buffer.from(raw).toString("base64"), match: pattern.exec(raw), reason: "reply" }
+        },
+        queryWithSentinel: async (sequence, pattern) => pattern.exec(sequence.includes("[18t") ? "\\x1b[8;39;133t\\x1b[?1;2c" : "\\x1b[?1;2c"),
+      }))
+      mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
+        createDarwinCapture: async (directory) => {
+          mkdirSync(directory, { recursive: true })
+          const makeFrame = (label, role) => ({
+            frame: { kind: "pixels", role, label, capturedAt: Date.now(), captureStartedAt: Date.now(), ref: "sha256:" + "a".repeat(64), pixelsDigest: "sha256:" + "a".repeat(64), regionDigest: "sha256:" + "b".repeat(64), controlRegionDigest: "sha256:" + "c".repeat(64) },
+            trace: { platform: "darwin" },
+          })
+          return {
+            installCensus: { window: { id: 791, ownerPid: 4242, layer: 0, bounds: { x: 0, y: 0, width: 1040, height: 650 } }, observations: {}, ownedWindows: [], takenAt: "2026-12-31T15:23:52.000Z" },
+            capture: async (cp) => makeFrame(cp.label, cp.role),
+            captureRaw: async (cp) => ({ decoded: { width: 1040, height: 650, rgba: Buffer.alloc(1040 * 650 * 4) }, result: makeFrame(cp.label, cp.role) }),
+            writesDuringSettle: false,
+            captureSeries: async (requests, origin, verifyEndOrigin) => {
+              sawOrigin = typeof origin === "object" && origin !== null ? origin.origin : typeof origin
+              sawVerifyEnd = typeof verifyEndOrigin === "function"
+              sawCells = requests.every((r) => r.checkpoint.cells !== undefined)
+              sawPixelGeometry = requests.every((r) => r.checkpoint.pixelGeometry !== undefined)
+              return requests.map((r) => makeFrame(r.checkpoint.label, r.checkpoint.role))
+            },
+          }
+        }
+      }))
+      mock.module("./packages/terminfo.dev/src/capture-calibration.ts", () => ({
+        calibrateCaptureOrigin: async () => ({
+          origin: originPoint,
+          pixelGeometry,
+          basis: "measured by complete raster calibration",
+          rasterBasis: "fixture 39x133 7x14 931x546 at 73,76",
+        })
+      }))
+      const unified = await import("./packages/terminfo.dev/src/probes/unified.ts")
+      const probeDefs = await import("@terminfo/probe-defs")
+      const origBlink = probeDefs.ALL_PROBES.find((p) => p.id === "sgr.blink")
+      const origTerm = origBlink.term
+      origBlink.term = async (ctx) => {
+        try {
+          await ctx.captureSeries([{ offsetMs: 0, request: { role: "target", label: "uncropped blink" } }])
+        } catch (err) {
+          rejectedUncropped = err instanceof Error ? err.message : String(err)
+        }
+        return origTerm(ctx)
+      }
+      globalThis.__TERMINFO_BUNDLED_SUITE__ = {
+        manifest: {
+          schemaVersion: 4,
+          catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(),
+          probeHash: "a".repeat(12),
+          probes: { term: unified.ALL_PROBES.map((p) => p.id).sort() },
+        },
+        collectorRevision: "b".repeat(40),
+      }
+      const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+      await collectProbeRun({ ids: ["sgr.blink"] })
+      console.log("RESULT " + JSON.stringify({ sawOrigin, sawVerifyEnd, sawCells, sawPixelGeometry, rejectedUncropped }))
+    `
+    const result = spawnSync(process.execPath, ["-e", script], {
+      cwd: packageRoot,
+      env: {
+        ...process.env,
+        HOME: home,
+        TERMINFO_CAPTURE_DIRECTORY: join(home, "captures"),
+        TERMINFO_DISPOSABLE_RECEIPT: "hardware-receipt-fixture",
+        TERMINFO_DARWIN_INPUT_HELPER: "",
+        TERMINFO_RUNTIME_PROVENANCE: "",
+        TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
+      },
+      encoding: "utf8",
+      timeout: 15_000,
+    })
+    const line = /RESULT (\{.*\})/.exec(result.stdout)?.[1]
+    if (!line) throw new Error(`blink series fixture printed no RESULT line; stderr: ${result.stderr}`)
+    const observed = JSON.parse(line) as {
+      sawOrigin: { x: number; y: number } | string | null
+      sawVerifyEnd: boolean
+      sawCells: boolean
+      sawPixelGeometry: boolean
+      rejectedUncropped: string
+    }
+    expect(observed.sawOrigin).toEqual({ x: 73, y: 76 })
+    expect(observed.sawCells).toBe(true)
+    expect(observed.sawPixelGeometry).toBe(true)
+    expect(observed.rejectedUncropped).toBe("sgr.blink series capture requires calibrated capture geometry")
   })
 
   it("reports the same named capture refusal for the first and later probes when Darwin calibration fails", () => {
@@ -2461,6 +2830,7 @@ describe("private finite daemon startup", () => {
       }))
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => true,
         createOwnedTerminal: async () => ({ geometryAtGrant: geometry, geometrySource: "fixture", appPid: 5705, hostedAppId: "terminal-app",
           summary: "{}", readGeometry: async () => geometry, dispose: async () => {} })
       }))
@@ -2576,6 +2946,7 @@ describe("private finite daemon startup", () => {
       }))
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => true,
         createOwnedTerminal: async () => ({ geometryAtGrant: geometry, geometrySource: "fixture", appPid: 42, hostedAppId: "alacritty",
           summary: "{}", readGeometry: async () => geometry, dispose: async () => {} })
       }))
@@ -2753,6 +3124,7 @@ describe("private finite daemon startup", () => {
       }))
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => true,
         createOwnedTerminal: async () => ({ geometryAtGrant: geometry, geometrySource: "fixture", appPid: 42, hostedAppId: "alacritty",
           summary: "{}", readGeometry: async () => geometry, dispose: async () => {} })
       }))
@@ -2878,6 +3250,7 @@ describe("private finite daemon startup", () => {
       }))
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => true,
         createOwnedTerminal: async () => ({ geometryAtGrant: geometry, geometrySource: "fixture", appPid: 5705, hostedAppId: "terminal-app",
           summary: "{}", readGeometry: async () => geometry, dispose: async () => {} })
       }))
@@ -3142,10 +3515,43 @@ describe("private finite daemon startup", () => {
       { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: true },
       { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: false },
       { arm: "windowsHosted", app: "windows-terminal", route: "pixels", retained: true, pid: true },
+      { arm: "windowsHosted", app: "windows-terminal", route: "pixels", retained: true, pid: true, input: "app-keys" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "traced" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "traced-silent" },
+      { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: true, input: "traced" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "covered" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "detached" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "vt-off" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "blink" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "still" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "still-off" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "blink-never" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "blink-fast" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clicks" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "scroll" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "other-build" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clipboard" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "full-clipboard" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "unlisted" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clipboard-unlisted" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clipboard-mixed" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "vt-drift" },
       { arm: "terminalApp", app: "terminal-app", route: "absent", retained: false, pid: true },
       { arm: "darwinHosted", app: "iterm2", route: "absent", retained: false, pid: true },
       { arm: "darwinHosted", app: "wezterm", route: "absent", retained: false, pid: true, input: "installed" },
       { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true, input: "installed" },
+      { arm: "darwinHosted", app: "iterm2", route: "pixels", retained: true, pid: true, input: "installed" },
+      // #34529: this app's own scroll keys go through the listener, so a key that reaches the program proves nothing.
+      {
+        arm: "darwinHosted",
+        app: "cursor",
+        route: "pixels",
+        retained: true,
+        pid: true,
+        input: "installed",
+        routeInput: "own-keys",
+      },
       { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true },
       // #30723 rev 2 / #37249: this subject carries a viewport route that performs its own steps (hosted Ghostty
       // 1.4.0's AppleScript actions). Its own injectKey fixture must not become the run's `input`, and nothing installs.
@@ -3160,6 +3566,16 @@ describe("private finite daemon startup", () => {
       { arm: "darwinHosted", app: "iterm2", route: "pixels", retained: true, pid: true },
       { arm: "darwinHosted", app: "cursor", route: "pixels", retained: true, pid: true },
       { arm: "darwinHosted", app: "com.microsoft.VSCode", route: "pixels", retained: true, pid: true },
+      {
+        arm: "darwinHosted",
+        app: "com.microsoft.VSCode",
+        route: "pixels",
+        retained: true,
+        pid: true,
+        input: "editor-traced",
+      },
+      { arm: "darwinHosted", app: "cursor", route: "pixels", retained: true, pid: true, input: "editor-traced" },
+      { arm: "darwinHosted", app: "iterm2", route: "pixels", retained: true, pid: true, input: "editor-traced" },
       { arm: "darwinHosted", app: "terminal-app", route: "pixels", retained: true, pid: true },
       { arm: "terminalApp", app: "terminal-app", route: "pixels", retained: true, pid: true },
       {
@@ -3189,7 +3605,96 @@ describe("private finite daemon startup", () => {
       const route = process.env.FIXTURE_ROUTE
       const retained = process.env.FIXTURE_RETAINED === "yes"
       const inputMode = process.env.FIXTURE_INPUT === "installed" ? "installed" : "real"
+      const detached = process.env.FIXTURE_INPUT === "detached"
+      const covered = detached || process.env.FIXTURE_INPUT === "covered"
+      const vtOff = process.env.FIXTURE_INPUT === "vt-off"
+      // The blink test with Windows' animation effects on as delivered, switched on by the job, and off; and with a
+      // cursor that doesn't blink, or so fast that the pictures could miss the text.
+      const stuck = process.env.FIXTURE_INPUT === "still-off"
+      const still = stuck || process.env.FIXTURE_INPUT === "still"
+      const caretBlinkMs = { "blink-never": 0xffffffff, "blink-fast": 125 }[process.env.FIXTURE_INPUT] ?? 530
+      const unblinking = stuck || caretBlinkMs !== 530
+      const blink = still || process.env.FIXTURE_INPUT === "blink" || caretBlinkMs !== 530
+      if (stuck) delete process.env.TERMINFO_ANIMATION_EFFECTS_FOUND
+      else process.env.TERMINFO_ANIMATION_EFFECTS_FOUND = String(!still)
+      const animationEffects = { ...(!stuck && { found: !still }), measured: !stuck, caretBlinkMs }
+      const vtDrift = process.env.FIXTURE_INPUT === "vt-drift"
+      // A command nothing can read back: the console's own trace is looked at, and no other app's.
+      const traced = process.env.FIXTURE_INPUT.startsWith("traced")
+      const editorTraced = process.env.FIXTURE_INPUT === "editor-traced"
+      const traceSilent = process.env.FIXTURE_INPUT === "traced-silent"
+      const traceLooks = []
+      const editorLooks = []
+      if (traced) {
+        const trace = await import("./packages/terminfo.dev/src/windows-console-trace.ts")
+        mock.module("./packages/terminfo.dev/src/windows-console-trace.ts", () => ({ ...trace,
+          lookAtConsoleTrace: async ({ send, readTitle, ...look }) => {
+            traceLooks.push(look)
+            await send("traced-output")
+            const verdicts = [["2;t", true], ["7779;n", false], ["133;A", false]]
+            return { steps: {}, note: "fixture", known: { nonce: "n", sent: "t", title: "t" }, shown: await readTitle(),
+              sequences: verdicts.flatMap(([body, handled]) => ["\x07", "\x1b\\\\"].map((end) => ({ pid: 1, handled, text: "]" + body + end }))) }
+          },
+        }))
+      }
+      let editorLogBase
+      if (editorTraced) {
+        process.env.TERMINFO_EDITOR_LOG_LEVEL = "debug"
+        const editorLog = await import("./packages/terminfo.dev/src/editor-parser-log.ts")
+        editorLogBase = editorLog.editorLogMarkerBase("n")
+        mock.module("./packages/terminfo.dev/src/editor-parser-log.ts", () => ({ ...editorLog,
+          lookAtEditorParserLog: async ({ send, queryColor200, ...look }) => {
+            editorLooks.push(look)
+            await send("traced-output")
+            const seenColor = await queryColor200("\x07")
+            assert.equal(seenColor, "rgb:1111/2222/3333")
+            const base = editorLogBase
+            return {
+              app: editorLog.editorDisplayName(look.appId),
+              logSwitch: ["--log", "debug"],
+              logLevel: "debug",
+              logFile: "terminal.log",
+              payloadMatch: "text",
+              known: { nonce: "n", markerBase: base, index: 200, original: "rgb:0000/0000/0000", sentBel: "rgb:11/22/33", afterBel: "rgb:1111/2222/3333", sentSt: "rgb:44/55/66", afterSt: "rgb:4444/5555/6666", restored: "rgb:0000/0000/0000", effect: true },
+              entries: [
+                { identifier: base + 1, match: "text", data: "n-m0", completed: true },
+                { identifier: base + 2, match: "text", data: "n-m1", completed: true },
+                { identifier: base + 3, match: "text", data: "n-m2", completed: true },
+                { identifier: base, match: "text", data: "n", completed: true },
+                { identifier: base + 4, match: "text", data: "n-m3", completed: true },
+                { identifier: base, match: "text", data: "n", completed: true },
+                { identifier: base + 5, match: "text", data: "n-m4", completed: true },
+                { identifier: 22, match: "text", data: "pointer", completed: true },
+                { identifier: base + 6, match: "text", data: "n-m5", completed: true },
+                { identifier: 22, match: "text", data: "pointer", completed: true },
+                { identifier: base + 7, match: "text", data: "n-m6", completed: true },
+              ],
+              slots: [{ body: "22;pointer", belStart: base + 5, belEnd: base + 6, stStart: base + 6, stEnd: base + 7 }],
+            }
+          },
+        }))
+      }
+      let driftPath
+      const appKeys = process.env.FIXTURE_INPUT === "app-keys"
+      const consoleClicks = process.env.FIXTURE_INPUT === "clicks"
+      const consoleScroll = process.env.FIXTURE_INPUT === "scroll"
+      const otherBuild = process.env.FIXTURE_INPUT === "other-build"
+      const consoleClipboard = process.env.FIXTURE_INPUT === "clipboard"
+      // Selections the collector itself must refuse, before it opens anything: the workflow only passes them on.
+      const refusedNames = {
+        // The clipboard tests with the switch for keys: nobody has emptied this machine's clipboard.
+        "full-clipboard": ["extensions.clipboard-paste"],
+        unlisted: ["input.xtest-key", "sgr.bold"],
+        "clipboard-unlisted": ["sgr.bold"],
+        "clipboard-mixed": ["extensions.clipboard-paste", "input.xtest-key"],
+      }[process.env.FIXTURE_INPUT]
+      const consoleKeys = blink || covered || vtOff || vtDrift || consoleClicks || consoleScroll || otherBuild || consoleClipboard
+      let modeReads = 0
+      let stopConsole, stopDraft, stopPicture = false
       const routeOwnInput = process.env.FIXTURE_ROUTE_INPUT === "yes"
+      const pageKeys = process.env.FIXTURE_ROUTE_INPUT === "own-keys"
+      const { HOSTED_PAGE_ROUTES } = await import("@terminfo/probe-defs")
+      let leakedKey = ""
       Object.defineProperty(process, "platform", { value: process.env.FIXTURE_PLATFORM || (arm === "windowsHosted" ? "win32" : "darwin") })
       const unified = await import("./packages/terminfo.dev/src/probes/unified.ts")
       const tty = await import("./packages/terminfo.dev/src/tty.ts")
@@ -3199,7 +3704,18 @@ describe("private finite daemon startup", () => {
       let captureKind = "absent"
       let reads = 0, drains = 0
       let installCalls = 0, installRoute = "none", installWindow
-      const fixtureInput = { mechanism: "CGEvent", injectKey: async () => {}, injectClick: async () => {} }
+      const provedOn = []
+      let announced
+      const clicksArm = consoleClicks || (arm === "darwinHosted" && inputMode === "installed" && route === "pixels")
+      const prove = async (terminal, grid) => {
+        assert.equal(typeof terminal.readInjected, "function")
+        provedOn.push(grid)
+        return "clicks proved: fixture"
+      }
+      const pressed = []
+      const resizeConsole = async () => ({ width: 77, height: 30 })
+      const fixtureInput = { mechanism: "CGEvent", injectKey: async (keysym) => { pressed.push(keysym); if (leakedKey) process.stdin.emit("data", Buffer.from(leakedKey)) }, injectClick: async () => {} }
+      const hostedClipboard = { profile: "default", config: null, permissions: "fixture", summary: "{}", pasteboard: "darwin", pasteboardApp: app, assertOwned: async () => {} }
       const routeOwnKeys = { injectKey: async () => {} }
       let calibratedAgainst
       let pixelFrames = 0, calibrations = 0, captureOwners = 0, titleReads = 0
@@ -3217,8 +3733,16 @@ describe("private finite daemon startup", () => {
         collectorRevision: "b".repeat(40)
       }
       mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
-        detectTerminal: () => ({ name: app, version: "", os: arm === "windowsHosted" ? "windows" : "macos", osVersion: "fixture" })
+        // GitHub's machine has a Windows Terminal of its own, and detection finds that one (run 52877649252).
+        detectTerminal: () => ({ name: app, version: appKeys ? "1.23.20211.0" : "", os: arm === "windowsHosted" ? "windows" : "macos", osVersion: "fixture" })
       }))
+      const { windowsClipboard } = await import("./packages/terminfo.dev/src/windows-clipboard.ts")
+      const ownedClipboard = ownedConsole => {
+        assert.equal(ownedConsole !== undefined, consoleClipboard, "only a clipboard run is handed the console")
+        // The window isn't captured yet, so its console can't answer here.
+        if (ownedConsole) assert.throws(ownedConsole, /No console window for the clipboard/)
+        return ownedConsole && windowsClipboard(ownedConsole)
+      }
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
         createOwnedTerminal: async options => {
@@ -3234,13 +3758,19 @@ describe("private finite daemon startup", () => {
           // The factory seam delegates only a supplied production dependency; this mock cannot
           // manufacture the serve-to-capture bridge that the regression asserts.
           ...(arm === "process" && { readTitle: options.readDarwinTitle }),
+          ...(arm === "windowsHosted" && { readTitle: options.windowsHosted.readCaption }),
+          ...(app === "conhost" && { consoleWindow: String(0x301cc) }),
+          ...(app === "conhost" && { clipboard: ownedClipboard(options.windowsHosted.ownedConsole) }),
+          ...(consoleScroll && { viewportKeys: { route: "scroll fixture", keys: { pageUp: "SB_PAGEUP" } } }),
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
           readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
           ...(arm !== "terminalApp" && { hostedAppId: app }),
+          ...(arm === "darwinHosted" && { clipboard: hostedClipboard }),
           ...(arm === "terminalApp" && { expectedWindowId: options.terminalApp.windowId }),
           captureWindowSelection: app === "terminal-app" || app === "iterm2" ? "largest" : "unique",
           ...(process.env.FIXTURE_PID === "yes" && { appPid: 5705 }),
           // #37249: the route's own input is injectKey only (owned-terminal.ts types it so); nothing else may read it.
+          ...(pageKeys && { viewportKeys: { route: HOSTED_PAGE_ROUTES.cursor, keys: { pageUp: "Page_Up", pageDown: "Page_Down", top: "cmd+Home", bottom: "cmd+End" } } }),
           ...(routeOwnInput && { viewportKeys: { route: "ghostty-1.4-applescript (fixture)", keys: { pageUp: "scroll_page_up", pageDown: "scroll_page_down", top: "scroll_to_top", bottom: "scroll_to_bottom" }, input: routeOwnKeys } }),
           summary: arm === "process"
             ? JSON.stringify({ preflightIdentity: { pid: process.pid, launchRunId: "a".repeat(32), startedAtEpochSeconds: 1795120000 } })
@@ -3263,6 +3793,14 @@ describe("private finite daemon startup", () => {
         withRawMode: async callback => callback(), drainStdin: async () => { drains++ },
         queryOutcome: async () => ({ reason: "reply", match: ["\\x1b[1;1R", "1", "1"], raw: "\\x1b[1;1R", rawBase64: "" }),
         queryWithSentinelOutcome: async (sequence, pattern) => {
+          if (sequence.startsWith("traced-output")) {
+            const raw = traceSilent ? "" : "\\x1b[1;1R"
+            return { raw, rawBase64: Buffer.from(raw).toString("base64"), match: pattern.exec(raw), reason: raw ? "match" : "timeout" }
+          }
+          if (sequence.startsWith("\\x1b]4;200;?")) {
+            const raw = "\\x1b]4;200;rgb:1111/2222/3333\\x1b\\\\"
+            return { raw, rawBase64: Buffer.from(raw).toString("base64"), match: pattern.exec(raw), reason: "reply" }
+          }
           const raw = sequence === "\\x1b[18t" ? "\\x1b[8;24;80t"
             : sequence === "\\x1b[16t" ? "\\x1b[6;17;8t"
             : sequence === "\\x1b[14t" ? "\\x1b[4;408;640t"
@@ -3286,6 +3824,10 @@ describe("private finite daemon startup", () => {
           installWindow = options.windowId
           if (inputMode !== "installed") return realCreateDarwinInput(options)
           options.report?.("keys only, CGEvent, self-test ok")
+          // #30723: only GitHub's Mac is handed the way to open clicks, and gets the grid this run measured.
+          assert.equal(typeof options.pointer, arm === "darwinHosted" ? "function" : "undefined")
+          options.resized?.({ width: 77, height: 30 })
+          options.pointer?.(prove)
           return fixtureInput
         }
       }))
@@ -3299,7 +3841,6 @@ describe("private finite daemon startup", () => {
           assert.equal(markerWritten, warpOwner, "Only verified Warp writes the title before capture installation")
           if (arm === "terminalApp") {
             assert.equal(options.expectedWindowId, 791, "Pixels must come from the asserted Terminal.app window")
-            assert.equal(options.ownedHost, true, "An owned Mac must retain window-only capture")
           }
           return {
             installCensus: {
@@ -3309,10 +3850,83 @@ describe("private finite daemon startup", () => {
               takenAt: "2026-12-23T23:00:00.000Z",
             },
             readTitle: async () => "fresh installed title " + titleReads++,
+            ownResize: size => { announced = size.width },
             captureRaw: async () => { pixelFrames++; throw new Error("pixel frame fixture") }
           }
         }
       }))
+      if (appKeys) {
+        const keys = await import("./packages/terminfo.dev/src/windows-input.ts")
+        mock.module("./packages/terminfo.dev/src/windows-user32.ts", () => ({ loadWin32InputOs: () => ({}) }))
+        mock.module("./packages/terminfo.dev/src/windows-input.ts", () => ({ ...keys,
+          installWindowsInput: async options => {
+            options.report("self-test ok, keys of " + options.appVersion)
+            return fixtureInput
+          },
+        }))
+      }
+      if (app === "conhost") {
+        mock.module("./packages/terminfo.dev/src/windows-console-ffi.ts", () => ({
+          readConsoleInputMode: () => {
+            assert.ok(consoleKeys, "check stdin only for selected console input")
+            modeReads++
+            return (vtOff || vtDrift && modeReads === 2) ? 8 : 520
+          },
+        }))
+        const windowsInput = await import("./packages/terminfo.dev/src/windows-input.ts")
+        mock.module("./packages/terminfo.dev/src/windows-user32.ts", () => ({
+          loadWin32InputOs: () => {
+            assert.ok(consoleKeys)
+            return {
+              animationEffects: () => (assert.ok(blink, "only the blink test asks for this"), !stuck),
+              caretBlinkMs: () => caretBlinkMs,
+            }
+          },
+          loadWin32ClipboardOs: () => {
+            assert.ok(consoleClipboard)
+            let text = null
+            return {
+              open: () => true,
+              close: () => {},
+              content: () => ({ formats: text === null ? 0 : 1, owner: 0n, text }),
+              holder: () => "fixture",
+              replace: next => { text = next },
+              windowMenu: hwnd => hwnd === 0x301ccn ? [{ text: "&Edit", id: 0, submenu: 1n }] : [],
+              menuItems: () => [{ text: "&Paste\tCtrl-V", id: 65521, submenu: 0n }],
+              menuCommand: (hwnd, id) => pressed.push([hwnd, id]),
+            }
+          },
+        }))
+        mock.module("./packages/terminfo.dev/src/windows-input.ts", () => ({ ...windowsInput,
+          consoleScrollInput(options) {
+            assert.equal(options.consoleWindow.hwnd, 0x301ccn)
+            return { injectKey: async (step) => pressed.push(step) }
+          },
+          consoleWindowInput(options) {
+            assert.ok(!consoleScroll && !consoleClipboard, "only key and click runs may resize or leave their window")
+            assert.equal(options.pid, 7991)
+            assert.equal(options.consoleWindow.hwnd, 0x301ccn)
+            assert.equal(options.consoleWindow.lost, stopConsole, "a failed resize must stop this run")
+            options.consoleWindow.resized({ width: 77, height: 30 })
+            return { resizeWindow: resizeConsole }
+          },
+          consoleStep(options) {
+            assert.equal(options.pid, 7991)
+            assert.equal(options.consoleWindow.lost, stopConsole, "a failed paste must stop this run")
+            return async act => { pressed.push("checked"); act() }
+          },
+          installWindowsInput: async options => {
+            assert.ok(consoleKeys, "input must be off by default")
+            assert.equal(options.pid, 7991, "the owner of the captured window can differ from the app PID")
+            assert.equal(options.consoleWindow.hwnd, 0x301ccn)
+            stopConsole = options.consoleWindow.lost
+            assert.equal(typeof options.pointer, consoleClicks || vtOff ? "function" : "undefined")
+            options.pointer?.(prove)
+            if (consoleClicks) options.report("self-test ok")
+            return fixtureInput
+          }
+        }))
+      }
       mock.module("./packages/terminfo.dev/src/windows-capture.ts", () => ({
         createWindowsCapture: async (_directory, options) => {
           captureOwners++
@@ -3320,9 +3934,23 @@ describe("private finite daemon startup", () => {
           await options.assertTerminalOwned?.()
           return {
             windowId: "0x301cc",
+            readTitle: () => app + " caption",
+            ...(app === "conhost" && { consoleWindow: {
+              hwnd: options.consoleHwnd, ownerPid: 7991,
+              resized: size => { announced = size.width },
+              assertOwned() { if (detached && stopConsole?.signal.aborted) throw new Error("console detached") },
+            }}),
             writesDuringSettle: false,
             capture: async () => { pixelFrames++; throw new Error("pixel frame fixture") },
-            captureRaw: async () => { pixelFrames++; throw new Error("pixel frame fixture") }
+            captureRaw: async request => {
+              if (covered && request.featureId === "collector.consoleInputStopped") {
+                assert.ok(stopConsole.signal.aborted)
+                stopPicture = true
+                return { result: { frame: { ref: "own-window.png" } } }
+              }
+              pixelFrames++
+              throw new Error("pixel frame fixture")
+            }
           }
         }
       }))
@@ -3330,6 +3958,7 @@ describe("private finite daemon startup", () => {
         calibrateCaptureOrigin: async ({ pixelGeometry }) => {
           calibrations++
           calibratedAgainst = pixelGeometry
+          if (clicksArm || vtOff) return { pixelGeometry, origin: { x: 1, y: 29 }, basis: "fixture", sentinel: { form: "basic", rgb: [170, 117, 159] } }
           throw Object.assign(new Error("Capture calibration route fixture"), { name: "CaptureCalibrationRefused" })
         }
       }))
@@ -3337,6 +3966,65 @@ describe("private finite daemon startup", () => {
         runProbeBatch: async options => {
           capture = options.capture
           captureKind = options.captureKind ?? "absent"
+          if (editorTraced && (app === "com.microsoft.VSCode" || app === "cursor")) {
+            const expectedSource = app === "com.microsoft.VSCode" ? "VS Code" : "Cursor"
+            assert.deepEqual(await options.readParserTrace?.(["22;pointer"]), {
+              source: expectedSource,
+              cardNote: "The editor's own log lists the command as unknown.",
+              known: { body: "4;200;rgb:11/22/33", bel: "OK", st: "OK", effect: true },
+              unknown: { body: editorLogBase + ";n", bel: "FAIL", st: "FAIL" },
+              commands: [{ body: "22;pointer", bel: "FAIL", st: "FAIL" }],
+            })
+          } else if (app !== "conhost") {
+            assert.equal(options.readParserTrace, undefined)
+          }
+          if (app === "conhost") {
+            assert.equal(await options.ownedTerminal.readTitle(), "conhost caption")
+            // The batch gets the look's verdicts, or the reason why there are none.
+            assert.deepEqual(await options.readParserTrace?.(["133;A"]), !traced ? undefined
+              : traceSilent ? { unavailable: "no trace of the console's parser: Error: the console did not answer after the traced commands" }
+              : { known: { body: "2;t", bel: "OK", st: "OK", effect: true }, unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+                  commands: [{ body: "133;A", bel: "FAIL", st: "FAIL" }] })
+            assert.deepEqual(JSON.parse(options.draft.rawReplies["collector.consoleInputMode"] ?? "{}").animationEffects, blink ? animationEffects : undefined)
+            const resizes = covered || vtDrift || consoleClicks || (blink && !unblinking)
+            assert.deepEqual(options.input, resizes ? { ...fixtureInput, resizeWindow: resizeConsole } : consoleClipboard ? fixtureInput : undefined)
+            if (resizes) assert.equal(announced, 77, "the pictures must be told the new size")
+            if (consoleClipboard) {
+              const { clipboard } = options.ownedTerminal
+              await clipboard.assertOwned()
+              await clipboard.withClipboardFixture(async fixture => {
+                await fixture.writeText("terminfo-paste-853ca488-ab73-48b3-95c8-18c743cd7bba")
+                await clipboard.pasteRoute.press()
+                return { pass: true }
+              }, () => {}, async () => {})
+              assert.deepEqual(pressed, ["checked", [0x301ccn, 65521]])
+            }
+            assert.equal(modeReads, consoleKeys ? 1 : 0)
+            if (consoleScroll) {
+              await options.viewportScroll.press("pageUp")
+              assert.deepEqual(pressed, ["SB_PAGEUP"])
+            } else assert.equal(options.viewportScroll, undefined)
+            if (vtDrift) {
+              driftPath = probeDraftPath(options.captureRunId)
+              const key = options.draft.results.find(row => row.featureId === "input.xtest-key")
+              key.status = "unsupported"
+              options.onCheckpoint({results: options.draft.results, rawReplies: {}, assertions: [], screenshotRefs: []})
+              const interim = await Bun.file(driftPath).json()
+              assert.equal(interim.results.find(row => row.featureId === "input.xtest-key").status, "probe-todo")
+            }
+            if (covered) {
+              stopDraft = options.draft
+              stopConsole.abort(new Error("console obscured"))
+              options.signal.throwIfAborted()
+              assert.fail("the batch did not stop")
+            }
+          }
+          if (pageKeys) {
+            await options.viewportScroll.press("pageUp")
+            leakedKey = "\\x1b[5~"
+            await assert.rejects(options.viewportScroll.press("pageUp"), /Page_Up reached the program as 4 bytes/)
+            leakedKey = ""
+          }
           if (routeOwnInput) {
             // #30723: a route's own fixture is the route's for scroll, and it is not a key install — treating it as one
             // is what left Ghostty's key rows with no key pressed at all. The run installs its own keys either way, and
@@ -3378,10 +4066,24 @@ describe("private finite daemon startup", () => {
             assert.match(options.captureGeometryRefusal, /screenshot capture requires TERMINFO_CAPTURE_DIRECTORY/)
             assert.equal(reads, 0, "Missing pixel retention must not select text")
           }
+          // #34529: a resize of the run's own window reaches the owner of its pictures, on the hosted Mac alone.
+          if (inputMode === "installed" && retained) assert.equal(announced, arm === "darwinHosted" ? 77 : undefined)
+          if (arm === "darwinHosted") {
+            // #34529: the tests read the owner's adapter; it carries Command-V only for a reviewed app with proven keys.
+            const paste = options.ownedTerminal.clipboard.pasteRoute
+            assert.equal(paste !== undefined, inputMode === "installed" && ["iterm2", "cursor"].includes(app))
+            pressed.length = 0
+            await paste?.press()
+            assert.deepEqual(pressed, paste ? ["cmd+v"] : [])
+          }
           if (route === "pixels") {
             assert.equal(typeof capture, "function", "Mac route must attempt a pixel frame")
             assert.equal(captureKind, "absent", "Mac route must not install text-cells")
             await assert.rejects(options.capture({ role: "witness", label: "route fixture" }), /pixel frame fixture/)
+          }
+          if (arm === "windowsHosted" && app !== "conhost") {
+            const { readTitle } = options.ownedTerminal
+            assert.equal(readTitle && await readTitle(), app === "windows-terminal" ? "windows-terminal caption" : undefined)
           }
           if (app === "windows-terminal" && route === "pixels") {
             // #45872: the same run reads claimed rows as text, and keeps the window's picture beside each target read.
@@ -3407,6 +4109,7 @@ describe("private finite daemon startup", () => {
                 source: {
                   rows: 4, cols: 12, queryMode: async () => "unknown",
                   queryOutcome: async () => ({ match: null, reason: "timeout", raw: "", rawBase64: "" }),
+                  readInjected: async () => ({ match: null, reason: "timeout", raw: "", rawBase64: "" }),
                   // The owned-window baseline clears a wrapped launcher command before its first read (becf6ed5a);
                   // any other write is a paint before the mode state is known.
                   write: (data) => { if (data !== "\\x1b[2J\\x1b[H") throw new Error("Paint before known mode state") }
@@ -3423,7 +4126,7 @@ describe("private finite daemon startup", () => {
           }
         }
       }))
-      const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+      const { collectProbeRun, probeDraftPath } = await import("./packages/terminfo.dev/src/serve.ts")
       const collect = () => arm === "terminalApp"
         // The window and tab an owner assertion always names; input needs both (33587).
         ? collectProbeRun({ ids: ["device.xtversion"], terminalAppOwner: { windowId: 791, tabTty: "/dev/ttys004" } })
@@ -3436,7 +4139,24 @@ describe("private finite daemon startup", () => {
                 : { flag: "--run", value: launchRunId } },
               tty: "/dev/ttys004", intendedVersion: "1.4.0"
             } })
-          : collectProbeRun({ ids: ["device.xtversion"] })
+          : collectProbeRun({ ids: editorTraced ? ["extensions.osc22-pointer", "device.xtversion"] : traced ? ["extensions.osc133-a", "device.xtversion"] : refusedNames ?? [consoleClipboard ? "extensions.clipboard-paste" : consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : blink ? "sgr.blink" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
+      if (vtDrift) {
+        await assert.rejects(collect(), /VT input changed/)
+        assert.equal(modeReads, 2)
+        const draft = await Bun.file(driftPath).json()
+        assert.equal(draft.results.find(row => row.featureId === "input.xtest-key").status, "probe-invalid")
+        assert.deepEqual(JSON.parse(draft.rawReplies["collector.consoleInputMode"]), { start: 520, end: 8 })
+        process.exit(0)
+      }
+      if (covered) {
+        await assert.rejects(collect(), /console obscured/)
+        assert.deepEqual(JSON.parse(stopDraft.rawReplies["collector.consoleInputMode"]), { start: 520, end: 520 })
+        assert.equal(stopPicture, !detached)
+        const evidence = stopDraft.rawReplies["collector.consoleInputStopped"]
+        if (detached) assert.match(evidence, /console detached/)
+        else assert.equal(evidence, "own-window.png")
+        process.exit(0)
+      }
       if (route === "title-install-refused") {
         await assert.rejects(collect(), /capture owner install refused/)
         await assert.rejects(nativeTitle(), /no installed capture owner/)
@@ -3463,6 +4183,32 @@ describe("private finite daemon startup", () => {
         process.exit(0)
       }
       const run = await collect()
+      if (vtOff) {
+        assert.deepEqual(JSON.parse(run.rawReplies["collector.consoleInputMode"]), { start: 8, end: 8 })
+        assert.match(run.rawReplies["collector.inputInstall"], /VT input is off/)
+      }
+      if (blink) assert.deepEqual(JSON.parse(run.rawReplies["collector.consoleInputMode"]), { start: 520, end: 520, animationEffects })
+      if (traced && app === "conhost") {
+        assert.equal(traceLooks.length, 1)
+        assert.deepEqual(traceLooks[0].commands, ["133;A"])
+        assert.equal(traceLooks[0].nonce, run.runId)
+        assert.equal(JSON.parse(run.rawReplies["collector.consoleTrace"]).note, traceSilent ? "Error: the console did not answer after the traced commands" : "fixture")
+      } else {
+        assert.deepEqual(traceLooks, [])
+        assert.equal(run.rawReplies["collector.consoleTrace"], undefined)
+      }
+      if (editorTraced && (app === "com.microsoft.VSCode" || app === "cursor")) {
+        assert.equal(editorLooks.length, 1)
+        assert.deepEqual(editorLooks[0].commands, ["22;pointer"])
+        assert.equal(editorLooks[0].nonce, run.runId)
+        const saved = JSON.parse(run.rawReplies["collector.editorParserLog"])
+        assert.deepEqual(saved.logSwitch, ["--log", "debug"])
+        assert.equal(saved.logLevel, "debug")
+        assert.equal(saved.app, app === "com.microsoft.VSCode" ? "VS Code" : "Cursor")
+      } else {
+        assert.deepEqual(editorLooks, [])
+        assert.equal(run.rawReplies["collector.editorParserLog"], undefined)
+      }
       if (arm === "process") await assert.rejects(nativeTitle(), /no installed capture owner/)
       if (app === "terminal-app" && retained && arm !== "process") {
         assert.match(run.rawReplies["collector.windowDisposal"], arm === "darwinHosted" ? /pending the hosted workflow's/ : /pending launcher/)
@@ -3477,6 +4223,8 @@ describe("private finite daemon startup", () => {
       assert.equal(calibrations, route === "pixels" || route === "title" ? 1 : 0)
       // Windows Terminal's answer is its fixed Sixel cell, not the size on screen; every other app's answer is checked.
       if (calibrations) assert.deepEqual(calibratedAgainst, app === "windows-terminal" ? undefined : { cellWidth: 8, cellHeight: 17, textWidth: 640, textHeight: 408 })
+      assert.deepEqual(provedOn, clicksArm ? [{ origin: { x: 1, y: 29 }, cell: { width: 8, height: 17 }, cols: 80, rows: 24 }] : [])
+      if (clicksArm) assert.match(run.rawReplies["collector.inputInstall"], /self-test ok; clicks proved: fixture$/)
       assert.deepEqual(run.textSnapshotRefs ?? [], [])
       assert.equal(run.results.filter(observation => observation.frames?.some(frame => frame.kind === "text-cells")).length, 0)
       // Hosted pixel runs must retain the same qualification refusals without replacing pixels.
@@ -3504,13 +4252,35 @@ describe("private finite daemon startup", () => {
             FIXTURE_PLATFORM: platform ?? "",
             FIXTURE_OWNER_FAILS: ownerFails ? "yes" : "no",
             FIXTURE_INPUT: input ?? "",
+            TERMINFO_WINDOWS_INPUT: [
+              "covered",
+              "detached",
+              "vt-off",
+              "blink",
+              "still",
+              "still-off",
+              "blink-never",
+              "blink-fast",
+              "vt-drift",
+              "clicks",
+              "scroll",
+              "other-build",
+              "full-clipboard",
+              "unlisted",
+            ].includes(input ?? "")
+              ? "conhost"
+              : input?.startsWith("clipboard")
+                ? "conhost-clipboard"
+                : input === "app-keys"
+                  ? "1"
+                  : "0",
+            ...(input === "app-keys" && { TERMINFO_TARGET_VERSION: "1.25.261109001" }),
             FIXTURE_ROUTE_INPUT: routeInput ?? "",
             FIXTURE_SIGNING: signing ? "yes" : "",
             TERMINFO_CAPTURE_DIRECTORY: retained ? join(home, "capture") : "",
             TERMINFO_DISPOSABLE_RECEIPT: arm !== "terminalApp" && arm !== "process" ? "hardware-receipt-fixture" : "",
             // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
-            TERMINFO_DARWIN_INPUT_HELPER: "",
-            // An empty value names a run with no helper, so an owned terminalApp arm never compiles one.
+            // Empty means none, so an owned terminalApp arm never compiles one.
             TERMINFO_DARWIN_INPUT_HELPER: "",
             // #30723 change 2b: the identity is what chooses the route, so a row either names one or none.
             TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY: signing ? "0".repeat(40) : "",
@@ -3523,8 +4293,17 @@ describe("private finite daemon startup", () => {
       )
       const lines = stderrWithoutInputInstall(result.stderr)
       expect(result.status, result.stderr).toBe(0)
+      if (input === "covered" || input === "detached" || input === "vt-drift") return
       const windowsTextAbsent = !retained && arm === "windowsHosted" && app !== "alacritty"
-      expect(lines, result.stderr).toHaveLength(windowsTextAbsent ? 1 : 0)
+      const refusedSelection = ["full-clipboard", "unlisted", "clipboard-unlisted", "clipboard-mixed"].includes(
+        input ?? "",
+      )
+      const consoleNotice =
+        refusedSelection ||
+        ["app-keys", "vt-off", "still-off", "blink-never", "blink-fast", "clicks", "scroll", "other-build"].includes(
+          input ?? "",
+        )
+      expect(lines, result.stderr).toHaveLength(windowsTextAbsent || consoleNotice ? 1 : 0)
       // 33587: an owned Terminal.app run installs keyboard input too, so with a pid and no helper it
       // reaches the adapter and refuses there by name. A refused platform or owner stops the run first.
       if (retained && arm === "terminalApp" && pid && (route === "absent" || route === "text-cells")) {
@@ -3535,7 +4314,31 @@ describe("private finite daemon startup", () => {
       // @cto 75732b9d P2-3: hosted Windows input is off without the opt-in and says so. Since #30723 rev 2
       // (@cto 914b7e68) a hosted Darwin run installs keys-only input too, so a pid with no helper reaches the
       // adapter and refuses there by name; a run with no pid stops at capture first.
-      if (arm === "windowsHosted") {
+      if (input === "app-keys") {
+        expect(result.stderr).toContain("keys of 1.25.261109001")
+      } else if (arm === "windowsHosted" && input === "clicks") {
+        expect(result.stderr).toContain("collector.inputInstall clicks proved: fixture")
+      } else if (arm === "windowsHosted" && input === "scroll") {
+        expect(result.stderr).toContain("collector.inputInstall installed: scroll fixture")
+      } else if (arm === "windowsHosted" && input === "other-build") {
+        expect(result.stderr).toContain("collector.inputInstall refused: scrolling needs the owned console on build")
+      } else if (arm === "windowsHosted" && input === "clipboard") {
+        expect(result.stderr).not.toContain("collector.inputInstall")
+      } else if (arm === "windowsHosted" && refusedSelection) {
+        expect(result.stderr).toContain(
+          "collector.inputInstall refused: classic console input needs its captured window",
+        )
+      } else if (arm === "windowsHosted" && (input === "blink" || input === "still")) {
+        expect(result.stderr).not.toContain("collector.inputInstall refused")
+      } else if (arm === "windowsHosted" && input === "still-off") {
+        expect(result.stderr).toContain("collector.inputInstall refused: Windows' animation effects are off")
+      } else if (arm === "windowsHosted" && (input === "blink-never" || input === "blink-fast")) {
+        expect(result.stderr).toContain(
+          `collector.inputInstall refused: the cursor's blink time is ${input === "blink-fast" ? 125 : 0xffffffff} ms`,
+        )
+      } else if (arm === "windowsHosted" && input === "vt-off") {
+        expect(result.stderr).toContain("collector.inputInstall refused: VT input is off (mode 8)")
+      } else if (arm === "windowsHosted") {
         expect(result.stderr.split("\n").filter((line) => line.includes("collector.inputInstall"))).toEqual(
           retained && !pid
             ? []
@@ -3714,6 +4517,7 @@ describe("private finite daemon startup", () => {
       }))
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => true,
         createOwnedTerminal: async () => ({
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
           readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
@@ -3986,6 +4790,7 @@ describe("private finite daemon startup", () => {
       }))
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => true,
         createOwnedTerminal: async () => ({
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
           readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
@@ -4153,4 +4958,1349 @@ describe("private finite daemon startup", () => {
       expect(result.stderr).toContain("TERMINFO_PROBE_IDS")
     },
   )
+
+  it.each([
+    { label: "measures clean Cut 0 after modes.synchronized-output", ids: ["modes.synchronized-output"], mode: "ok" },
+    {
+      label: "records -3801 refusal in scstream-cut0.json without altering rows or exit code",
+      ids: ["modes.synchronized-output"],
+      mode: "refused",
+    },
+    {
+      label: "records promptDetected null and helperState unknown on unexpected fallback error (Piece 52)",
+      ids: ["modes.synchronized-output"],
+      mode: "fallback",
+    },
+    { label: "skips Cut 0 when modes.synchronized-output is not selected", ids: ["cursor.hide"], mode: "skip" },
+  ])("Piece 48 Cut 0 through serve.ts: $label", ({ ids, mode }) => {
+    home = mkdtempSync(join(tmpdir(), "terminfo-serve-cut0-"))
+    const outDir = join(home, "out")
+    const captureDir = join(outDir, "artifacts")
+    mkdirSync(captureDir, { recursive: true })
+    const result = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        String.raw`
+          import { mock } from "bun:test"
+          import assert from "node:assert/strict"
+          import { existsSync, readFileSync, writeFileSync } from "node:fs"
+          import { join } from "node:path"
+          const mode = process.env.CUT0_MODE
+          Object.defineProperty(process, "platform", { value: "darwin" })
+          const selected = JSON.parse(process.env.CUT0_IDS)
+          const outDir = process.env.CUT0_OUT
+          const captureDir = process.env.TERMINFO_CAPTURE_DIRECTORY
+          const unified = await import("./packages/terminfo.dev/src/probes/unified.ts")
+          globalThis.__TERMINFO_BUNDLED_SUITE__ = {
+            manifest: {
+              schemaVersion: 4,
+              catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(),
+              probeHash: "a".repeat(12),
+              probes: { term: unified.ALL_PROBES.map((p) => p.id).sort(), mux: [], lib: [] },
+            },
+            collectorRevision: "b".repeat(40),
+          }
+          const tty = await import("./packages/terminfo.dev/src/tty.ts")
+          const owned = await import("./packages/terminfo.dev/src/owned-terminal.ts")
+          const receipt = await import("./packages/terminfo.dev/src/disposable-receipt.ts")
+          const darwinCapture = await import("./packages/terminfo.dev/src/darwin-capture.ts")
+          const realRunDarwinCaptureProbe = darwinCapture.runDarwinCaptureProbe
+          const darwinInput = await import("./packages/terminfo.dev/src/darwin-input.ts")
+          const writtenChunks = []
+          const origStdoutWrite = process.stdout.write.bind(process.stdout)
+          process.stdout.write = (chunk, ...args) => {
+            writtenChunks.push(String(chunk))
+            return origStdoutWrite(chunk, ...args)
+          }
+          let probeCalls = 0
+          mock.module("./packages/terminfo.dev/src/tty.ts", () => ({
+            ...tty,
+            withTerminalSession: async (cb) => cb(),
+            withRawMode: async (cb) => cb(),
+            drainStdin: async () => {},
+            queryWithSentinel: async () => ({ raw: "", reason: "sentinel" }),
+            queryWithSentinelOutcome: async (sequence, pattern) => {
+              const raw = sequence.includes("16t")
+                ? "\x1b[6;20;10t\x1b[?62;22c"
+                : sequence.includes("14t")
+                  ? "\x1b[4;480;800t\x1b[?62;22c"
+                  : "\x1b[?62;22c"
+              const m = pattern.exec(raw)
+              return {
+                raw,
+                rawBase64: Buffer.from(raw).toString("base64"),
+                reason: m ? "reply" : "sentinel",
+                match: m ? [...m] : null,
+              }
+            },
+            queryCursorPosition: async () => ({ row: 1, col: 1 }),
+          }))
+          mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
+            detectTerminal: () => ({ name: "warp", version: "0.2026", os: "macos", osVersion: "fixture" }),
+          }))
+          mock.module("./packages/terminfo.dev/src/disposable-receipt.ts", () => ({
+            ...receipt,
+            ownedTerminalKind: () => "darwinHosted",
+          }))
+          mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({
+            ...owned,
+            ownedTerminalVerifiedFor: () => true,
+            createOwnedTerminal: async () => ({
+              hostedAppId: "warp",
+              appPid: 4242,
+              summary: "{}",
+              geometrySource: "fixture",
+              geometryAtGrant: { status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" },
+              readGeometry: async () => ({ status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" }),
+              dispose: async () => {},
+            }),
+            assertHostedIdentity: () => {},
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
+            ...darwinCapture,
+            createDarwinCapture: async () => ({
+              installCensus: {
+                window: { id: 791, ownerPid: 4242, layer: 0, bounds: { x: 0, y: 25, width: 800, height: 600 } },
+                observations: { sharingState: 1, memoryUsage: 100, alpha: 1, onscreen: true },
+                ownedWindows: [],
+                takenAt: "2026-12-31T00:00:00Z",
+              },
+              capture: async () => ({ frame: { ref: "f", role: "control", label: "l", width: 800, height: 600 } }),
+              captureRaw: async () => ({ decoded: { width: 800, height: 600, rgba: Buffer.alloc(0) }, result: { frame: { ref: "f" } } }),
+              captureSeries: async () => [],
+              readTitle: async () => "warp",
+              ownResize: () => {},
+              writesDuringSettle: false,
+            }),
+            runDarwinCaptureProbe: async (opts) => {
+              probeCalls += 1
+              if (mode === "fallback") {
+                throw new Error("unexpected helper launch failure")
+              }
+              // Call the real runDarwinCaptureProbe with an injected helper runner so all clock/clear/persistence logic runs!
+              let epoch = 50_000
+              return realRunDarwinCaptureProbe({
+                ...opts,
+                epochNow: () => epoch,
+                sleep: async (ms) => { epoch += ms },
+                runHelper: (_p, _a, _t, onReady) => ({
+                  cancel: () => {},
+                  result: (async () => {
+                    if (mode === "refused") {
+                      return {
+                        status: 2,
+                        stdout: JSON.stringify({
+                          permission: false, promptDetected: false, errorCode: -3801,
+                          refusal: "SCStreamError -3801 (permission declined)", hostedOnly: true,
+                          targetWindowId: opts.windowId, durationMs: 1500, requestedFps: 60,
+                          elapsedMs: 0, preCensusMs: null, postCensusMs: null, frameCount: 0,
+                          achievedFps: 0, gapsMs: null, frameTimings: [],
+                        }),
+                        stderr: "",
+                      }
+                    }
+                    const helperZero = 50_400
+                    epoch = 50_420
+                    onReady({ ready: true, startedAtEpochMs: helperZero })
+                    const frames = [{ displayMs: 15, receivedMs: 20, sentinelPixels: 0 }]
+                    for (let i = 0; i < 10; i += 1) {
+                      const w = 120 + i * 100
+                      frames.push({ displayMs: w + 25, receivedMs: w + 30, sentinelPixels: 48 })
+                      frames.push({ displayMs: w + 60, receivedMs: w + 64, sentinelPixels: 0 })
+                    }
+                    return {
+                      status: 0,
+                      stdout: JSON.stringify({
+                        permission: true, promptDetected: false, errorCode: null, refusal: null,
+                        hostedOnly: true, targetWindowId: opts.windowId, durationMs: 1500,
+                        requestedFps: 60, elapsedMs: 1501, preCensusMs: 1.2, postCensusMs: 1.1,
+                        frameCount: 90, achievedFps: 59.96,
+                        gapsMs: { min: 16, p50: 16.7, p95: 17.1, max: 18 },
+                        frameTimings: frames,
+                      }),
+                      stderr: "",
+                    }
+                  })(),
+                }),
+              })
+            },
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-input.ts", () => ({
+            ...darwinInput,
+            ownedHostHelperPath: () => "/fixture/darwin-input-helper",
+            createDarwinInput: async () => ({
+              input: { injectKey: async () => {}, injectClick: async () => {}, injectMouse: async () => {} },
+              selfTestFact: "self-test ok",
+            }),
+          }))
+          mock.module("./packages/terminfo.dev/src/probes/unified.ts", () => ({
+            ...unified,
+            runProbeBatch: async (opts) => ({
+              results: opts.draft.results.map((r) =>
+                selected.includes(r.featureId) ? { ...r, status: "supported" } : r,
+              ),
+              rawReplies: {},
+              observations: selected.map((featureId) => ({ featureId, outcome: "supported", assertionType: "query_reply" })),
+              assertions: [],
+              screenshotRefs: [],
+              ungradedDiagnostics: {},
+              suiteComplete: false,
+            }),
+          }))
+          const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+          const run = await collectProbeRun({ ids: selected, terminal: { name: "warp", os: "macos", version: "0.2026" } })
+          const cut0Path = join(outDir, "scstream-cut0.json")
+          const rowStatus = run.results.find((r) => r.featureId === selected[0])?.status
+          assert.equal(rowStatus, "supported")
+          if (mode === "skip") {
+            assert.equal(probeCalls, 0)
+            assert.equal(existsSync(cut0Path), false)
+          } else {
+            assert.equal(probeCalls, 1)
+            assert.equal(existsSync(cut0Path), true)
+            const summary = JSON.parse(readFileSync(cut0Path, "utf8"))
+            assert.equal(summary.probeResultsEmitted, 0)
+            const joinedOut = writtenChunks.join("")
+            assert.ok(joinedOut.endsWith("\x1b[0m\x1b[2J\x1b[H\x1b[?25h"), "screen cleaned up after Cut 0")
+            if (mode === "ok") {
+              assert.equal(summary.statement, "measured")
+              assert.equal(summary.countedCycles, 10)
+              assert.equal(summary.droppedCycles, 0)
+              assert.equal(summary.writeToDisplayedMs.p50, 25)
+              assert.equal(summary.writeToReceivedMs.p50, 30)
+              assert.ok(joinedOut.includes("\x1b[48;2;255;0;255m"), "sentinel written through out")
+            } else if (mode === "fallback") {
+              assert.equal(summary.permission, false)
+              assert.equal(summary.promptDetected, null)
+              assert.equal(summary.helperState, "unknown")
+              assert.equal(summary.refusal, "unexpected helper launch failure")
+            } else {
+              assert.equal(summary.permission, false)
+              assert.equal(summary.errorCode, -3801)
+            }
+          }
+          console.log("CUT0_SERVE_OK")
+        `,
+      ],
+      {
+        cwd: packageRoot,
+        env: {
+          ...process.env,
+          HOME: home,
+          GITHUB_ACTIONS: "true",
+          RUNNER_ENVIRONMENT: "github-hosted",
+          TERMINFO_CAPTURE_DIRECTORY: captureDir,
+          TERMINFO_DISPOSABLE_RECEIPT: join(outDir, "terminal-launch.json"),
+          TERMINFO_RUN_ID: "d".repeat(32),
+          TERMINFO_TARGET_VERSION: "0.2026",
+          CUT0_MODE: mode,
+          CUT0_IDS: JSON.stringify(ids),
+          CUT0_OUT: outDir,
+        },
+        encoding: "utf8",
+        timeout: 15_000,
+      },
+    )
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain("CUT0_SERVE_OK")
+  })
+
+  it.each([
+    { label: "grades finished No and stores 2 PNGs through serve.ts -> runProbeBatch -> parseObservation", mode: "no" },
+    {
+      label: "grades finished Yes and stores 3 PNGs through serve.ts -> runProbeBatch -> parseObservation",
+      mode: "yes",
+    },
+    { label: "stays open on stopped stream without falling back to single-picture capture", mode: "stopped" },
+  ])("Piece 64 Commit 1 OSC 555 fast stream through serve.ts: $label", ({ mode }) => {
+    home = mkdtempSync(join(tmpdir(), "terminfo-serve-osc555-"))
+    const outDir = join(home, "out")
+    const captureDir = join(outDir, "artifacts")
+    mkdirSync(captureDir, { recursive: true })
+    const result = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        String.raw`
+          import { mock } from "bun:test"
+          import assert from "node:assert/strict"
+          import { readdirSync, writeFileSync } from "node:fs"
+          import { join } from "node:path"
+          const mode = process.env.OSC555_MODE
+          Object.defineProperty(process, "platform", { value: "darwin" })
+          const captureDir = process.env.TERMINFO_CAPTURE_DIRECTORY
+          const { ALL_PROBES } = await import("@terminfo/probe-defs")
+          const { parseRun } = await import("@terminfo/run-parser")
+          const suiteManifest = {
+            schemaVersion: 4,
+            catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(),
+            probeHash: "a".repeat(12),
+            probes: { term: ALL_PROBES.map((p) => p.id).sort(), mux: [], lib: [] },
+          }
+          globalThis.__TERMINFO_BUNDLED_SUITE__ = {
+            manifest: suiteManifest,
+            collectorRevision: "b".repeat(40),
+          }
+          const tty = await import("./packages/terminfo.dev/src/tty.ts")
+          const owned = await import("./packages/terminfo.dev/src/owned-terminal.ts")
+          const receipt = await import("./packages/terminfo.dev/src/disposable-receipt.ts")
+          const darwinCapture = await import("./packages/terminfo.dev/src/darwin-capture.ts")
+          const realCreateDriver = darwinCapture.createDarwinOsc555StreamDriver
+          const darwinInput = await import("./packages/terminfo.dev/src/darwin-input.ts")
+          const STILL_SHA = "1".repeat(64)
+          const FLASH_SHA = "2".repeat(64)
+          const EFFECT_SHA = "3".repeat(64)
+          let singlePictureCalls = 0
+
+          mock.module("./packages/terminfo.dev/src/tty.ts", () => ({
+            ...tty,
+            withTerminalSession: async (cb) => cb(),
+            withRawMode: async (cb) => cb(),
+            drainStdin: async () => {},
+            queryWithSentinel: async () => ({ raw: "", reason: "sentinel" }),
+            queryWithSentinelOutcome: async (sequence, pattern) => {
+              const raw = sequence.includes("6n")
+                ? "\x1b[1;1R\x1b[?62;22c"
+                : sequence.includes("16t")
+                  ? "\x1b[6;20;10t\x1b[?62;22c"
+                  : sequence.includes("14t")
+                    ? "\x1b[4;480;800t\x1b[?62;22c"
+                    : "\x1b[?62;22c"
+              const m = pattern.exec(raw)
+              return {
+                raw,
+                rawBase64: Buffer.from(raw).toString("base64"),
+                reason: m ? "reply" : "sentinel",
+                match: m ? [...m] : null,
+              }
+            },
+            queryCursorPosition: async () => ({ row: 1, col: 1 }),
+          }))
+          mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
+            detectTerminal: () => ({ name: "warp", version: "0.2026", os: "macos", osVersion: "fixture" }),
+          }))
+          mock.module("./packages/terminfo.dev/src/disposable-receipt.ts", () => ({
+            ...receipt,
+            ownedTerminalKind: () => "darwinHosted",
+            readDisposableReceipt: () => undefined,
+          }))
+          mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({
+            ...owned,
+            ownedTerminalVerifiedFor: () => true,
+            ownedTerminalProcessBasisFor: () => "disposable",
+            createOwnedTerminal: async () => ({
+              hostedAppId: "warp",
+              appPid: 4242,
+              summary: "{}",
+              geometrySource: "fixture",
+              geometryAtGrant: { status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" },
+              readGeometry: async () => ({ status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" }),
+              dispose: async () => {},
+            }),
+            assertHostedIdentity: () => {},
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
+            ...darwinCapture,
+            createDarwinCapture: async () => ({
+              installCensus: {
+                window: { id: 791, ownerPid: 4242, layer: 0, bounds: { x: 0, y: 25, width: 800, height: 600 } },
+                observations: { sharingState: 1, memoryUsage: 100, alpha: 1, onscreen: true },
+                ownedWindows: [],
+                takenAt: "2026-12-31T00:00:00Z",
+              },
+              capture: async () => {
+                singlePictureCalls += 1
+                throw new Error("Single-picture capture must not be called for OSC 555 stream")
+              },
+              captureRaw: async () => {
+                singlePictureCalls += 1
+                throw new Error("Single-picture captureRaw must not be called for OSC 555 stream")
+              },
+              captureSeries: async () => [],
+              readTitle: async () => "warp",
+              ownResize: () => {},
+              writesDuringSettle: false,
+            }),
+            createDarwinOsc555StreamDriver: (opts) => {
+              let clock = 200_000
+              return realCreateDriver({
+                ...opts,
+                epochNow: () => clock,
+                waitMs: async (ms) => { clock += ms },
+                runHelper: (_p, args, _t, onReady) => {
+                  const outDir = args[args.indexOf("--out-dir") + 1]
+                  const marks = []
+                  let resolveStop
+                  const stopped = new Promise((r) => { resolveStop = r })
+                  const zero = clock
+                  queueMicrotask(() => onReady({ ready: true, startedAtEpochMs: zero }))
+                  return {
+                    cancel: resolveStop,
+                    writeLine: (line) => {
+                      if (line === "stop") resolveStop()
+                      else if (line.startsWith("mark ")) marks.push({ phase: line.slice(5).trim(), tMs: clock - zero })
+                    },
+                    result: stopped.then(() => {
+                      if (mode === "stopped") {
+                        return {
+                          status: 2,
+                          stdout: JSON.stringify({
+                            permission: true, promptDetected: false, streamStopped: true, errorCode: -3801,
+                            refusal: "SCStream stopped with error", hostedOnly: true, targetWindowId: opts.windowId,
+                            requestedFps: 60, elapsedMs: 50, preCensusMs: 1.0, postCensusMs: null,
+                            stillSha256: null, frameCount: 0, frames: [], retained: {},
+                          }),
+                          stderr: "",
+                        }
+                      }
+                      const frames = []
+                      const retained = {}
+                      const push = (tMs, sha) => frames.push({ index: frames.length, status: "complete", tMs, displayMs: tMs, receivedMs: tMs + 1, sha256: sha })
+                      const save = (slot, tag, sha, idx, tMs) => {
+                        const p = join(outDir, slot + ".png")
+                        writeFileSync(p, Buffer.from("png-" + tag))
+                        retained[slot] = { path: p, pixelsSha256: sha, frameIndex: idx, tMs }
+                      }
+                      const endMs = clock - zero
+                      for (let i = 0; i < marks.length; i += 1) {
+                        const m = marks[i]
+                        const nextT = i + 1 < marks.length ? marks[i + 1].tMs : endMs
+                        const span = Math.max(0, nextT - m.tMs)
+                        if (m.phase === "still") {
+                          for (let dt = 10; dt < span; dt += 16) {
+                            push(m.tMs + dt, STILL_SHA)
+                            save("still", "still", STILL_SHA, frames.length - 1, m.tMs + dt)
+                          }
+                        } else if (m.phase === "own-flash") {
+                          for (let dt = 10; dt < span; dt += 16) {
+                            const hit = dt >= 16 && dt <= 55
+                            push(m.tMs + dt, hit ? FLASH_SHA : STILL_SHA)
+                            if (hit && !retained["own-flash"]) save("own-flash", "flash", FLASH_SHA, frames.length - 1, m.tMs + dt)
+                          }
+                        } else if (m.phase === "osc7999") {
+                          for (let dt = 10; dt < span; dt += 16) push(m.tMs + dt, STILL_SHA)
+                        } else if (m.phase === "osc555") {
+                          for (let dt = 10; dt < span; dt += 16) {
+                            const hit = mode === "yes" && dt >= 30 && dt <= 90
+                            push(m.tMs + dt, hit ? EFFECT_SHA : STILL_SHA)
+                            if (hit && !retained.osc555) save("osc555", "effect", EFFECT_SHA, frames.length - 1, m.tMs + dt)
+                          }
+                          push(m.tMs + span - 5, STILL_SHA)
+                        }
+                      }
+                      return {
+                        status: 0,
+                        stdout: JSON.stringify({
+                          permission: true, promptDetected: false, streamStopped: false, errorCode: null, refusal: null,
+                          hostedOnly: true, targetWindowId: opts.windowId, requestedFps: 60, elapsedMs: endMs,
+                          preCensusMs: 1.0, postCensusMs: 1.0, stillSha256: STILL_SHA, frameCount: frames.length, frames, retained,
+                        }),
+                        stderr: "",
+                      }
+                    }),
+                  }
+                },
+              })
+            },
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-input.ts", () => ({
+            ...darwinInput,
+            ownedHostHelperPath: () => "/fixture/darwin-input-helper",
+            createDarwinInput: async () => ({
+              input: { injectKey: async () => {}, injectClick: async () => {}, injectMouse: async () => {} },
+              selfTestFact: "self-test ok",
+            }),
+          }))
+          const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+          const run = await collectProbeRun({ ids: ["extensions.osc555-flash"], terminal: { name: "warp", os: "macos", version: "0.2026" } })
+          assert.equal(singlePictureCalls, 0, "must never fall back to single-picture capture")
+          const row = run.results.find((r) => r.featureId === "extensions.osc555-flash")
+          const pngs = readdirSync(captureDir).filter((f) => f.endsWith(".png"))
+          if (mode === "stopped") {
+            assert.equal(row?.status, "probe-todo")
+            assert.equal(pngs.length, 0)
+          } else {
+            const expected = mode === "yes" ? "supported" : "unsupported"
+            assert.equal(row?.status, expected)
+            assert.equal(pngs.length, mode === "yes" ? 3 : 2)
+            assert.equal(run.screenshotRefs.length, mode === "yes" ? 3 : 2)
+            const loaded = parseRun(
+              "serve-osc555.json",
+              JSON.stringify(run),
+              suiteManifest.catalogIds,
+              new Map([[suiteManifest.probeHash, suiteManifest]]),
+            )
+            assert.equal(loaded.results?.find((r) => r.featureId === "extensions.osc555-flash")?.status, expected)
+          }
+          console.log("OSC555_SERVE_OK")
+        `,
+      ],
+      {
+        cwd: packageRoot,
+        env: {
+          ...process.env,
+          HOME: home,
+          GITHUB_ACTIONS: "true",
+          RUNNER_ENVIRONMENT: "github-hosted",
+          TERMINFO_CAPTURE_DIRECTORY: captureDir,
+          TERMINFO_DISPOSABLE_RECEIPT: join(outDir, "terminal-launch.json"),
+          TERMINFO_RUN_ID: "e".repeat(32),
+          TERMINFO_TARGET_VERSION: "0.2026",
+          OSC555_MODE: mode,
+        },
+        encoding: "utf8",
+        timeout: 15_000,
+      },
+    )
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(result.stdout).toContain("OSC555_SERVE_OK")
+  })
+
+  it.each([
+    { label: "grades finished No and stores 2 PNGs through serve.ts -> runProbeBatch -> parseRun", mode: "no" },
+    { label: "grades finished Yes and stores 3 PNGs through serve.ts -> runProbeBatch -> parseRun", mode: "yes" },
+    { label: "stays open on stopped stream without falling back to single-picture capture", mode: "stopped" },
+  ])("Piece 64 Commit 2 smooth scrolling fast stream through serve.ts: $label", ({ mode }) => {
+    home = mkdtempSync(join(tmpdir(), "terminfo-serve-smooth-"))
+    const outDir = join(home, "out")
+    const captureDir = join(outDir, "artifacts")
+    mkdirSync(captureDir, { recursive: true })
+    const result = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        String.raw`
+          import { mock } from "bun:test"
+          import assert from "node:assert/strict"
+          import { readdirSync, writeFileSync } from "node:fs"
+          import { join } from "node:path"
+          const mode = process.env.SMOOTH_MODE
+          Object.defineProperty(process, "platform", { value: "darwin" })
+          const captureDir = process.env.TERMINFO_CAPTURE_DIRECTORY
+          const { ALL_PROBES } = await import("@terminfo/probe-defs")
+          const { parseRun } = await import("@terminfo/run-parser")
+          const suiteManifest = {
+            schemaVersion: 4,
+            catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(),
+            probeHash: "a".repeat(12),
+            probes: { term: ALL_PROBES.map((p) => p.id).sort(), mux: [], lib: [] },
+          }
+          globalThis.__TERMINFO_BUNDLED_SUITE__ = {
+            manifest: suiteManifest,
+            collectorRevision: "b".repeat(40),
+          }
+          const tty = await import("./packages/terminfo.dev/src/tty.ts")
+          const owned = await import("./packages/terminfo.dev/src/owned-terminal.ts")
+          const receipt = await import("./packages/terminfo.dev/src/disposable-receipt.ts")
+          const darwinCapture = await import("./packages/terminfo.dev/src/darwin-capture.ts")
+          const realCreateDriver = darwinCapture.createDarwinSmoothScrollStreamDriver
+          const darwinInput = await import("./packages/terminfo.dev/src/darwin-input.ts")
+          const BLANK_SHA = "0".repeat(64)
+          const BEFORE_SHA = "1".repeat(64)
+          const AFTER_SHA = "2".repeat(64)
+          const MID_SHA = "3".repeat(64)
+          let singlePictureCalls = 0
+
+          mock.module("./packages/terminfo.dev/src/tty.ts", () => ({
+            ...tty,
+            withTerminalSession: async (cb) => cb(),
+            withRawMode: async (cb) => cb(),
+            drainStdin: async () => {},
+            queryWithSentinel: async () => ({ raw: "", reason: "sentinel" }),
+            queryWithSentinelOutcome: async (sequence, pattern) => {
+              const raw = sequence.includes("?4$p")
+                ? (mode === "yes" ? "\x1b[?4;1$y\x1b[?62;22c" : "\x1b[?4;0$y\x1b[?62;22c")
+                : sequence.includes("6n")
+                  ? "\x1b[1;1R\x1b[?62;22c"
+                  : sequence.includes("16t")
+                    ? "\x1b[6;20;10t\x1b[?62;22c"
+                    : sequence.includes("14t")
+                      ? "\x1b[4;480;800t\x1b[?62;22c"
+                      : "\x1b[?62;22c"
+              const m = pattern.exec(raw)
+              return {
+                raw,
+                rawBase64: Buffer.from(raw).toString("base64"),
+                reason: m ? "reply" : "sentinel",
+                match: m ? [...m] : null,
+              }
+            },
+            queryCursorPosition: async () => ({ row: 1, col: 1 }),
+          }))
+          mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
+            detectTerminal: () => ({ name: "cmux", version: "0.65.2", os: "macos", osVersion: "fixture" }),
+          }))
+          mock.module("./packages/terminfo.dev/src/disposable-receipt.ts", () => ({
+            ...receipt,
+            ownedTerminalKind: () => "darwinHosted",
+            readDisposableReceipt: () => undefined,
+          }))
+          mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({
+            ...owned,
+            ownedTerminalVerifiedFor: () => true,
+            ownedTerminalProcessBasisFor: () => ({ basis: "disposable", scope: "process" }),
+            createOwnedTerminal: async () => ({
+              hostedAppId: "cmux",
+              appPid: 4242,
+              summary: "{}",
+              geometrySource: "fixture",
+              geometryAtGrant: { status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" },
+              readGeometry: async () => ({ status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" }),
+              dispose: async () => {},
+            }),
+            assertHostedIdentity: () => {},
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
+            ...darwinCapture,
+            createDarwinCapture: async () => ({
+              installCensus: {
+                window: { id: 791, ownerPid: 4242, layer: 0, bounds: { x: 0, y: 25, width: 800, height: 600 } },
+                observations: { sharingState: 1, memoryUsage: 100, alpha: 1, onscreen: true },
+                ownedWindows: [],
+                takenAt: "2026-12-31T00:00:00Z",
+              },
+              capture: async () => {
+                singlePictureCalls += 1
+                throw new Error("Single-picture capture must not be called for smooth scrolling stream")
+              },
+              captureRaw: async () => {
+                singlePictureCalls += 1
+                throw new Error("Single-picture captureRaw must not be called for smooth scrolling stream")
+              },
+              captureSeries: async () => [],
+              readTitle: async () => "cmux",
+              ownResize: () => {},
+              writesDuringSettle: false,
+            }),
+            createDarwinSmoothScrollStreamDriver: (opts) => {
+              let clock = 400_000
+              return realCreateDriver({
+                ...opts,
+                epochNow: () => clock,
+                waitMs: async (ms) => { clock += ms },
+                runHelper: (_p, args, _t, onReady) => {
+                  const outDir = args[args.indexOf("--out-dir") + 1]
+                  const marks = []
+                  let resolveStop
+                  const stopped = new Promise((r) => { resolveStop = r })
+                  const zero = clock
+                  queueMicrotask(() => onReady({ ready: true, startedAtEpochMs: zero }))
+                  return {
+                    cancel: resolveStop,
+                    writeLine: (line) => {
+                      if (line === "stop") resolveStop()
+                      else if (line.startsWith("mark ")) marks.push({ phase: line.slice(5).trim(), tMs: clock - zero })
+                    },
+                    result: stopped.then(() => {
+                      if (mode === "stopped") {
+                        return {
+                          status: 2,
+                          stdout: JSON.stringify({
+                            permission: true, promptDetected: false, streamStopped: true, errorCode: -3801,
+                            refusal: "SCStream stopped with error", hostedOnly: true, targetWindowId: opts.windowId,
+                            requestedFps: 60, elapsedMs: 50, preCensusMs: 1.0, postCensusMs: null,
+                            stillSha256: null, beforeY: null, afterY: null, frameCount: 0, frames: [], retained: {},
+                          }),
+                          stderr: "",
+                        }
+                      }
+                      const frames = []
+                      const retained = {}
+                      const push = (tMs, sha, markerY, markerPixels) =>
+                        frames.push({ index: frames.length, status: "complete", tMs, displayMs: tMs, receivedMs: tMs + 1, sha256: sha, markerY, markerPixels })
+                      const save = (slot, tag, sha, idx, tMs) => {
+                        const p = join(outDir, slot + ".png")
+                        writeFileSync(p, Buffer.from("png-smooth-" + tag))
+                        retained[slot] = { path: p, pixelsSha256: sha, frameIndex: idx, tMs }
+                      }
+                      const endMs = clock - zero
+                      for (let i = 0; i < marks.length; i += 1) {
+                        const m = marks[i]
+                        const nextT = i + 1 < marks.length ? marks[i + 1].tMs : endMs
+                        const span = Math.max(0, nextT - m.tMs)
+                        if (m.phase === "blank") {
+                          for (let dt = 10; dt < span; dt += 16) push(m.tMs + dt, BLANK_SHA, null, 0)
+                        } else if (m.phase === "before") {
+                          for (let dt = 10; dt < span; dt += 16) {
+                            push(m.tMs + dt, BEFORE_SHA, 500, 120)
+                            save("before", "before", BEFORE_SHA, frames.length - 1, m.tMs + dt)
+                          }
+                        } else if (m.phase === "after") {
+                          for (let dt = 10; dt < span; dt += 16) {
+                            push(m.tMs + dt, AFTER_SHA, 320, 120)
+                            save("after", "after", AFTER_SHA, frames.length - 1, m.tMs + dt)
+                          }
+                        } else if (m.phase === "idle") {
+                          for (let dt = 10; dt < span; dt += 16) push(m.tMs + dt, BEFORE_SHA, 500, 120)
+                        } else if (m.phase === "scroll-on" || m.phase === "scroll-off") {
+                          push(m.tMs + 8, BEFORE_SHA, 500, 120)
+                          let dt = 24
+                          if (mode === "yes" && m.phase === "scroll-on") {
+                            push(m.tMs + dt, MID_SHA, 440, 120)
+                            if (!retained["mid-on"]) save("mid-on", "mid-on", MID_SHA, frames.length - 1, m.tMs + dt)
+                            dt += 16
+                            push(m.tMs + dt, MID_SHA, 380, 120)
+                            dt += 16
+                          }
+                          while (dt < span) {
+                            push(m.tMs + dt, AFTER_SHA, 320, 120)
+                            dt += 16
+                          }
+                        }
+                      }
+                      return {
+                        status: 0,
+                        stdout: JSON.stringify({
+                          permission: true, promptDetected: false, streamStopped: false, errorCode: null, refusal: null,
+                          hostedOnly: true, targetWindowId: opts.windowId, requestedFps: 60, elapsedMs: endMs,
+                          preCensusMs: 1.0, postCensusMs: 1.0, stillSha256: null, beforeY: 500, afterY: 320,
+                          frameCount: frames.length, frames, retained,
+                        }),
+                        stderr: "",
+                      }
+                    }),
+                  }
+                },
+              })
+            },
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-input.ts", () => ({
+            ...darwinInput,
+            ownedHostHelperPath: () => "/fixture/darwin-input-helper",
+            createDarwinInput: async () => ({
+              input: { injectKey: async () => {}, injectClick: async () => {}, injectMouse: async () => {} },
+              selfTestFact: "self-test ok",
+            }),
+          }))
+          const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+          const run = await collectProbeRun({ ids: ["modes.decsclm"], terminal: { name: "cmux", os: "macos", version: "0.65.2" } })
+          assert.equal(singlePictureCalls, 0, "must never fall back to single-picture capture")
+          const row = run.results.find((r) => r.featureId === "modes.decsclm")
+          const pngs = readdirSync(captureDir).filter((f) => f.endsWith(".png"))
+          if (mode === "stopped") {
+            assert.equal(row?.status, "probe-todo")
+            assert.equal(pngs.length, 0)
+          } else {
+            const expected = mode === "yes" ? "supported" : "unsupported"
+            assert.equal(row?.status, expected)
+            assert.equal(pngs.length, mode === "yes" ? 3 : 2)
+            assert.equal(run.screenshotRefs.length, mode === "yes" ? 3 : 2)
+            const loaded = parseRun(
+              "serve-smooth.json",
+              JSON.stringify(run),
+              suiteManifest.catalogIds,
+              new Map([[suiteManifest.probeHash, suiteManifest]]),
+            )
+            assert.equal(loaded.results?.find((r) => r.featureId === "modes.decsclm")?.status, expected)
+          }
+          console.log("SMOOTH_SERVE_OK")
+        `,
+      ],
+      {
+        cwd: packageRoot,
+        env: {
+          ...process.env,
+          HOME: home,
+          GITHUB_ACTIONS: "true",
+          RUNNER_ENVIRONMENT: "github-hosted",
+          TERMINFO_CAPTURE_DIRECTORY: captureDir,
+          TERMINFO_DISPOSABLE_RECEIPT: join(outDir, "terminal-launch.json"),
+          TERMINFO_RUN_ID: "f".repeat(32),
+          TERMINFO_TARGET_VERSION: "0.65.2",
+          SMOOTH_MODE: mode,
+        },
+        encoding: "utf8",
+        timeout: 15_000,
+      },
+    )
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(result.stdout).toContain("SMOOTH_SERVE_OK")
+  })
+
+  it.each([
+    {
+      label: "Terminal.app finished No (T=40 ms, 3 PNGs) through serve.ts -> runProbeBatch -> parseRun",
+      mode: "terminal-no",
+      app: "terminal-app",
+      version: "2.15",
+    },
+    {
+      label:
+        "Warp finished Yes (self-release T=160 ms, end 80 ms, 4 PNGs) through serve.ts -> runProbeBatch -> parseRun",
+      mode: "warp-yes",
+      app: "warp",
+      version: "0.2026",
+    },
+    {
+      label: "Warp stopped stream stays open without falling back to single-picture capture",
+      mode: "warp-stopped",
+      app: "warp",
+      version: "0.2026",
+    },
+  ])("Piece 67 synchronized-output fast stream through serve.ts: $label", ({ mode, app, version }) => {
+    home = mkdtempSync(join(tmpdir(), "terminfo-serve-sync2026-"))
+    const outDir = join(home, "out")
+    const captureDir = join(outDir, "artifacts")
+    mkdirSync(captureDir, { recursive: true })
+    const result = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        String.raw`
+          import { mock } from "bun:test"
+          import assert from "node:assert/strict"
+          import { readdirSync, writeFileSync } from "node:fs"
+          import { join } from "node:path"
+          const mode = process.env.SYNC2026_MODE
+          const appName = process.env.SYNC2026_APP
+          const appVersion = process.env.TERMINFO_TARGET_VERSION
+          Object.defineProperty(process, "platform", { value: "darwin" })
+          const captureDir = process.env.TERMINFO_CAPTURE_DIRECTORY
+          const { ALL_PROBES } = await import("@terminfo/probe-defs")
+          const { parseRun } = await import("@terminfo/run-parser")
+          const suiteManifest = {
+            schemaVersion: 4,
+            catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(),
+            probeHash: "a".repeat(12),
+            probes: { term: ALL_PROBES.map((p) => p.id).sort(), mux: [], lib: [] },
+          }
+          globalThis.__TERMINFO_BUNDLED_SUITE__ = {
+            manifest: suiteManifest,
+            collectorRevision: "b".repeat(40),
+          }
+          const tty = await import("./packages/terminfo.dev/src/tty.ts")
+          const owned = await import("./packages/terminfo.dev/src/owned-terminal.ts")
+          const receipt = await import("./packages/terminfo.dev/src/disposable-receipt.ts")
+          const darwinCapture = await import("./packages/terminfo.dev/src/darwin-capture.ts")
+          const realCreateDriver = darwinCapture.createDarwinSyncOutputStreamDriver
+          const darwinInput = await import("./packages/terminfo.dev/src/darwin-input.ts")
+          const BLANK_SHA = "0".repeat(64)
+          const MARKER_SHA = "1".repeat(64)
+          let singlePictureCalls = 0
+
+          mock.module("./packages/terminfo.dev/src/tty.ts", () => ({
+            ...tty,
+            withTerminalSession: async (cb) => cb(),
+            withRawMode: async (cb) => cb(),
+            drainStdin: async () => {},
+            queryWithSentinel: async () => ({ raw: "", reason: "sentinel" }),
+            queryWithSentinelOutcome: async (sequence, pattern) => {
+              const raw = sequence.includes("?2026$p")
+                ? (mode === "terminal-no" ? "\x1b[?62;22c" : "\x1b[?2026;2$y\x1b[?62;22c")
+                : sequence.includes("6n")
+                  ? "\x1b[1;1R\x1b[?62;22c"
+                  : "\x1b[?62;22c"
+              const m = pattern.exec(raw)
+              return {
+                raw,
+                rawBase64: Buffer.from(raw).toString("base64"),
+                reason: m ? "reply" : "sentinel",
+                match: m ? [...m] : null,
+              }
+            },
+            queryCursorPosition: async () => ({ row: 1, col: 1 }),
+          }))
+          mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
+            detectTerminal: () => ({ name: appName, version: appVersion, os: "macos", osVersion: "fixture" }),
+          }))
+          mock.module("./packages/terminfo.dev/src/disposable-receipt.ts", () => ({
+            ...receipt,
+            ownedTerminalKind: () => "darwinHosted",
+            readDisposableReceipt: () => undefined,
+          }))
+          mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({
+            ...owned,
+            ownedTerminalVerifiedFor: () => true,
+            ownedTerminalProcessBasisFor: () => ({ basis: "disposable", scope: "process" }),
+            createOwnedTerminal: async () => ({
+              hostedAppId: appName,
+              appPid: 4242,
+              summary: "{}",
+              geometrySource: "fixture",
+              geometryAtGrant: { status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" },
+              readGeometry: async () => ({ status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" }),
+              dispose: async () => {},
+            }),
+            assertHostedIdentity: () => {},
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
+            ...darwinCapture,
+            runDarwinCaptureProbe: async () => ({
+              permission: true, promptDetected: false, errorCode: null, refusal: null, hostedOnly: true,
+              targetWindowId: 791, durationMs: 0, requestedFps: 60, elapsedMs: 0, preCensusMs: 1, postCensusMs: 1,
+              frameCount: 0, achievedFps: 0, gapsMs: null, sentinelWriteMs: [], firstSeenMs: [],
+              displayDeltaMs: [], receivedDeltaMs: [], helperStatus: 0,
+            }),
+            createDarwinCapture: async () => ({
+              installCensus: {
+                window: { id: 791, ownerPid: 4242, layer: 0, bounds: { x: 0, y: 25, width: 800, height: 600 } },
+                observations: { sharingState: 1, memoryUsage: 100, alpha: 1, onscreen: true },
+                ownedWindows: [],
+                takenAt: "2026-12-31T00:00:00Z",
+              },
+              capture: async () => {
+                singlePictureCalls += 1
+                throw new Error("Single-picture capture must not be called for sync-output stream")
+              },
+              captureRaw: async () => {
+                singlePictureCalls += 1
+                throw new Error("Single-picture captureRaw must not be called for sync-output stream")
+              },
+              captureSeries: async () => [],
+              readTitle: async () => appName,
+              ownResize: () => {},
+              writesDuringSettle: false,
+            }),
+            createDarwinSyncOutputStreamDriver: (opts) => {
+              let clock = 600_000
+              return realCreateDriver({
+                ...opts,
+                epochNow: () => clock,
+                waitMs: async (ms) => { clock += ms },
+                runHelper: (_p, args, _t, onReady, onProbeMarker) => {
+                  const outDir = args[args.indexOf("--out-dir") + 1]
+                  const marks = []
+                  let probeStart = 0
+                  let resolveStop
+                  const stopped = new Promise((r) => { resolveStop = r })
+                  const zero = clock
+                  const probeT = mode === "terminal-no" ? 40 : 160
+                  queueMicrotask(() => onReady({ ready: true, startedAtEpochMs: zero }))
+                  return {
+                    cancel: resolveStop,
+                    writeLine: (line) => {
+                      if (line === "stop") resolveStop()
+                      else if (line === "probe-query") queueMicrotask(() => onProbeMarker?.(probeStart + probeT))
+                      else if (line.startsWith("mark ")) {
+                        const phase = line.slice(5).trim()
+                        const tMs = clock - zero
+                        if (phase === "sync-probe") probeStart = tMs
+                        marks.push({ phase, tMs })
+                      }
+                    },
+                    result: stopped.then(() => {
+                      if (mode === "warp-stopped") {
+                        return {
+                          status: 2,
+                          stdout: JSON.stringify({
+                            permission: true, promptDetected: false, streamStopped: true, errorCode: -3801,
+                            refusal: "SCStream stopped with error", hostedOnly: true, targetWindowId: opts.windowId,
+                            requestedFps: 60, elapsedMs: 50, preCensusMs: 1.0, postCensusMs: null,
+                            stillSha256: null, beforeY: null, afterY: null, frameCount: 0, frames: [], retained: {},
+                          }),
+                          stderr: "",
+                        }
+                      }
+                      const frames = []
+                      const retained = {}
+                      const push = (tMs, sha, markerY, markerPixels) =>
+                        frames.push({ index: frames.length, status: "complete", tMs, displayMs: tMs, receivedMs: tMs + 1, sha256: sha, markerY, markerPixels })
+                      const save = (slot, tag, sha, idx, tMs) => {
+                        const p = join(outDir, slot + ".png")
+                        writeFileSync(p, Buffer.from("png-sync-" + tag))
+                        retained[slot] = { path: p, pixelsSha256: sha, frameIndex: idx, tMs }
+                      }
+                      const endMs = clock - zero
+                      const spanOf = (i) => {
+                        const start = marks[i].tMs
+                        const end = i + 1 < marks.length ? marks[i + 1].tMs : endMs
+                        return { start, span: Math.max(0, end - start) }
+                      }
+                      // 0: blank
+                      {
+                        const { start, span } = spanOf(0)
+                        for (let dt = 10; dt < span; dt += 16) {
+                          push(start + dt, BLANK_SHA, null, 0)
+                          save("sync-blank", "blank", BLANK_SHA, frames.length - 1, start + dt)
+                        }
+                      }
+                      // 2: probe
+                      {
+                        const { start, span } = spanOf(2)
+                        for (let dt = 16; dt < probeT && dt < span; dt += 16) push(start + dt, BLANK_SHA, null, 0)
+                        push(start + probeT, MARKER_SHA, 48, 120)
+                        for (let dt = probeT + 16; dt < span; dt += 16) push(start + dt, MARKER_SHA, 48, 120)
+                      }
+                      // 3: probe clear
+                      {
+                        const { start, span } = spanOf(3)
+                        for (let dt = 16; dt < span; dt += 16) push(start + dt, BLANK_SHA, null, 0)
+                      }
+                      const emitCtrl = (idx, keep) => {
+                        const { start, span } = spanOf(idx)
+                        push(start + 10, BLANK_SHA, null, 0)
+                        for (let dt = 30; dt < span; dt += 16) {
+                          push(start + dt, MARKER_SHA, 48, 120)
+                          if (keep) save("sync-control", "control", MARKER_SHA, frames.length - 1, start + dt)
+                        }
+                      }
+                      const emitClr = (idx) => {
+                        const { start, span } = spanOf(idx)
+                        for (let dt = 16; dt < span; dt += 16) push(start + dt, BLANK_SHA, null, 0)
+                      }
+                      const emitHeldRel = (hIdx, rIdx, keep) => {
+                        const h = spanOf(hIdx)
+                        const r = spanOf(rIdx)
+                        if (mode === "terminal-no") {
+                          for (let dt = 16; dt < 40; dt += 16) push(h.start + dt, BLANK_SHA, null, 0)
+                          for (let dt = 40; dt < h.span; dt += 16) {
+                            push(h.start + dt, MARKER_SHA, 48, 120)
+                            if (keep) save("sync-held", "held-shown", MARKER_SHA, frames.length - 1, h.start + dt)
+                          }
+                          for (let dt = 16; dt < r.span; dt += 16) push(r.start + dt, MARKER_SHA, 48, 120)
+                        } else {
+                          for (let dt = 12; dt < h.span; dt += 16) {
+                            push(h.start + dt, BLANK_SHA, null, 0)
+                            if (keep) save("sync-held", "held-blank", BLANK_SHA, frames.length - 1, h.start + dt)
+                          }
+                          push(r.start + 12, BLANK_SHA, null, 0)
+                          for (let dt = 30; dt < r.span; dt += 16) {
+                            push(r.start + dt, MARKER_SHA, 48, 120)
+                            if (keep) save("sync-released", "released", MARKER_SHA, frames.length - 1, r.start + dt)
+                          }
+                        }
+                      }
+                      emitCtrl(4, true); emitClr(5); emitHeldRel(6, 7, true); emitClr(8)
+                      emitHeldRel(9, 10, false); emitClr(11); emitCtrl(12, false); emitClr(13)
+                      emitCtrl(14, false); emitClr(15); emitHeldRel(16, 17, false); emitClr(18)
+                      return {
+                        status: 0,
+                        stdout: JSON.stringify({
+                          permission: true, promptDetected: false, streamStopped: false, errorCode: null, refusal: null,
+                          hostedOnly: true, targetWindowId: opts.windowId, requestedFps: 60, elapsedMs: endMs,
+                          preCensusMs: 1.0, postCensusMs: 1.0, stillSha256: null, beforeY: null, afterY: null,
+                          frameCount: frames.length, frames, retained,
+                        }),
+                        stderr: "",
+                      }
+                    }),
+                  }
+                },
+              })
+            },
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-input.ts", () => ({
+            ...darwinInput,
+            ownedHostHelperPath: () => "/fixture/darwin-input-helper",
+            createDarwinInput: async () => ({
+              input: { injectKey: async () => {}, injectClick: async () => {}, injectMouse: async () => {} },
+              selfTestFact: "self-test ok",
+            }),
+          }))
+          const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+          const run = await collectProbeRun({ ids: ["modes.synchronized-output"], terminal: { name: appName, os: "macos", version: appVersion } })
+          assert.equal(singlePictureCalls, 0, "must never fall back to single-picture capture")
+          const row = run.results.find((r) => r.featureId === "modes.synchronized-output")
+          const pngs = readdirSync(captureDir).filter((f) => f.endsWith(".png"))
+          if (mode === "warp-stopped") {
+            assert.equal(row?.status, "probe-todo")
+            assert.equal(pngs.length, 0)
+          } else {
+            const expected = mode === "warp-yes" ? "supported" : "unsupported"
+            assert.equal(row?.status, expected)
+            assert.equal(pngs.length, mode === "warp-yes" ? 4 : 3)
+            assert.equal(run.screenshotRefs.length, mode === "warp-yes" ? 4 : 3)
+            const loaded = parseRun(
+              "serve-sync2026.json",
+              JSON.stringify(run),
+              suiteManifest.catalogIds,
+              new Map([[suiteManifest.probeHash, suiteManifest]]),
+            )
+            assert.equal(loaded.results?.find((r) => r.featureId === "modes.synchronized-output")?.status, expected)
+          }
+          console.log("SYNC2026_SERVE_OK")
+        `,
+      ],
+      {
+        cwd: packageRoot,
+        env: {
+          ...process.env,
+          HOME: home,
+          GITHUB_ACTIONS: "true",
+          RUNNER_ENVIRONMENT: "github-hosted",
+          TERMINFO_CAPTURE_DIRECTORY: captureDir,
+          TERMINFO_DISPOSABLE_RECEIPT: join(outDir, "terminal-launch.json"),
+          TERMINFO_RUN_ID: "c".repeat(32),
+          TERMINFO_TARGET_VERSION: version,
+          SYNC2026_MODE: mode,
+          SYNC2026_APP: app,
+        },
+        encoding: "utf8",
+        timeout: 15_000,
+      },
+    )
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(result.stdout).toContain("SYNC2026_SERVE_OK")
+  })
+
+  it("Piece 68: serve.ts wires Warp hosted wheel route (button 4/5 only, excludeRightCols, acquireRaw earlier-block guard) end-to-end through collectProbeRun + parseRun", () => {
+    const temp = mkdtempSync(join(tmpdir(), "terminfo-serve-piece68-"))
+    try {
+      const home = join(temp, "home")
+      const outDir = join(temp, "out")
+      const captureDir = join(outDir, "captures")
+      mkdirSync(home, { recursive: true })
+      mkdirSync(captureDir, { recursive: true })
+      writeFileSync(
+        join(outDir, "terminal-launch.json"),
+        JSON.stringify({ kind: "github-hosted-runner", runId: "6".repeat(32) }),
+      )
+      const result = spawnSync(
+        process.execPath,
+        [
+          "--eval",
+          `
+            import assert from "node:assert/strict"
+            import { createHash } from "node:crypto"
+            import { mock } from "bun:test"
+            Object.defineProperty(process, "platform", { value: "darwin" })
+            import { parseRun } from "@terminfo/run-parser"
+            import { loadFeatures } from "@terminfo/catalog"
+            import * as unified from "./packages/terminfo.dev/src/probes/unified.ts"
+            import * as owned from "./packages/terminfo.dev/src/owned-terminal.ts"
+            import * as receipt from "./packages/terminfo.dev/src/disposable-receipt.ts"
+            import * as darwinCapture from "./packages/terminfo.dev/src/darwin-capture.ts"
+            import * as darwinInput from "./packages/terminfo.dev/src/darwin-input.ts"
+            import * as calibration from "./packages/terminfo.dev/src/capture-calibration.ts"
+            import * as tty from "./packages/terminfo.dev/src/tty.ts"
+
+            const rows = 16, cols = 32, cw = 8, ch = 16, ox = 16, oy = 40
+            const fw = ox + cols * cw + 24, fh = oy + rows * ch + 8
+            const warpVersion = "v0.2026.12.09.08.19.stable_01"
+            const runId = "6".repeat(32)
+            const catalogIds = Object.keys(loadFeatures(process.cwd() + "/content")).sort()
+            const suiteManifest = {
+              schemaVersion: 4,
+              catalogIds,
+              probeHash: "6".repeat(12),
+              probes: { term: unified.ALL_PROBES.map((p) => p.id).sort() },
+            }
+            globalThis.__TERMINFO_BUNDLED_SUITE__ = { manifest: suiteManifest, collectorRevision: "6".repeat(40) }
+
+            let screen = Array.from({ length: rows }, () => "")
+            let history = []
+            let cursorRow = 0
+            let scrollShift = 0
+            let shellBlockAfterEd3 = false
+            let serial = 0
+            let clock = 5000
+            const clickedButtons = []
+            // One wheel step took 2.2 s on Warp (run 53047560961).
+            const realNow = Date.now
+            let wheelTime = 0
+            Date.now = () => realNow() + wheelTime
+            const pressedKeys = []
+            let shellBlockLookCount = 0
+            const shellLines = Array.from({ length: 10 }, (_, i) => "zsh-block-" + i)
+
+            const stdoutWrite = process.stdout.write.bind(process.stdout)
+            process.stdout.write = (chunk, ...rest) => {
+              const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+              let i = 0
+              while (i < text.length) {
+                if (text.startsWith("\\x1b[", i)) {
+                  const m = /^\\x1b\\[([?0-9;]*)([A-Za-z])/.exec(text.slice(i))
+                  if (m) {
+                    const [whole, params, fin] = m
+                    if (fin === "J" && params === "2") screen.fill("")
+                    else if (fin === "J" && params === "3") { history = []; scrollShift = 0; shellBlockAfterEd3 = true }
+                    else if (fin === "H") { const [r] = params.split(";"); cursorRow = Math.max(0, Math.min(rows - 1, (r ? Number(r) : 1) - 1)) }
+                    else if (fin === "n" && params === "6") queueMicrotask(() => process.stdin.emit("data", Buffer.from("\\x1b[" + (cursorRow + 1) + ";1R")))
+                    i += whole.length; continue
+                  }
+                }
+                if (text[i] === "\\r") { i++; continue }
+                if (text[i] === "\\n") {
+                  if (cursorRow < rows - 1) cursorRow++
+                  else { history.push(screen.shift() ?? ""); screen.push("") }
+                  i++; continue
+                }
+                screen[cursorRow] = (screen[cursorRow] ?? "") + text[i]
+                i++
+              }
+              return true
+            }
+
+            const render = () => {
+              const rgba = new Uint8Array(fw * fh * 4)
+              for (let p = 0; p < fw * fh; p++) { rgba[p*4] = 16; rgba[p*4+1] = 18; rgba[p*4+2] = 24; rgba[p*4+3] = 255 }
+              const src = shellBlockAfterEd3 && scrollShift > 0 ? [...shellLines, ...screen] : [...history, ...screen]
+              const end = src.length - scrollShift
+              const lines = src.slice(Math.max(0, end - rows), end)
+              for (let r = 0; r < rows; r++) {
+                const t = lines[r] ?? ""
+                const d = createHash("sha256").update(t).digest()
+                for (let c = 0; c < Math.min(t.length, cols - 4); c++) {
+                  const chCode = t.charCodeAt(c)
+                  for (let dy = 2; dy < ch - 2; dy++) {
+                    for (let dx = 1; dx < cw - 1; dx++) {
+                      const px = ((oy + r * ch + dy) * fw + (ox + c * cw + dx)) * 4
+                      rgba[px] = (chCode * 7 + d[c % d.length]) & 0xff
+                      rgba[px + 1] = (chCode * 13 + dy * 17) & 0xff
+                      rgba[px + 2] = (chCode * 29 + dx * 31) & 0xff
+                    }
+                  }
+                }
+                // Floating Warp jump-to-bottom button in rightmost 3 cols of bottom 2 rows when scrolled.
+                if (scrollShift > 0 && r >= rows - 2) {
+                  for (let c = cols - 3; c < cols; c++) {
+                    const px = ((oy + r * ch + 6) * fw + (ox + c * cw + 3)) * 4
+                    rgba[px] = 240; rgba[px + 1] = 240; rgba[px + 2] = 250
+                  }
+                }
+              }
+              return { rgba, width: fw, height: fh }
+            }
+
+            mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
+              detectTerminal: () => ({ name: "warp", version: warpVersion, os: "macos", osVersion: "26.7.3" }),
+            }))
+            mock.module("./packages/terminfo.dev/src/disposable-receipt.ts", () => ({
+              ...receipt,
+              ownedTerminalKind: () => "darwinHosted",
+              readDisposableReceipt: () => undefined,
+            }))
+            mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({
+              ...owned,
+              ownedTerminalVerifiedFor: () => true,
+              ownedTerminalProcessBasisFor: () => ({ basis: "hosted macos owned window", scope: "process" }),
+              createOwnedTerminal: async () => {
+                const vk = owned.hostedViewportKeys({
+                  hostedAppId: "warp",
+                  platform: "darwin",
+                  targetVersion: warpVersion,
+                  runId,
+                  expectedLaunchRunId: runId,
+                  multiplexed: false,
+                })
+                assert.ok(vk, "Warp must resolve hostedViewportKeys")
+                return {
+                  hostedAppId: "warp",
+                  appPid: 7331,
+                  geometrySource: "stty size",
+                  geometryAtGrant: { status: "measured", rows, cols, source: "stty size", stdout: rows + " " + cols, stderr: "", at: new Date().toISOString() },
+                  readGeometry: async () => ({ status: "measured", rows, cols, source: "stty size", stdout: rows + " " + cols, stderr: "", at: new Date().toISOString() }),
+                  viewportKeys: vk.viewportKeys,
+                  summary: "{}",
+                  dispose: async () => {},
+                }
+              },
+            }))
+            mock.module("./packages/terminfo.dev/src/tty.ts", () => ({
+              ...tty,
+              withTerminalSession: async (cb) => cb(),
+              withRawMode: async (cb) => cb(),
+              drainStdin: async () => {},
+              queryCursorPosition: async () => [cursorRow + 1, 1],
+              queryWithSentinelOutcome: async (seq, pat) => {
+                if (seq === "\\x1b[18t") return { raw: "\\x1b[8;" + rows + ";" + cols + "t", rawBase64: "", match: pat.exec("\\x1b[8;" + rows + ";" + cols + "t"), reason: "reply" }
+                if (seq === "\\x1b[16t") return { raw: "\\x1b[6;" + ch + ";" + cw + "t", rawBase64: "", match: pat.exec("\\x1b[6;" + ch + ";" + cw + "t"), reason: "reply" }
+                if (seq === "\\x1b[14t") return { raw: "\\x1b[4;" + (rows * ch) + ";" + (cols * cw) + "t", rawBase64: "", match: pat.exec("\\x1b[4;" + (rows * ch) + ";" + (cols * cw) + "t"), reason: "reply" }
+                const raw = "\\x1b[" + (cursorRow + 1) + ";1R"
+                return { raw, rawBase64: "", match: pat.exec(raw), reason: pat.test(raw) ? "reply" : "sentinel" }
+              },
+            }))
+            mock.module("./packages/terminfo.dev/src/capture-calibration.ts", () => ({
+              ...calibration,
+              calibrateCaptureOrigin: async () => ({
+                pixelGeometry: { cellWidth: cw, cellHeight: ch, textWidth: cols * cw, textHeight: rows * ch, source: "fixture" },
+                origin: { x: ox, y: oy },
+                basis: "fixture",
+              }),
+            }))
+            mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
+              ...darwinCapture,
+              createDarwinCapture: async () => {
+                const makeFrame = (cp, decoded) => {
+                  const sha256 = createHash("sha256").update(decoded.rgba).update("\\0" + (++serial)).digest("hex")
+                  return { frame: { ref: "sha256:" + sha256, label: cp.label, role: cp.role, sha256, capturedAt: (clock += 30), width: decoded.width, height: decoded.height }, trace: {} }
+                }
+                return {
+                  installCensus: { window: { id: 31 }, ownedWindows: [{ window: { id: 31 } }], observations: {}, takenAt: new Date().toISOString() },
+                  readTitle: async () => "warp",
+                  ownResize: () => {},
+                  writesDuringSettle: false,
+                  capture: async () => { throw new Error("unexpected capture") },
+                  captureRaw: async (cp) => { const decoded = render(); return { decoded, result: makeFrame(cp, decoded) } },
+                  acquireRaw: async (cp) => {
+                    const decoded = render()
+                    const isShell = shellBlockAfterEd3 && scrollShift > 0
+                    if (isShell) shellBlockLookCount++
+                    return {
+                      decoded,
+                      commit: async () => {
+                        if (isShell) throw new Error("earlier shell block must never be committed")
+                        return makeFrame(cp, decoded)
+                      },
+                    }
+                  },
+                }
+              },
+            }))
+            mock.module("./packages/terminfo.dev/src/darwin-input.ts", () => ({
+              ...darwinInput,
+              ownedHostHelperPath: () => "/fixture/darwin-input-helper",
+              createDarwinInput: async () => ({
+                mechanism: "CGEvent",
+                injectKey: async (k) => { pressedKeys.push(k) },
+                injectClick: async (button) => {
+                  wheelTime += 2_200
+                  clickedButtons.push(button)
+                  if (button === 4) {
+                    const maxShift = shellBlockAfterEd3 ? shellLines.length : history.length
+                    scrollShift = Math.min(maxShift, scrollShift + 3)
+                  } else if (button === 5) {
+                    scrollShift = Math.max(0, scrollShift - 3)
+                  }
+                },
+              }),
+            }))
+
+            const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+            const run = await collectProbeRun({
+              ids: ["scrollback.accumulate", "erase.screen.scrollback"],
+              terminal: { name: "warp", os: "macos", version: warpVersion },
+            })
+            const acc = run.results.find((r) => r.featureId === "scrollback.accumulate")
+            const ed3 = run.results.find((r) => r.featureId === "erase.screen.scrollback")
+            assert.equal(acc?.status, "supported", acc?.reason)
+            assert.equal(ed3?.status, "probe-todo", ed3?.reason)
+            assert.ok(ed3?.reason?.includes("earlier Warp block"), ed3?.reason)
+            assert.ok(shellBlockLookCount >= 2, "must have inspected earlier shell block in RAM without committing")
+            assert.deepEqual(pressedKeys, [], "must never press keys on Warp wheel route")
+            assert.ok(clickedButtons.length > 0 && clickedButtons.every((b) => b === 4 || b === 5), "only button 4/5 wheel events")
+            const loaded = parseRun(
+              "serve-piece68.json",
+              JSON.stringify(run),
+              suiteManifest.catalogIds,
+              new Map([[suiteManifest.probeHash, suiteManifest]]),
+            )
+            assert.equal(loaded.results?.find((r) => r.featureId === "scrollback.accumulate")?.status, "supported")
+            assert.equal(loaded.results?.find((r) => r.featureId === "erase.screen.scrollback")?.status, "probe-todo")
+            stdoutWrite("PIECE68_SERVE_OK\\n")
+          `,
+        ],
+        {
+          cwd: packageRoot,
+          env: {
+            ...process.env,
+            HOME: home,
+            GITHUB_ACTIONS: "true",
+            RUNNER_ENVIRONMENT: "github-hosted",
+            TERMINFO_CAPTURE_DIRECTORY: captureDir,
+            TERMINFO_DISPOSABLE_RECEIPT: join(outDir, "terminal-launch.json"),
+            TERMINFO_RUN_ID: "6".repeat(32),
+            TERMINFO_TARGET_VERSION: "v0.2026.12.09.08.19.stable_01",
+          },
+          encoding: "utf8",
+          timeout: 20_000,
+        },
+      )
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+      expect(result.stdout).toContain("PIECE68_SERVE_OK")
+    } finally {
+      rmSync(temp, { recursive: true, force: true })
+    }
+  })
 })
