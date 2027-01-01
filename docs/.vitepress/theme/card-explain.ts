@@ -5495,8 +5495,10 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
   })
 
   // Collapse calibration/control/negative/restore writes on window-title/icon/cwd probes (Rule 6)
-  // The folder test on macOS sends the made-up command first; what comes after it is the test itself (#34529).
-  const madeUpComesFirst = /^\x1b\]7654;file:/.test(activeSteps[0]?.sequence ?? "")
+  // The folder test on macOS and the multiplexer outer-title log tests send the made-up command before the command under test (#34529).
+  const madeUpComesFirst =
+    /^\x1b\]7654;file:/.test(activeSteps[0]?.sequence ?? "") ||
+    activeSteps.some((s) => /^\x1b\]7654;tdv-made-/.test(s.sequence))
   if (isTitleOrCwdCalibrationProbe && activeSteps.length > 1 && !madeUpComesFirst) {
     const negIdx = activeSteps.findIndex((s) => /\x1b\]7654;/.test(s.sequence))
     const preNeg = negIdx >= 0 ? activeSteps.slice(0, negIdx) : activeSteps
@@ -7809,21 +7811,8 @@ export function wheelSaysWhatItSent(
   model: CardModel,
   featureId: string | undefined,
   events: readonly TraceEvent[] | undefined,
-  evidence?: readonly string[],
 ): CardModel {
-  if (featureId !== "modes.alt-scroll-1007" || model.verdict?.tone !== "no" || !model.received) return model
-  const singleScreenNote = "Screen has no second screen as delivered, so the wheel was tried on the one it has."
-  if ((evidence ?? []).some((line) => line.includes("Screen has no second screen as delivered"))) {
-    const words = "The wheel sends arrow keys here whether the mode is on or off"
-    return {
-      ...model,
-      received: { ...model.received, words, value: singleScreenNote },
-      verdict: { tone: "no", text: `${words}.` },
-      closing: `${words}.`,
-      contextNote: singleScreenNote,
-    }
-  }
-  if (!events) return model
+  if (featureId !== "modes.alt-scroll-1007" || model.verdict?.tone !== "no" || !model.received || !events) return model
   const [arrives, ...turns] = events.filter((event) => event.kind === "query" && event.sequence === "")
   if (!arrives?.match?.[0]?.startsWith("\x1b[<64;")) return model
   if (turns.length !== 3) return model
@@ -10292,7 +10281,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => reverseWrapNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
     (m) => decsaceNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
     (m) => altScrollNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
-    (m) => wheelSaysWhatItSent(m, input.featureId, input.exchange?.events, input.exchange?.evidence ?? input.traceEvidence),
+    (m) => wheelSaysWhatItSent(m, input.featureId, input.exchange?.events),
     (m) =>
       osc1IconNamesItsFailure(
         m,

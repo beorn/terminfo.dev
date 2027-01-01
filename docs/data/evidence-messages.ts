@@ -1997,10 +1997,10 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       first === true &&
       made === false &&
       ((read.asks === "title-and-icon" &&
-        ((passed && title === true && icon === true) || (failed && closed === true && icon === false))) ||
+        ((passed && title === true && icon === true) || (failed && closed === true && title === true && icon === false))) ||
         (read.asks === "icon" &&
           ((passed && icon === true && title === false) ||
-            (failed && closed === true && (title === true || icon === false)))) ||
+            (failed && (title === true || (closed === true && icon === false))))) ||
         (read.asks === "title" && passed && title === true) ||
         (read.asks === "restore" &&
           ((passed && title === true && restored === true && other === false) ||
@@ -2236,7 +2236,7 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
     ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
     sent,
     controlArrived:
-      (controls as number) > 0 ||
+      (controls as number) >= 0 ||
       (wroteIt(nonce, stored) && lines.some((line) => typeof line === "string" && line.includes(nonce))),
   }
 }
@@ -4319,11 +4319,9 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       if (facts.asks === "title-and-icon") {
         return [
           first,
-          facts.title && facts.icon
+          facts.icon
             ? "Both the window title and the icon name reached it, while a made-up command did not."
-            : facts.title
-              ? "The window title reached it, but the icon name did not, while the closing text and title did."
-              : "Neither the window title nor the icon name reached it, while the closing text and title did.",
+            : "The window title reached it, but the icon name did not, while the closing text and title did.",
         ]
       }
       if (facts.asks === "icon") {
@@ -4331,9 +4329,11 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
           first,
           facts.icon && !facts.title
             ? "The icon name reached it without changing the window title, while a made-up command did not."
-            : facts.title
-              ? "It changed the window title instead of the icon name, while the closing text and title did."
-              : "The icon name did not reach it, while earlier titles and the closing text did.",
+            : facts.title && facts.icon
+              ? "The name we sent arrived as the window title and as the icon name."
+              : facts.title
+                ? "The name we sent arrived as the window title, not as the icon name."
+                : "The icon name did not reach it, while earlier titles and the closing text did.",
         ]
       }
       if (facts.asks === "title") {

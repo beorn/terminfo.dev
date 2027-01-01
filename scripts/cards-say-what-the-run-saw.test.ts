@@ -3259,6 +3259,10 @@ describe("Piece 91: tmux sgr.overline and sgr.underline-color-indexed client cap
         : {}),
     }
     const callback = featureId === "sgr.overline" ? { sgr: "16", capture: JSON.stringify(inner) } : inner
+    const writes =
+      featureId === "sgr.overline"
+        ? ["\x1b[0m\x1b[2J\x1b[3;3H\x1b[53mAaBb 0123456789 - terminal text\x1b[0m"]
+        : ["\x1b[0m\x1b[2J\x1b[3;3H\x1b[4m\x1b[58:5:2mAaBb\x1b[0m", "\x1b[0m\x1b[2J\x1b[3;3H\x1b[4m\x1b[58:5:6mAaBb\x1b[0m"]
     return {
       runId: "piece91-tmux-sgr",
       featureId,
@@ -3266,7 +3270,7 @@ describe("Piece 91: tmux sgr.overline and sgr.underline-color-indexed client cap
       os: "linux",
       status: "supported",
       assertionType: "screenshot",
-      writes: [],
+      writes,
       queries: [],
       frameKinds: ["pixels"],
       exchangeExtra: {},
@@ -3276,16 +3280,18 @@ describe("Piece 91: tmux sgr.overline and sgr.underline-color-indexed client cap
   }
 
   it("renders decided tmux Yes sentences without naming the outer terminal", () => {
-    for (const [id, want] of [
-      ["sgr.overline", "tmux draws the line when the terminal around it says that it can"],
+    for (const [id, want, stepCode] of [
+      ["sgr.overline", "tmux draws the line when the terminal around it says that it can", /^ESC \[ 53 m$/],
       [
         "sgr.underline-color-indexed",
         "tmux passes the palette number on when the terminal around it says that it takes one",
+        /^ESC \[ 58:5:2 m$/,
       ],
     ] as const) {
       const stored = mkTmuxSgr(id, ["256", "RGB", "overline", "usstyle"])
       const ev = evidenceSentences(id, evidenceFacts(stored))
       expect(ev.join(" ").toLowerCase()).not.toContain("ghostty")
+      const events = stored.writes.map((sequence) => ({ kind: "write" as const, sequence }))
       const m = buildCardModel({
         status: "supported",
         featureId: id,
@@ -3293,12 +3299,13 @@ describe("Piece 91: tmux sgr.overline and sgr.underline-color-indexed client cap
         shortSubjectName: "tmux",
         subjectKind: "mux",
         assertionType: "screenshot",
-        declaredSequence: "",
+        declaredSequence: id === "sgr.overline" ? "ESC [ 53 m" : "ESC [ 58 : 5 : Ps m",
         expectedSentence: "",
         traceEvidence: ev,
-        exchange: { status: "supported", evidence: ev, writes: [], events: [], assertions: stored.assertions },
+        exchange: { status: "supported", evidence: ev, writes: stored.writes, events, assertions: stored.assertions },
       } as never)
       expect(m.received?.words).toBe(want)
+      expect(m.steps.find((s) => s.result === "pass")?.code).toMatch(stepCode)
     }
   })
 
@@ -3311,7 +3318,11 @@ describe("Piece 91: tmux sgr.overline and sgr.underline-color-indexed client cap
 })
 
 describe("Piece 91: multiplexer extensions.osc52-read Yes and outer-log No (#34529)", () => {
-  it("renders decided mux Yes (with allow profile) and outer-log No sentences", () => {
+  it("renders decided mux Yes and outer-log No sentences with real writes/events and mark on OSC 52 query", () => {
+    const yesEvents = [
+      { kind: "write" as const, sequence: "\x1b]52;c;dGVybWluZm8tb3NjNTItMQ==\x07" },
+      { kind: "query" as const, sequence: "\x1b]52;c;?\x07", reason: "reply", raw: "\x1b]52;c;dGVybWluZm8tb3NjNTItMQ==\x07\x1b[?62;52c", match: ["\x1b]52;c;dGVybWluZm8tb3NjNTItMQ==\x07"] },
+    ]
     const mYes = buildCardModel({
       status: "supported",
       featureId: "extensions.osc52-read",
@@ -3319,22 +3330,34 @@ describe("Piece 91: multiplexer extensions.osc52-read Yes and outer-log No (#345
       shortSubjectName: "Zellij",
       subjectKind: "mux",
       assertionType: "query_reply",
-      reason: "allow: kitty -o clipboard_control=write-clipboard read-clipboard",
-      declaredSequence: "",
+      declaredSequence: "ESC ] 52 ; c ; ? BEL",
       expectedSentence: "",
-      traceEvidence: ["The terminal sent back terminfo-osc52-1."],
+      traceEvidence: ["The terminal sent back 2 replies: ESC [ 1;1 R, terminfo-osc52-1."],
       exchange: {
         status: "supported",
-        evidence: ["The terminal sent back terminfo-osc52-1."],
-        writes: [],
-        events: [],
-        assertions: [{ kind: "positive", expected: "OSC 52 c returns the independently written nonce", observed: "ok" }],
+        evidence: ["The terminal sent back 2 replies: ESC [ 1;1 R, terminfo-osc52-1."],
+        writes: [yesEvents[0]!.sequence],
+        events: yesEvents,
+        assertions: [
+          {
+            kind: "positive",
+            expected: "OSC 52 c returns the independently written nonce",
+            observed: "\x1b]52;c;dGVybWluZm8tb3NjNTItMQ==\x07",
+          },
+        ],
       },
     } as never)
     expect(mYes.received?.words).toBe(
       "The multiplexer passes the question on, and the terminal around it has to allow reading",
     )
+    expect(mYes.steps.find((s) => s.result === "pass")?.code).toBe("ESC ]52;c;? BEL")
 
+    const noEvents = [
+      { kind: "write" as const, sequence: "\x1b]52;c;dGVybWluZm8tb3NjNTItMg==\x07" },
+      { kind: "query" as const, sequence: "\x1b]52;c;?\x07", reason: "sentinel", raw: "\x1b[?62;52c", match: null },
+      { kind: "write" as const, sequence: "\x1b[1;1H\x1b[2Ktdv-title-111111111111111111111111\x1b[0m" },
+      { kind: "write" as const, sequence: "\x1b]2;tdv-title-111111111111111111111111\x1b\\" },
+    ]
     const evNo = [
       "Read the log of the terminal around the multiplexer to see which commands it got.",
       "The question for the clipboard did not reach it, but the text and the title sent after it did.",
@@ -3346,14 +3369,14 @@ describe("Piece 91: multiplexer extensions.osc52-read Yes and outer-log No (#345
       shortSubjectName: "Herdr",
       subjectKind: "mux",
       assertionType: "buffer_state",
-      declaredSequence: "",
+      declaredSequence: "ESC ] 52 ; c ; ? BEL",
       expectedSentence: "",
       traceEvidence: evNo,
       exchange: {
         status: "unsupported",
         evidence: evNo,
-        writes: [],
-        events: [],
+        writes: noEvents.filter((e) => e.kind === "write").map((e) => e.sequence),
+        events: noEvents,
         assertions: [
           {
             kind: "negative",
@@ -3367,6 +3390,7 @@ describe("Piece 91: multiplexer extensions.osc52-read Yes and outer-log No (#345
     expect(mNo.received?.words).toBe(
       "The multiplexer lets a program write to the clipboard, but doesn't answer when it asks to read it",
     )
+    expect(mNo.steps.find((s) => s.result === "fail")?.code).toBe("ESC ]52;c;? BEL")
   })
 })
 
@@ -3404,6 +3428,11 @@ describe("Piece 91: multiplexer modes.color-scheme-reporting portal switch (#345
       const stored = mk2031(status)
       const ev = evidenceSentences("modes.color-scheme-reporting", evidenceFacts(stored))
       if (status === "unsupported") expect(ev[1]).toContain("the multiplexer named the right theme")
+      const events = [
+        { kind: "write" as const, sequence: "\x1b[?2031h" },
+        { kind: "query" as const, sequence: "", reason: status === "supported" ? "reply" : "timeout", raw: status === "supported" ? "\x1b[?997;2n" : "", match: status === "supported" ? ["\x1b[?997;2n"] : null },
+        { kind: "write" as const, sequence: "\x1b[?2031l" },
+      ]
       const m = buildCardModel({
         status,
         featureId: "modes.color-scheme-reporting",
@@ -3411,10 +3440,10 @@ describe("Piece 91: multiplexer modes.color-scheme-reporting portal switch (#345
         shortSubjectName: "Zellij",
         subjectKind: "mux",
         assertionType: "query_reply",
-        declaredSequence: "",
+        declaredSequence: "ESC [ ? 2031 h",
         expectedSentence: "",
         traceEvidence: ev,
-        exchange: { status, evidence: ev, writes: stored.writes, events: [], assertions: stored.assertions },
+        exchange: { status, evidence: ev, writes: stored.writes, events, assertions: stored.assertions },
       } as never)
       expect(m.received?.words).toBe(want)
     }
@@ -3430,7 +3459,7 @@ describe("Piece 91: Screen modes.alt-scroll-1007 single-screen outer-log (#34529
       target: "mode 1007",
       targetSent: false,
       passedOn: "title",
-      detail: { nonce: "tdv-title-1007", commands: { control: 1, title: 2 }, unknown: { lines: [] } },
+      detail: { nonce: "tdv-title-1007", commands: { control: 0, title: 40 }, unknown: { lines: [] } },
     },
     seen: {
       control: "\x1b[<64;31;11Ma",
@@ -3449,7 +3478,7 @@ describe("Piece 91: Screen modes.alt-scroll-1007 single-screen outer-log (#34529
       os: "linux",
       status: "unsupported",
       assertionType: "buffer_state",
-      writes: ["\x1b[?1007h", "tdv-title-1007"],
+      writes: ["\x1b[?1049h", "\x1b[?1007l", "\x1b[?1007h", "\x1b[?1007l", "\x1b[?1049l", "tdv-title-1007"],
       queries: [],
       frameKinds: [],
       exchangeExtra: {},
@@ -3457,9 +3486,21 @@ describe("Piece 91: Screen modes.alt-scroll-1007 single-screen outer-log (#34529
       assertions: [{ kind: "negative", expected: "no mode 1007 line", observed: JSON.stringify(callback) }],
     }) as unknown as StoredEvidence
 
-  it("renders Screen single-screen alt-scroll No and note", () => {
+  it("renders Screen single-screen alt-scroll No via run-sentences with note only in evidence", () => {
     const stored = mk1007(graded)
     const ev = evidenceSentences("modes.alt-scroll-1007", evidenceFacts(stored))
+    expect(ev[1]).toContain("Screen has no second screen as delivered, so the wheel was tried on the one it has")
+    const events = [
+      { kind: "write" as const, sequence: "\x1b[?1049h" },
+      { kind: "write" as const, sequence: "\x1b[?1007l" },
+      { kind: "query" as const, sequence: "", reason: "reply", raw: "\x1b[<64;31;11Ma", match: ["\x1b[<64;31;11Ma"] },
+      { kind: "query" as const, sequence: "", reason: "reply", raw: "\x1b[A\x1b[A\x1b[Aa", match: ["\x1b[A\x1b[A\x1b[Aa"] },
+      { kind: "write" as const, sequence: "\x1b[?1007h" },
+      { kind: "query" as const, sequence: "", reason: "reply", raw: "\x1b[A\x1b[A\x1b[Aa", match: ["\x1b[A\x1b[A\x1b[Aa"] },
+      { kind: "write" as const, sequence: "\x1b[?1007l" },
+      { kind: "query" as const, sequence: "", reason: "reply", raw: "\x1b[A\x1b[A\x1b[Aa", match: ["\x1b[A\x1b[A\x1b[Aa"] },
+      { kind: "write" as const, sequence: "\x1b[?1049l" },
+    ]
     const m = buildCardModel({
       status: "unsupported",
       featureId: "modes.alt-scroll-1007",
@@ -3467,13 +3508,15 @@ describe("Piece 91: Screen modes.alt-scroll-1007 single-screen outer-log (#34529
       shortSubjectName: "Screen",
       subjectKind: "mux",
       assertionType: "buffer_state",
-      declaredSequence: "",
+      declaredSequence: "ESC [ ? 1007 h",
       expectedSentence: "",
       traceEvidence: ev,
-      exchange: { status: "unsupported", evidence: ev, writes: stored.writes, events: [], assertions: stored.assertions },
+      exchange: { status: "unsupported", evidence: ev, writes: stored.writes, events, assertions: stored.assertions },
     } as never)
     expect(m.received?.words).toBe("The wheel sends arrow keys here whether the mode is on or off")
-    expect(m.contextNote).toBe("Screen has no second screen as delivered, so the wheel was tried on the one it has.")
+    expect(m.received?.value).toBeUndefined()
+    expect(m.contextNote).toBeUndefined()
+    expect(m.steps.find((s) => s.result === "fail")?.code).toBe("ESC [ ?1007 h")
   })
 
   it("refuses Screen single-screen alt-scroll reading when pictures differ or wheel replies are missing", () => {
@@ -3503,7 +3546,7 @@ describe("Piece 91: Screen modes.synchronized-output outer-log & SGR 59 reset (#
       trace: { lines: 2, sha256: "a".repeat(64) },
       detail: {
         nonce: "tdv-title-sync1",
-        commands: { control: 1, title: 1 },
+        commands: { control: 0, title: 40 },
         unknown: { lines: [] },
         directControl: { commandPresent: true, controlRunId: "14300000000000000000000000000143" },
       },
@@ -3518,7 +3561,7 @@ describe("Piece 91: Screen modes.synchronized-output outer-log & SGR 59 reset (#
       os: "linux",
       status: "unsupported",
       assertionType: "buffer_state",
-      writes: ["\x1b[?2026h", "tdv-title-sync1"],
+      writes: ["\x1b[?2026h", "\x1b[?2026l", "tdv-title-sync1", "\x1b]2;tdv-title-sync1\x1b\\"],
       queries: [],
       frameKinds: [],
       exchangeExtra: {},
@@ -3539,6 +3582,7 @@ describe("Piece 91: Screen modes.synchronized-output outer-log & SGR 59 reset (#
     expect(ev[1]).toBe(
       "The command that turns synchronized output on did not reach it, but the text and the title sent after it did.",
     )
+    const events = stored.writes.map((sequence) => ({ kind: "write" as const, sequence }))
     const m = buildCardModel({
       status: "unsupported",
       featureId: "modes.synchronized-output",
@@ -3546,17 +3590,19 @@ describe("Piece 91: Screen modes.synchronized-output outer-log & SGR 59 reset (#
       shortSubjectName: "Screen",
       subjectKind: "mux",
       assertionType: "buffer_state",
-      declaredSequence: "",
+      declaredSequence: "ESC [ ? 2026 h",
       expectedSentence: "",
       traceEvidence: ev,
-      exchange: { status: "unsupported", evidence: ev, writes: stored.writes, events: [], assertions: stored.assertions },
+      exchange: { status: "unsupported", evidence: ev, writes: stored.writes, events, assertions: stored.assertions },
     } as never)
     expect(m.received?.words).toBe("The multiplexer doesn’t pass the command on")
+    expect(m.steps.find((s) => s.result === "fail")?.code).toBe("ESC [ ?2026 h")
 
     const sgr59Ev = [
       "Read the log of the terminal around the multiplexer to see which commands it got.",
       "The SGR 59 underline-colour reset did not reach it, but the title change sent after it did.",
     ]
+    const sgr59Writes = ["\x1b[4m\x1b[58:2::255:0:0mA\x1b[59mB\x1b[0m"]
     const m59 = buildCardModel({
       status: "unsupported",
       featureId: "sgr.underline-color-reset",
@@ -3564,10 +3610,16 @@ describe("Piece 91: Screen modes.synchronized-output outer-log & SGR 59 reset (#
       shortSubjectName: "Screen",
       subjectKind: "mux",
       assertionType: "buffer_state",
-      declaredSequence: "",
+      declaredSequence: "ESC [ 59 m",
       expectedSentence: "",
       traceEvidence: sgr59Ev,
-      exchange: { status: "unsupported", evidence: sgr59Ev, writes: [], events: [], assertions: [] },
+      exchange: {
+        status: "unsupported",
+        evidence: sgr59Ev,
+        writes: sgr59Writes,
+        events: sgr59Writes.map((sequence) => ({ kind: "write" as const, sequence })),
+        assertions: [],
+      },
     } as never)
     expect(m59.received?.words).toBe("The multiplexer doesn’t pass the command on")
   })
@@ -3588,11 +3640,27 @@ describe("Piece 91: Screen modes.synchronized-output outer-log & SGR 59 reset (#
 })
 
 describe("Piece 91: multiplexer outer-title log rows (OSC 0/1/2, XTWINOPS 22/23) (#34529)", () => {
+  const titleWrites = (code: 0 | 1 | 2) => [
+    "\x1b]2;tdv-first-111111111111111111111111\x1b\\",
+    "\x1b]7654;tdv-made-111111111111111111111111\x07",
+    `\x1b]${code};tdv-second-111111111111111111111111\x07`,
+    "\x1b[1;1H\x1b[2K\x1b[38;5;34mtdv-title-111111111111111111111111\x1b[0m",
+    "\x1b]2;tdv-last-111111111111111111111111\x1b\\",
+  ]
+  const stackWrites = [
+    "\x1b]2;tdv-first-111111111111111111111111\x1b\\",
+    "\x1b[22;0t",
+    "\x1b]2;tdv-second-111111111111111111111111\x1b\\",
+    "\x1b[23;0t",
+    "\x1b[1;1H\x1b[2K\x1b[38;5;34mtdv-title-111111111111111111111111\x1b[0m",
+    "\x1b]2;tdv-last-111111111111111111111111\x1b\\",
+  ]
   const mk = (
     featureId: string,
     status: "supported" | "unsupported",
     expected: string,
     findings: Record<string, boolean>,
+    writes: string[],
   ) => {
     const callback = {
       readFrom: "the outer terminal's log",
@@ -3605,7 +3673,7 @@ describe("Piece 91: multiplexer outer-title log rows (OSC 0/1/2, XTWINOPS 22/23)
       os: "linux",
       status,
       assertionType: "buffer_state",
-      writes: [],
+      writes,
       queries: [],
       frameKinds: [],
       exchangeExtra: {},
@@ -3614,126 +3682,157 @@ describe("Piece 91: multiplexer outer-title log rows (OSC 0/1/2, XTWINOPS 22/23)
     } as unknown as StoredEvidence
   }
 
-  it("renders decided OSC 0/1 No and proposed Yes/No for OSC 2 and XTWINOPS 22/23", () => {
-    const osc0No = mk(
-      "extensions.osc0-icon-title",
-      "unsupported",
-      "OSC 0 reaches the outer terminal as the window title and as the icon name",
-      { first: true, made: false, title: true, icon: false, restored: false, other: false, closed: true },
-    )
-    const ev0 = evidenceSentences("extensions.osc0-icon-title", evidenceFacts(osc0No))
-    const m0 = buildCardModel({
-      status: "unsupported",
-      featureId: "extensions.osc0-icon-title",
-      featureName: "OSC 0",
-      shortSubjectName: "Zellij",
-      subjectKind: "mux",
-      assertionType: "buffer_state",
-      declaredSequence: "",
-      expectedSentence: "",
-      traceEvidence: ev0,
-      exchange: { status: "unsupported", evidence: ev0, writes: [], events: [], assertions: osc0No.assertions },
-    } as never)
-    expect(m0.received?.words).toBe("The multiplexer passes the title on, but not the icon name")
+  it("renders OSC 0/1/2 and XTWINOPS 22/23 cards with real writes/events and exact step marks", () => {
+    const build = (stored: StoredEvidence, featureName: string, shortSubjectName: string, declaredSequence: string) => {
+      const ev = evidenceSentences(stored.featureId, evidenceFacts(stored))
+      const events = stored.writes.map((sequence) => ({ kind: "write" as const, sequence }))
+      const model = buildCardModel({
+        status: stored.status,
+        featureId: stored.featureId,
+        featureName,
+        shortSubjectName,
+        subjectKind: "mux",
+        assertionType: "buffer_state",
+        declaredSequence,
+        expectedSentence: "",
+        traceEvidence: ev,
+        exchange: { status: stored.status, evidence: ev, writes: stored.writes, events, assertions: stored.assertions },
+      } as never)
+      return { ev, model }
+    }
 
-    const osc1No = mk(
-      "extensions.osc1-icon",
-      "unsupported",
-      "OSC 1 reaches the outer terminal as the icon name and leaves the window title alone",
-      { first: true, made: false, title: false, icon: false, restored: false, other: false, closed: true },
+    const osc0No = build(
+      mk(
+        "extensions.osc0-icon-title",
+        "unsupported",
+        "OSC 0 reaches the outer terminal as the window title and as the icon name",
+        { first: true, made: false, title: true, icon: false, restored: false, other: false, closed: true },
+        titleWrites(0),
+      ),
+      "OSC 0",
+      "Zellij",
+      "ESC ] 0 ; Pt BEL",
     )
-    const ev1 = evidenceSentences("extensions.osc1-icon", evidenceFacts(osc1No))
-    const m1 = buildCardModel({
-      status: "unsupported",
-      featureId: "extensions.osc1-icon",
-      featureName: "OSC 1",
-      shortSubjectName: "Herdr",
-      subjectKind: "mux",
-      assertionType: "buffer_state",
-      declaredSequence: "",
-      expectedSentence: "",
-      traceEvidence: ev1,
-      exchange: { status: "unsupported", evidence: ev1, writes: [], events: [], assertions: osc1No.assertions },
-    } as never)
-    expect(m1.received?.words).toBe("The multiplexer passes the title on, but not the icon name")
+    expect(osc0No.model.received?.words).toBe("The multiplexer passes the title on, but not the icon name")
+    expect(osc0No.model.steps.find((s) => s.result === "fail")?.code).toMatch(/^ESC \]0;/)
 
-    const xt22Yes = mk(
-      "device.xtwinops-22",
-      "supported",
-      "the first title reaches the outer terminal again after the pop",
-      { first: true, made: false, title: true, icon: false, restored: true, other: false, closed: true },
+    const osc1Ignored = build(
+      mk(
+        "extensions.osc1-icon",
+        "unsupported",
+        "OSC 1 reaches the outer terminal as the icon name and leaves the window title alone",
+        { first: true, made: false, title: false, icon: false, restored: false, other: false, closed: true },
+        titleWrites(1),
+      ),
+      "OSC 1",
+      "Herdr",
+      "ESC ] 1 ; Pt BEL",
     )
-    const ev22 = evidenceSentences("device.xtwinops-22", evidenceFacts(xt22Yes))
-    const m22 = buildCardModel({
-      status: "supported",
-      featureId: "device.xtwinops-22",
-      featureName: "XTWINOPS 22",
-      shortSubjectName: "Screen",
-      subjectKind: "mux",
-      assertionType: "buffer_state",
-      declaredSequence: "",
-      expectedSentence: "",
-      traceEvidence: ev22,
-      exchange: { status: "supported", evidence: ev22, writes: [], events: [], assertions: xt22Yes.assertions },
-    } as never)
-    expect(m22.received?.words).toBe("The multiplexer brings the first title back after the pop")
+    expect(osc1Ignored.model.received?.words).toBe("The multiplexer passes the title on, but not the icon name")
+    expect(osc1Ignored.model.steps.find((s) => s.result === "fail")?.code).toMatch(/^ESC \]1;/)
 
-    const xt23No = mk(
-      "device.xtwinops-23",
-      "unsupported",
-      "the first title reaches the outer terminal again after the pop",
-      { first: true, made: false, title: true, icon: false, restored: false, other: false, closed: true },
+    // OSC 1 title change decides without closing text (closed: false).
+    const osc1Replaces = build(
+      mk(
+        "extensions.osc1-icon",
+        "unsupported",
+        "OSC 1 reaches the outer terminal as the icon name and leaves the window title alone",
+        { first: true, made: false, title: true, icon: false, restored: false, other: false, closed: false },
+        titleWrites(1),
+      ),
+      "OSC 1",
+      "Zellij",
+      "ESC ] 1 ; Pt BEL",
     )
-    const ev23 = evidenceSentences("device.xtwinops-23", evidenceFacts(xt23No))
-    const m23 = buildCardModel({
-      status: "unsupported",
-      featureId: "device.xtwinops-23",
-      featureName: "XTWINOPS 23",
-      shortSubjectName: "Zellij",
-      subjectKind: "mux",
-      assertionType: "buffer_state",
-      declaredSequence: "",
-      expectedSentence: "",
-      traceEvidence: ev23,
-      exchange: { status: "unsupported", evidence: ev23, writes: [], events: [], assertions: xt23No.assertions },
-    } as never)
-    expect(m23.received?.words).toBe("The first title doesn't come back after the pop")
+    expect(osc1Replaces.ev[1]).toBe("The name we sent arrived as the window title, not as the icon name.")
+    expect(osc1Replaces.model.received?.words).toBe("The multiplexer changes the window title instead of the icon name")
+    expect(osc1Replaces.model.steps.find((s) => s.result === "fail")?.code).toMatch(/^ESC \]1;/)
 
-    const osc2Yes = mk(
-      "extensions.osc2-title",
-      "supported",
-      "OSC 2 reaches the outer terminal as the window title",
-      { first: true, made: false, title: true, icon: false, restored: false, other: false, closed: true },
+    // OSC 1 changing both title and icon name says "changes the window title too".
+    const osc1Both = build(
+      mk(
+        "extensions.osc1-icon",
+        "unsupported",
+        "OSC 1 reaches the outer terminal as the icon name and leaves the window title alone",
+        { first: true, made: false, title: true, icon: true, restored: false, other: false, closed: true },
+        titleWrites(1),
+      ),
+      "OSC 1",
+      "Zellij",
+      "ESC ] 1 ; Pt BEL",
     )
-    const ev2 = evidenceSentences("extensions.osc2-title", evidenceFacts(osc2Yes))
-    const m2 = buildCardModel({
-      status: "supported",
-      featureId: "extensions.osc2-title",
-      featureName: "OSC 2 window title",
-      shortSubjectName: "Herdr",
-      subjectKind: "mux",
-      assertionType: "buffer_state",
-      declaredSequence: "",
-      expectedSentence: "",
-      traceEvidence: ev2,
-      exchange: { status: "supported", evidence: ev2, writes: [], events: [], assertions: osc2Yes.assertions },
-    } as never)
-    expect(m2.received?.words).toBe("The multiplexer passes the title on to the terminal around it")
+    expect(osc1Both.ev[1]).toBe("The name we sent arrived as the window title and as the icon name.")
+    expect(osc1Both.model.received?.words).toBe("The multiplexer changes the window title too")
+
+    const osc2Yes = build(
+      mk(
+        "extensions.osc2-title",
+        "supported",
+        "OSC 2 reaches the outer terminal as the window title",
+        { first: true, made: false, title: true, icon: false, restored: false, other: false, closed: true },
+        titleWrites(2),
+      ),
+      "OSC 2 window title",
+      "Herdr",
+      "ESC ] 2 ; Pt BEL",
+    )
+    expect(osc2Yes.model.received?.words).toBe("The multiplexer passes the title on to the terminal around it")
+    expect(osc2Yes.model.steps.find((s) => s.result === "pass")?.code).toMatch(/^ESC \]2;tdv-second-/)
+
+    const xt22Yes = build(
+      mk(
+        "device.xtwinops-22",
+        "supported",
+        "the first title reaches the outer terminal again after the pop",
+        { first: true, made: false, title: true, icon: false, restored: true, other: false, closed: true },
+        stackWrites,
+      ),
+      "XTWINOPS 22",
+      "Screen",
+      "ESC [ 22 ; 0 t",
+    )
+    expect(xt22Yes.model.received?.words).toBe("The multiplexer brings the first title back after the pop")
+    expect(xt22Yes.model.steps.find((s) => s.result === "pass")?.code).toBe("ESC [ 22;0 t")
+
+    const xt23No = build(
+      mk(
+        "device.xtwinops-23",
+        "unsupported",
+        "the first title reaches the outer terminal again after the pop",
+        { first: true, made: false, title: true, icon: false, restored: false, other: false, closed: true },
+        stackWrites,
+      ),
+      "XTWINOPS 23",
+      "Zellij",
+      "ESC [ 23 ; 0 t",
+    )
+    expect(xt23No.model.received?.words).toBe("The first title doesn't come back after the pop")
+    expect(xt23No.model.steps.find((s) => s.result === "fail")?.code).toBe("ESC [ 23;0 t")
   })
 
-  it("refuses mux outer-title readings whose controls fail", () => {
+  it("refuses mux outer-title readings whose controls fail, including OSC 0 without title", () => {
     const missingClose = mk(
       "extensions.osc0-icon-title",
       "unsupported",
       "OSC 0 reaches the outer terminal as the window title and as the icon name",
       { first: true, made: false, title: true, icon: false, restored: false, other: false, closed: false },
+      titleWrites(0),
     )
     expect(() => evidenceFacts(missingClose)).toThrow(/multiplexer title log reading/)
+    const osc0NoTitle = mk(
+      "extensions.osc0-icon-title",
+      "unsupported",
+      "OSC 0 reaches the outer terminal as the window title and as the icon name",
+      { first: true, made: false, title: false, icon: false, restored: false, other: false, closed: true },
+      titleWrites(0),
+    )
+    expect(() => evidenceFacts(osc0NoTitle)).toThrow(/multiplexer title log reading/)
     const madeArrived = mk(
       "extensions.osc2-title",
       "supported",
       "OSC 2 reaches the outer terminal as the window title",
       { first: true, made: true, title: true, icon: false, restored: false, other: false, closed: true },
+      titleWrites(2),
     )
     expect(() => evidenceFacts(madeArrived)).toThrow(/multiplexer title log reading/)
   })
