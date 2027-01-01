@@ -369,6 +369,19 @@ describe("a card says what its run saw", () => {
     expect(model.expected?.words).toBe(model.received?.words)
   })
 
+  it("words sgr.faint light-on-black step plainly without SGR 37;40 (#34529 Piece 90)", () => {
+    const model = card("sgr.faint", {
+      status: "supported",
+      assertionType: "screenshot",
+      declaredSequence: "ESC [ 2 m",
+      parserState: undefined,
+      writes: ["\x1b[2m", "\x1b[3;3H\x1b[37;40m\x1b[2mAaBb"],
+      observed: "{}",
+    })
+    expect(model.steps.some((s) => s.words === "Use light text on a black background")).toBe(true)
+    expect(model.steps.some((s) => s.words.includes("SGR 37;40"))).toBe(false)
+  })
+
   it("calls the Kitty keyboard protocol on only when a flag is on", () => {
     const words = (flags: number) =>
       card("input.csi-u", {
@@ -410,6 +423,238 @@ describe("a card says what its run saw", () => {
       "Our test can’t see whether the terminal stores VS Code’s shell marks (OSC 633).",
     )
     expect(words("extensions.osc-633-vscode", "mux")).toContain("whether the multiplexer stores VS Code’s shell marks")
+  })
+
+  it("reads Herdr resize shell marks (133 A/B/D/P/set and 633 A/B/D/set) without Zellij bleed and refuses bad controls (#34529 Piece 90)", () => {
+    const wholeRows = "Herdr works with whole rows here; the column wasn't tested."
+    const makeMarkDetail = (
+      featureId: string,
+      effect: "position" | "phase",
+      worked: boolean,
+      overrides?: { note?: string; histAfter?: string; unknownAfter?: string; handledAfter?: string },
+    ) => {
+      const before = effect === "position" ? "above and first and second" : featureId.endsWith("-b") ? "$ kept" : "cleared"
+      const expected0 = effect === "position" ? "above" : featureId.endsWith("-b") ? "$ input" : "$ output"
+      const expected1 =
+        effect === "position" ? "above and first" : featureId.endsWith("-b") ? "long-prompt$ input" : "long-prompt$ output"
+      const before1 = effect === "position" ? "above and first and second" : featureId.endsWith("-b") ? "long-prompt$ kept" : "cleared"
+      const mkSample = (b: string, e: string) => ({
+        status: "measured",
+        reader: "state",
+        detail: {
+          prompt: "133;A;redraw=1",
+          ...(effect === "position" ? { note: overrides?.note ?? wholeRows } : {}),
+        },
+        unknown: { before: b, after: overrides?.unknownAfter ?? b },
+        handled: { before: b, after: overrides?.handledAfter ?? e, expected: e },
+        target: { before: b, after: worked ? e : b, expected: e },
+      })
+      return {
+        featureId,
+        effect,
+        control: "mark",
+        settings: "default",
+        history: { before: "history-11223344", after: overrides?.histAfter ?? "history-11223344" },
+        samples: [mkSample(before, expected0), mkSample(before1, expected1)],
+      }
+    }
+    const makeStored = (featureId: string, status: "supported" | "unsupported", detail: Record<string, unknown>): StoredEvidence => ({
+      runId: "test-herdr-mark",
+      featureId,
+      subjectKind: "mux",
+      subjectId: "herdr",
+      os: "linux",
+      status,
+      assertionType: "buffer_state",
+      frameKinds: [],
+      writes: ["\x1b]7999;D\x07", "\x1b]133;A;redraw=1\x07"],
+      queries: [],
+      exchangeExtra: {},
+      callback: { status: "measured", reader: "state", detail },
+      assertions: [
+        {
+          kind: status === "supported" ? "positive" : "negative",
+          expected: "App stores this row's semantic state; unknown command leaves it unchanged",
+          observed: JSON.stringify({ status: "measured", reader: "state", detail }),
+        },
+      ],
+    })
+
+    // Single marks: 133 A, P, B, D (Yes) and 633 A, B, D (No)
+    const aYes = evidenceSentences("extensions.osc133-a", evidenceFacts(makeStored("extensions.osc133-a", "supported", makeMarkDetail("extensions.osc133-a", "position", true))))
+    expect(aYes[1]).toBe("When the window changes size, Herdr clears the prompt from the marked line down, so the shell can draw it again.")
+
+    const aNo = evidenceSentences("extensions.osc633-a", evidenceFacts(makeStored("extensions.osc633-a", "unsupported", makeMarkDetail("extensions.osc633-a", "position", false))))
+    const aNoCard = card(
+      "extensions.osc633-a",
+      {
+        status: "unsupported",
+        assertionType: "buffer_state",
+        declaredSequence: "ESC ] 633 ; A BEL",
+        parserState: undefined,
+        evidence: aNo.join(" "),
+        writes: ["\x1b]7999;A\x07", "\x1b]633;A\x07"],
+        observed: "measured",
+      },
+      {
+        subjectKind: "mux",
+        shortSubjectName: "Herdr",
+        exchange: {
+          status: "unsupported",
+          writes: ["\x1b]7999;A\x07", "\x1b]633;A\x07"],
+          evidence: aNo,
+          assertions: [{ kind: "negative", expected: "App semantic control changes; target leaves state unchanged", observed: "measured" }],
+          withheldReply: false,
+        },
+      },
+    )
+    expect(aNoCard.received?.words).toBe("When the window changes size, the prompt stays")
+
+    const bYes = evidenceSentences("extensions.osc133-b", evidenceFacts(makeStored("extensions.osc133-b", "supported", makeMarkDetail("extensions.osc133-b", "phase", true))))
+    expect(bYes[1]).toContain("B starts the input, so the text after it no longer counts as output")
+
+    const dYes = evidenceSentences("extensions.osc133-d", evidenceFacts(makeStored("extensions.osc133-d", "supported", makeMarkDetail("extensions.osc133-d", "phase", true))))
+    expect(dYes[1]).toContain("D ends the input, so the text after it counts as output")
+    const dYesCard = card(
+      "extensions.osc133-d",
+      {
+        status: "supported",
+        assertionType: "buffer_state",
+        declaredSequence: "ESC ] 133 ; D BEL",
+        parserState: undefined,
+        evidence: dYes.join(" "),
+        writes: ["\x1b]7999;D\x07", "\x1b]133;A;redraw=1\x07", "\x1b]133;D\x07"],
+        observed: "measured",
+      },
+      {
+        subjectKind: "mux",
+        shortSubjectName: "Herdr",
+        exchange: {
+          status: "supported",
+          writes: ["\x1b]7999;D\x07", "\x1b]133;A;redraw=1\x07", "\x1b]133;D\x07"],
+          evidence: dYes,
+          assertions: [
+            {
+              kind: "positive",
+              expected: "App stores this row's semantic state; unknown command leaves it unchanged",
+              observed: "measured",
+            },
+          ],
+          withheldReply: false,
+        },
+      },
+    )
+    expect(dYesCard.expected?.words).toBe("D ends the input, so the text after it counts as output")
+    expect(dYesCard.received?.words).toBe("D ends the input, so the text after it counts as output")
+    expect(dYesCard.closing).not.toContain("exit codes 17 and 23")
+
+    const dNo = evidenceSentences("extensions.osc633-d", evidenceFacts(makeStored("extensions.osc633-d", "unsupported", makeMarkDetail("extensions.osc633-d", "phase", false))))
+    const dNoCard = card(
+      "extensions.osc633-d",
+      {
+        status: "unsupported",
+        assertionType: "buffer_state",
+        declaredSequence: "ESC ] 633 ; D BEL",
+        parserState: undefined,
+        evidence: dNo.join(" "),
+        writes: ["\x1b]7999;D\x07", "\x1b]133;A;redraw=1\x07", "\x1b]633;D\x07"],
+        observed: "measured",
+      },
+      {
+        subjectKind: "mux",
+        shortSubjectName: "Herdr",
+        exchange: {
+          status: "unsupported",
+          writes: ["\x1b]7999;D\x07", "\x1b]133;A;redraw=1\x07", "\x1b]633;D\x07"],
+          evidence: dNo,
+          assertions: [
+            {
+              kind: "negative",
+              expected: "App semantic control changes; target leaves state unchanged",
+              observed: "measured",
+            },
+          ],
+          withheldReply: false,
+        },
+      },
+    )
+    expect(dNoCard.expected?.words).toBe("D ends the input, so the text after it counts as output")
+    expect(dNoCard.received?.words).toBe("The text after D still counts as input")
+    expect(dNoCard.expected?.words).not.toContain("exit code 17")
+
+    // Sets: semantic-prompts Yes (derives Ev2 from all four samples) and osc-633-vscode No
+    const set133 = evidenceSentences(
+      "extensions.semantic-prompts",
+      evidenceFacts(
+        makeStored("extensions.semantic-prompts", "supported", {
+          marks: ["A", "B", "C", "D"],
+          readings: [
+            makeMarkDetail("extensions.osc133-a", "position", true),
+            makeMarkDetail("extensions.osc133-b", "phase", true),
+            makeMarkDetail("extensions.osc133-c", "phase", true),
+            makeMarkDetail("extensions.osc133-d", "phase", true),
+          ],
+        }),
+      ),
+    )
+    expect(set133).toEqual([
+      "Tested each of the four marks (A, B, C and D) by narrowing the window and reading the pane back.",
+      "On resize, A cleared the prompt from the marked line down, B cleared the text after it, and C and D kept the text after them.",
+    ])
+    const set133Card = card(
+      "extensions.semantic-prompts",
+      {
+        status: "supported",
+        assertionType: "buffer_state",
+        declaredSequence: "ESC ] 133 ; A BEL",
+        parserState: undefined,
+        evidence: set133.join(" "),
+        writes: ["\x1b]7999;A\x07", "\x1b]133;A;redraw=1\x07"],
+        observed: "measured",
+      },
+      {
+        subjectKind: "mux",
+        shortSubjectName: "Herdr",
+        exchange: {
+          status: "supported",
+          writes: ["\x1b]7999;A\x07", "\x1b]133;A;redraw=1\x07"],
+          evidence: set133,
+          assertions: [{ kind: "positive", expected: "App stores this row's semantic state; unknown command leaves it unchanged", observed: "measured" }],
+          withheldReply: false,
+        },
+      },
+    )
+    expect(set133Card.expected?.words).toBe("The prompt, the command, the output and the end are each marked")
+    expect(set133Card.received?.words).toBe("The prompt, the command, the output and the end are each marked")
+
+    const set633 = evidenceSentences(
+      "extensions.osc-633-vscode",
+      evidenceFacts(
+        makeStored("extensions.osc-633-vscode", "unsupported", {
+          marks: ["A", "C", "D"],
+          readings: [
+            makeMarkDetail("extensions.osc633-a", "position", false),
+            makeMarkDetail("extensions.osc633-c", "phase", false),
+            makeMarkDetail("extensions.osc633-d", "phase", false),
+          ],
+        }),
+      ),
+    )
+    expect(set633[0]).toContain("three marks (A, C and D)")
+
+    // Refusals: missing whole-row note on A, lost history anchor, disturbed unknown, failed control
+    expect(() =>
+      evidenceFacts(makeStored("extensions.osc133-a", "supported", makeMarkDetail("extensions.osc133-a", "position", true, { note: "" }))),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(makeStored("extensions.osc133-b", "supported", makeMarkDetail("extensions.osc133-b", "phase", true, { histAfter: "" }))),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(makeStored("extensions.osc133-d", "supported", makeMarkDetail("extensions.osc133-d", "phase", true, { unknownAfter: "$ output" }))),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(makeStored("extensions.osc633-d", "unsupported", makeMarkDetail("extensions.osc633-d", "phase", false, { handledAfter: "cleared" }))),
+    ).toThrow()
   })
 
   it("explains a command-end mark whose window stayed unchanged in one plain sentence (#34529, runs 53056524360 and 53057775097)", () => {
@@ -711,6 +956,80 @@ describe("a multiplexer's row decided by what happened, not by a reply (#34529)"
     expect(model.steps.map((step) => step.num)).toEqual([1, 2, 3, 4, 5, 6])
   })
 
+  it("names plain left click vs Ctrl held for Linux Alacritty and Ghostty links and checks their controls (#34529 Piece 90)", () => {
+    const linuxLink = (
+      status: "supported" | "unsupported",
+      detailExtra: Record<string, unknown>,
+      opened = status === "supported" ? [at("a"), "", "", at("d"), "", at("f")] : [at("a"), "", "", "", "", at("f")],
+    ) =>
+      stored({
+        featureId: "extensions.osc8",
+        subjectKind: "app",
+        status,
+        assertionType: "buffer_state",
+        callback: {
+          status: "measured",
+          reader: "state",
+          detail: {
+            opener: "a recorder named xdg-open",
+            pointerProof: { target: { col: 40, row: 12 }, move: { col: 40, row: 12 }, click: { col: 40, row: 12 } },
+            timing: { slowestOpenMs: 20, waitedOnTargetMs: 3000, requiredNoWaitMs: 3000 },
+            ...(status === "unsupported" ? { directSelfTest: { ok: true } } : {}),
+            ...detailExtra,
+            steps: opened.map((uri) => ({ opened: uri })),
+          },
+        },
+        assertions: [{ kind: status === "supported" ? "positive" : "negative", expected: "", observed: "{}" }],
+      })
+
+    const alacrittyYes = said(linuxLink("supported", { gesture: "click", program: "alacritty" }))
+    expect(alacrittyYes[0]).toBe("Clicked 6 places with no key held; our test noted the address instead of opening a browser.")
+    const alacrittyNo = said(linuxLink("unsupported", { gesture: "click", program: "alacritty" }))
+    expect(alacrittyNo[0]).toBe("Clicked 6 places with no key held; our test noted the address instead of opening a browser.")
+    expect(alacrittyNo[1]).toBe("The word with the link opened nothing, while an address in plain sight was opened.")
+
+    const find = ["\x1b[?1002l", "\x1b[?1000h", "\x1b[?1003h", "\x1b[?1006h", "\x1b[?1006l", "\x1b[?1003l", "\x1b[?1000l"]
+    const writes = [...find, at("a"), `\x1b]8;;${at("d")}\x07`, "link-word", "\x1b]8;;\x07"]
+    const model = buildCardModel({
+      ...{ status: "unsupported", featureId: "extensions.osc8", featureName: "OSC 8", shortSubjectName: "Alacritty" },
+      ...{ subjectKind: "app", assertionType: "buffer_state", expectedSentence: "", traceEvidence: alacrittyNo },
+      exchange: {
+        events: writes.map((sequence) => ({ kind: "write", sequence })),
+        evidence: alacrittyNo,
+        assertions: [{ kind: "negative", expected: "", observed: "{}" }],
+        withheldReply: false,
+      },
+    } as never)
+    expect(model.expected?.words).toBe("The link opens when it's clicked")
+    expect(model.received?.words).toBe("The link doesn't open when it's clicked")
+    expect(model.steps.map((step) => step.words)).toEqual([
+      "Print text",
+      "Click it",
+      "Start hyperlink",
+      "Print text",
+      "End hyperlink",
+      "Click it",
+    ])
+
+    const ghosttyNo = said(linuxLink("unsupported", { gesture: "ctrl-click", program: "ghostty", portal: { checked: true, active: false } }))
+    expect(ghosttyNo[0]).toBe("Clicked 6 places with Ctrl held; our test noted the address instead of opening a browser.")
+
+    // Refusals for missing or failed controls.
+    expect(() => said(linuxLink("unsupported", { gesture: "ctrl-click", program: "ghostty" }))).toThrow(/portal/)
+    expect(() =>
+      said(linuxLink("unsupported", { gesture: "ctrl-click", program: "ghostty", portal: { checked: true } })),
+    ).toThrow(/portal/)
+    expect(() => said(linuxLink("unsupported", { gesture: "ctrl-click", portal: { checked: true, active: true } }))).toThrow(/portal/)
+    expect(() => said(linuxLink("unsupported", { gesture: "click", directSelfTest: { ok: false } }))).toThrow(/self-test/)
+    expect(() =>
+      said(linuxLink("unsupported", { gesture: "click", timing: { slowestOpenMs: 20, waitedOnTargetMs: 1000, requiredNoWaitMs: 3000 } })),
+    ).toThrow(/post-click wait/)
+    expect(() =>
+      said(linuxLink("supported", { gesture: "click", pointerProof: { target: { col: 40, row: 12 }, move: { col: 45, row: 12 }, click: { col: 40, row: 12 } } })),
+    ).toThrow(/calibration/)
+    expect(() => said(linuxLink("supported", { gesture: "middle-click" }))).toThrow(/gesture/)
+  })
+
   it("names the clipboard's old text as the reason for a No, only when it was this run's own", () => {
     const write = (observed: string) =>
       stored({
@@ -989,6 +1308,43 @@ describe("ligatures: each pair against its characters drawn apart (#34529)", () 
     ])
     expect(() => say("supported", ["a", "c", "b", "d"])).toThrow(/don't fit/)
     expect(() => say("unsupported", ["e", "c", "b", "d"])).toThrow(/don't fit/)
+  })
+
+  it("notes the font-in-use check on a No with fontProof and refuses an unqualified fontProof (#34529 Piece 90)", () => {
+    const row = (phase: string, from: number, letters: readonly string[], step: number) =>
+      letters.map((letter, index) => ({ phase, column: from + index * step, digest: digest(letter) }))
+    const pairs = ["a", "c", "b", "d"].map((letter, index) => ({
+      phase: "target",
+      column: 3 + Math.floor(index / 2) * 3 + (index % 2),
+      digest: digest(letter),
+    }))
+    const samples = [...row("first", 3, ["a", "b"], 3), ...row("second", 4, ["c", "d"], 3), ...pairs]
+    const withProof = (qualified: boolean, fontName = "JetBrains Mono") =>
+      ({
+        runId: "r",
+        featureId: "extensions.font-ligatures",
+        subjectKind: "app",
+        os: "linux",
+        status: "unsupported",
+        writes: [],
+        frameKinds: ["pixels"],
+        queries: [],
+        exchangeExtra: {},
+        assertionType: "screenshot",
+        assertions: [{ kind: "negative", expected: "", observed: "{}" }],
+        callback: {
+          samples,
+          configuredLigatureFont: "JetBrains Mono",
+          qualifiedLigatureFont: `${fontName} (${"a".repeat(64)})`,
+          fontProof: { font: fontName, shapeMatch: { qualified } },
+        },
+      }) as unknown as StoredEvidence
+    expect(evidenceSentences("extensions.font-ligatures", evidenceFacts(withProof(true)))).toEqual([
+      "Compared 2 pairs of characters with the same characters drawn apart, in JetBrains Mono, a font with ligatures.",
+      "None of the pairs looked different when drawn together. Another check showed that the font was in use.",
+    ])
+    expect(() => evidenceFacts(withProof(false))).toThrow(/shape match/)
+    expect(() => evidenceFacts(withProof(true, "DejaVu Sans Mono"))).toThrow(/shape match/)
   })
 })
 
@@ -2708,7 +3064,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       })[1],
     ).toContain("changed its shape for “crosshair”")
 
-    // 9. modes.decsclm (samples form)
+    // 9. modes.decsclm (samples & pace forms)
     expect(
       say("modes.decsclm", "unsupported", {
         samples: [
@@ -2720,6 +3076,76 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
         ],
       })[1],
     ).toContain("jumped straight to the end")
+    expect(
+      say("modes.decsclm", "unsupported", {
+        snapshot: 0,
+        afterSet: 0,
+        samples: [
+          { label: "marker at bottom", y: 464 },
+          { label: "paced control at 3 lines", y: 416 },
+          { label: "paced control at 9 lines", y: 320 },
+          { label: "trial 1, mode off: scroll", y: 320 },
+          { label: "trial 1, mode on: scroll", y: 320 },
+        ],
+      })[1],
+    ).toBe(
+      "With mode 4 on, the marker jumped straight to the end just as with it off. Asked about mode 4, the terminal answers 0: it doesn't know it.",
+    )
+    expect(
+      say("modes.decsclm", "supported", {
+        snapshot: 2,
+        afterSet: 1,
+        samples: [
+          { label: "marker at bottom", y: 464 },
+          { label: "paced control at 3 lines", y: 416 },
+          { label: "paced control at 9 lines", y: 320 },
+          { label: "trial 1, mode off: scroll", y: 320 },
+          { label: "trial 1, mode on: scroll", y: 400 },
+          { label: "trial 1, mode on: scroll", y: 320 },
+          { label: "trial 2, mode off: scroll", y: 320 },
+          { label: "trial 2, mode on: scroll", y: 400 },
+          { label: "trial 2, mode on: scroll", y: 320 },
+          { label: "trial 3, mode off: scroll", y: 320 },
+          { label: "trial 3, mode on: scroll", y: 400 },
+          { label: "trial 3, mode on: scroll", y: 320 },
+        ],
+      })[1],
+    ).toContain("With the mode on, the text moves one line at a time")
+    expect(
+      say("modes.decsclm", "supported", {
+        snapshot: 2,
+        afterSet: 1,
+        pace: {
+          verdict: "slower",
+          pairs: [
+            { on: 450, off: 12 },
+            { on: 460, off: 14 },
+            { on: 455, off: 13 },
+          ],
+        },
+      }),
+    ).toEqual([
+      "Scrolled 400 lines three times with mode 4 off and three times with it on, and timed each scroll.",
+      "With the mode on, each scroll took at least twice as long and at least 20 ms longer (450 ms on, 12 ms off; 460 ms on, 14 ms off; 455 ms on, 13 ms off).",
+    ])
+    expect(() =>
+      evidenceFacts(
+        storedFor("modes.decsclm", "supported", {
+          snapshot: 2,
+          afterSet: 1,
+          pace: { verdict: "same", pairs: [{ on: 20, off: 20 }, { on: 20, off: 20 }, { on: 20, off: 20 }] },
+        }),
+      ),
+    ).toThrow(/400-line pace/)
+    expect(() =>
+      evidenceFacts(
+        storedFor("modes.decsclm", "supported", {
+          snapshot: 2,
+          afterSet: 1,
+          pace: { verdict: "slower", pairs: [{ on: 20, off: 5 }, { on: 20, off: 5 }, { on: 20, off: 5 }] },
+        }),
+      ),
+    ).toThrow(/400-line pace/)
 
     // 10. OSC 104 as linux134-zellij stored it, OSC 111 as win-osc111 did
     const pic = (seed: string, after: string) => ({
@@ -3443,6 +3869,55 @@ describe("Piece 82 Point 5: multiplexer text.wide.emoji-flags (#34529)", () => {
     const shaped = draw("supported", "Each flag is one drawing across two columns")
     expect(shaped.expected?.words).toBe("The flag is one picture, two columns wide")
     expect(shaped.received?.words).toBe("The flag is one picture, two columns wide")
+  })
+
+  it("names the installed color emoji font and refuses a split-flag No without a drawn color control (#34529 Piece 90)", () => {
+    const flagStored = (status: "supported" | "unsupported", colorEmojiControl: Record<string, unknown>) =>
+      ({
+        runId: "piece90-flags",
+        featureId: "text.wide.emoji-flags",
+        subjectKind: "app",
+        os: "linux",
+        status,
+        assertionType: "screenshot",
+        writes: ["\u{1F600}", "\u{1F1FA}\u{1F1F8}", "\u{1F1FA}\u{1F1E6}"],
+        queries: [],
+        frameKinds: ["pixels"],
+        exchangeExtra: {},
+        callback: { colorEmojiControl },
+        assertions: [
+          {
+            kind: status === "supported" ? "positive" : "negative",
+            expected: "Each flag is a single drawing across two columns. Overwriting its second column clears both.",
+            observed: "{}",
+          },
+        ],
+      }) as unknown as StoredEvidence
+
+    const yes = evidenceSentences(
+      "text.wide.emoji-flags",
+      evidenceFacts(flagStored("supported", { drawn: true, inColor: true, font: { family: "Noto Color Emoji", version: "2.051" } })),
+    )
+    expect(yes).toEqual([
+      "Compared pictures of two countries' flags with plain letters and a wide character, with Noto Color Emoji as the color emoji font, then wrote over each second column.",
+      "Each flag was one drawing, and all of it went away.",
+    ])
+
+    const no = evidenceSentences(
+      "text.wide.emoji-flags",
+      evidenceFacts(flagStored("unsupported", { drawn: true, inColor: true, font: { family: "Noto Color Emoji", version: "2.051" } })),
+    )
+    expect(no).toEqual([
+      "Compared pictures of two countries' flags with plain letters and a wide character, with Noto Color Emoji as the color emoji font, then wrote over each second column.",
+      "Both flags began with the same drawing, the letter they share.",
+    ])
+
+    expect(() =>
+      evidenceFacts(flagStored("unsupported", { drawn: true, inColor: false, font: { family: "Noto Color Emoji", version: "2.051" } })),
+    ).toThrow(/color emoji control/)
+    expect(() =>
+      evidenceFacts(flagStored("unsupported", { drawn: false, inColor: false, font: { family: "Noto Color Emoji", version: "2.051" } })),
+    ).toThrow(/color emoji control/)
   })
 })
 

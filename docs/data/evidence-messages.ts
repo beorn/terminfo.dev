@@ -47,9 +47,9 @@ export type ScreenDetail =
   | { kind: "blink"; samples: number; spanMs: number }
   | { kind: "smooth-scroll"; settledRow: number; firstElapsedMs: number; throttledMs: number }
   /** How many operator pairs changed when they stood together, and the font, when the run named it. */
-  | { kind: "ligatures"; pairs?: number; changed?: number; font?: string }
+  | { kind: "ligatures"; pairs?: number; changed?: number; font?: string; fontVerified?: true }
   /** Two flags in an app: one character each, one picture over two characters, or the letters side by side (#34529). */
-  | { kind: "flags"; drawn: "character" | "picture" | "letters" }
+  | { kind: "flags"; drawn: "character" | "picture" | "letters"; font?: string }
   /** Light and dark, switched four times: a report with the mode on, or how the app showed that it followed (#34529). */
   | { kind: "theme-switch"; seen: "report" | "answer" | "background" }
   | {
@@ -154,8 +154,8 @@ export type EvidenceFacts =
       warp?: true
     }
   | { kind: "app-state"; read: "own-trace"; bodies: readonly string[]; parser?: true; noText?: true }
-  /** Clicks with Ctrl held on a word that carries the link, and on the same word without it (#34529). */
-  | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean }
+  /** Clicks on a word that carries the link, and on the same word without it (plain left click or Ctrl held, #34529). */
+  | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean; gesture?: "click" | "ctrl-click" }
   /** macOS: clicks with Cmd held; a page of our own test noted each address that was opened (#34529). */
   | { kind: "app-state"; read: "mac-links"; clicks: number; double: boolean; opened: boolean }
   /** macOS: the title after two title commands, a made-up one and OSC 0 (#34529). */
@@ -235,14 +235,27 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "osc112-cursor-reset"; restored: boolean }
   /** OSC 22 pointer pixel capture with off-window move, made-up name, and crosshair (#34529). */
   | { kind: "app-state"; read: "osc22-pointer-pixels"; away: "outside" | "key" }
-  /** DECSCLM marker-position samples against a paced scroll (#34529). */
-  | { kind: "app-state"; read: "decsclm-samples" }
+  /** DECSCLM marker-position samples against a paced scroll, or 400-line pace when mode 4 slows it (#34529). */
+  | { kind: "app-state"; read: "decsclm-samples"; smooth?: true; answeredZero?: true }
+  | { kind: "app-state"; read: "decsclm-pace"; pairs: readonly { readonly on: number; readonly off: number }[] }
   /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
   | { kind: "app-state"; read: "mac-sound"; played: boolean }
   /** macOS: the shape of the mouse pointer over our window, asked from the system (#34529). */
   | { kind: "app-state"; read: "mac-pointer"; changed: boolean; both: boolean; resetName?: "text" | "default" }
   /** Shell marks read by a triple click, which selects only text of the same kind (Ghostty, cmux; #34529). */
   | { kind: "app-state"; read: "selected-text"; protocol: string; marks: number; cut: boolean }
+  /** Shell marks read by narrowing a Herdr pane and reading the visible rows back (#34529 Piece 90). */
+  | {
+      kind: "app-state"
+      read: "herdr-resize-mark"
+      mark: "A" | "P" | "B" | "D" | "set-133" | "set-633"
+      protocol: "133" | "633"
+      worked: boolean
+      setOutcomes?: readonly {
+        readonly mark: string
+        readonly outcome: "cleared-from-mark" | "cleared-input" | "kept-output"
+      }[]
+    }
   /** Whole prompt set decided No because its first mark A is No in the same run (#34529 Piece 81.4). */
   | { kind: "app-state"; read: "prompt-set-needs-a"; protocol: "133" | "633" }
   /** The clipboard after a write that changed nothing: still the text the run had put there itself. */
@@ -1562,9 +1575,23 @@ function ligatureScreen(
   ).length
   if (changed > 0 !== passed) fail(stored, "screen", "operator pairs that don't fit their result")
   const font = capture.configuredLigatureFont === "JetBrains Mono" ? { font: "JetBrains Mono" } : {}
+  const fontProof = capture.fontProof
+  let fontVerified = false
+  if (fontProof !== undefined) {
+    if (
+      !isRecord(fontProof) ||
+      fontProof.font !== capture.configuredLigatureFont ||
+      at(fontProof, "shapeMatch.qualified") !== true ||
+      typeof capture.qualifiedLigatureFont !== "string" ||
+      !capture.qualifiedLigatureFont.startsWith(`${fontProof.font} (`)
+    ) {
+      fail(stored, "screen", "ligature font-in-use proof whose shape match did not qualify")
+    }
+    fontVerified = true
+  }
   return {
     outcome: passed ? "expected" : "unchanged",
-    detail: { kind: "ligatures", pairs: first.size, changed, ...font },
+    detail: { kind: "ligatures", pairs: first.size, changed, ...font, ...(fontVerified && { fontVerified: true }) },
   }
 }
 
@@ -1573,8 +1600,20 @@ function flagScreen(stored: StoredEvidence): ScreenResult | undefined {
   const judged = /^Each flag is (one|a single) drawing across two columns/.exec(stored.assertions[0]?.expected ?? "")
   if (stored.featureId !== "text.wide.emoji-flags" || !judged) return undefined
   const passed = stored.status === "supported"
+  const control = at(stored.callback, "colorEmojiControl")
+  if (control !== undefined) {
+    if (!passed && (at(control, "drawn") !== true || at(control, "inColor") !== true)) {
+      fail(stored, "screen", "split flags without a drawn color emoji control")
+    }
+    const fontBlock = at(control, "font")
+    if (fontBlock !== undefined && typeof at(fontBlock, "family") !== "string") {
+      fail(stored, "screen", "flag color emoji control with an unreadable font name")
+    }
+  }
+  const family = at(control, "font.family")
+  const font = family === "Noto Color Emoji" ? { font: "Noto Color Emoji" } : {}
   const drawn = !passed ? "letters" : judged[1] === "one" ? "picture" : "character"
-  return { outcome: passed ? "expected" : "changed", detail: { kind: "flags", drawn } }
+  return { outcome: passed ? "expected" : "changed", detail: { kind: "flags", drawn, ...font } }
 }
 
 function themeSwitchScreen(stored: StoredEvidence): ScreenResult | undefined {
@@ -1774,17 +1813,76 @@ function linkClicks(stored: StoredEvidence): EvidenceFacts {
   const [first, plain, madeUp, linked, again, last] = opened
   const address = (value: unknown, letter: string) =>
     typeof value === "string" && value.startsWith("https://example.com/") && value.endsWith(letter)
+  const rawGesture = at(stored.callback, "detail.gesture")
+  if (rawGesture !== undefined && rawGesture !== "click" && rawGesture !== "ctrl-click") {
+    fail(stored, "app-state", `link click with an unrecognized gesture ${JSON.stringify(rawGesture)}`)
+  }
+  const gesture = rawGesture as "click" | "ctrl-click" | undefined
+  const pointerProof = at(stored.callback, "detail.pointerProof")
+  if (pointerProof !== undefined) {
+    const cellOf = (key: string) => {
+      const col = at(pointerProof, `${key}.col`)
+      const row = at(pointerProof, `${key}.row`)
+      return Number.isSafeInteger(col) && Number.isSafeInteger(row) ? { col: col as number, row: row as number } : null
+    }
+    const [target, move, click] = [cellOf("target"), cellOf("move"), cellOf("click")]
+    if (
+      !target ||
+      !move ||
+      !click ||
+      Math.abs(move.col - target.col) > 1 ||
+      Math.abs(move.row - target.row) > 1 ||
+      Math.abs(click.col - target.col) > 1 ||
+      Math.abs(click.row - target.row) > 1
+    ) {
+      fail(stored, "app-state", "link clicks whose pointer move/click calibration missed the target cell")
+    }
+  }
+  const passed = stored.status === "supported"
+  if (!passed && gesture !== undefined) {
+    const portal = at(stored.callback, "detail.portal")
+    const program = at(stored.callback, "detail.program")
+    if (program === "ghostty") {
+      if (at(portal, "checked") !== true || at(portal, "active") !== false) {
+        fail(stored, "app-state", "Ghostty link No without a verified inactive desktop portal check")
+      }
+    } else if (portal !== undefined && (at(portal, "checked") !== true || at(portal, "active") === true)) {
+      fail(stored, "app-state", "link No while a desktop portal was active or unchecked")
+    }
+    const timing = at(stored.callback, "detail.timing")
+    const waited = at(timing, "waitedOnTargetMs")
+    const required = at(timing, "requiredNoWaitMs")
+    const slowest = at(timing, "slowestOpenMs")
+    if (
+      typeof waited !== "number" ||
+      typeof required !== "number" ||
+      typeof slowest !== "number" ||
+      required < 3000 ||
+      waited < required
+    ) {
+      fail(stored, "app-state", "link No without a full post-click wait")
+    }
+    if (at(stored.callback, "detail.directSelfTest.ok") !== true) {
+      fail(stored, "app-state", "link No without a verified direct opener self-test")
+    }
+  }
   if (
     opened.length !== 6 ||
     !address(first, "a") ||
     !address(last, "f") ||
     [plain, madeUp, again].some((value) => value !== "") ||
     !(linked === "" || address(linked, "d")) ||
-    (linked !== "") !== (stored.status === "supported")
+    (linked !== "") !== passed
   ) {
     fail(stored, "app-state", "clicks on a link without the controls that open a visible address and nothing else")
   }
-  return { kind: "app-state", read: "link-clicks", clicks: opened.length, opened: linked !== "" }
+  return {
+    kind: "app-state",
+    read: "link-clicks",
+    clicks: opened.length,
+    opened: linked !== "",
+    ...(gesture !== undefined && { gesture }),
+  }
 }
 
 function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFacts {
@@ -2947,8 +3045,41 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
     }
   }
 
-  // 9. modes.decsclm: marker-position samples against a paced scroll (win-decsclm shape).
-  if (stored.featureId === "modes.decsclm" && stored.status === "unsupported" && Array.isArray(cb.samples)) {
+  // 9a. modes.decsclm: 400-line scroll pace Yes (scrollPace: on >= 2 * off && on - off >= 20 in all 3 pairs).
+  if (stored.featureId === "modes.decsclm" && stored.status === "supported" && isRecord(cb.pace)) {
+    const rawPairs = cb.pace.pairs
+    const claimed = [cb.snapshot, cb.afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3)
+    const pairs: { on: number; off: number }[] = []
+    const pairsOk =
+      cb.pace.verdict === "slower" &&
+      Array.isArray(rawPairs) &&
+      rawPairs.length === 3 &&
+      rawPairs.every((p) => {
+        const [on, off] = [at(p, "on"), at(p, "off")]
+        if (
+          typeof on !== "number" ||
+          typeof off !== "number" ||
+          !Number.isFinite(on) ||
+          !Number.isFinite(off) ||
+          off < 0 ||
+          on < off * 2 ||
+          on - off < 20
+        ) {
+          return false
+        }
+        pairs.push({ on: Math.round(on), off: Math.round(off) })
+        return true
+      })
+    if (!claimed || !pairsOk) refuse("DECSCLM 400-line pace reading whose pairs or mode answer don't fit")
+    return { kind: "app-state", read: "decsclm-pace", pairs }
+  }
+
+  // 9b. modes.decsclm: marker-position samples against a paced scroll (win-decsclm & Linux scrollCadence shape).
+  if (
+    stored.featureId === "modes.decsclm" &&
+    (stored.status === "unsupported" || stored.status === "supported") &&
+    Array.isArray(cb.samples)
+  ) {
     const samples = cb.samples as unknown[]
     const yOf = (label: string) =>
       at(
@@ -2971,11 +3102,31 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
       offScrolls.length > 0 &&
       onScrolls.length > 0
     ) {
-      const pacedMid = paced3Y > Math.min(bottomY, paced9Y) && paced3Y < Math.max(bottomY, paced9Y)
+      const [lo, hi] = [Math.min(bottomY, paced9Y), Math.max(bottomY, paced9Y)]
+      const pacedMid = paced3Y > lo && paced3Y < hi
+      if (stored.status === "supported") {
+        const offJumped = offScrolls.every((s) => at(s, "y") === paced9Y)
+        const trials = new Map<string, number[]>()
+        for (const s of onScrolls) {
+          const label = at(s, "label") as string
+          const y = at(s, "y")
+          if (typeof y !== "number") refuse("DECSCLM marker-position sample without a y coordinate")
+          const key = label.split(",")[0] ?? label
+          trials.set(key, [...(trials.get(key) ?? []), y as number])
+        }
+        const everyTrialSmooth =
+          trials.size >= 3 &&
+          [...trials.values()].every((ys) => ys.some((y) => y > lo && y < hi) && ys.at(-1) === paced9Y)
+        if (!pacedMid || !offJumped || !everyTrialSmooth) {
+          refuse("DECSCLM marker-position samples that don't show intermediate motion with mode 4 on")
+        }
+        return { kind: "app-state", read: "decsclm-samples", smooth: true }
+      }
       const allJumped =
         offScrolls.every((s) => at(s, "y") === paced9Y) && onScrolls.every((s) => at(s, "y") === paced9Y)
       if (!pacedMid || !allJumped) refuse("DECSCLM marker-position samples that don't show an immediate jump")
-      return { kind: "app-state", read: "decsclm-samples" }
+      const answeredZero = cb.snapshot === 0 && (cb.afterSet === 0 || cb.afterSet === undefined)
+      return { kind: "app-state", read: "decsclm-samples", ...(answeredZero && { answeredZero: true }) }
     }
   }
 
@@ -3419,6 +3570,159 @@ function selectedText(stored: StoredEvidence): EvidenceFacts | undefined {
   return { kind: "app-state", read: "selected-text", protocol: protocol as string, marks: readings.length, cut }
 }
 
+const HERDR_RESIZE_MARK: Readonly<
+  Record<
+    string,
+    {
+      readonly mark: "A" | "P" | "B" | "D" | "set-133" | "set-633"
+      readonly protocol: "133" | "633"
+      readonly effect?: "position" | "phase"
+      readonly setMarks?: readonly string[]
+    }
+  >
+> = {
+  "extensions.osc133-a": { mark: "A", protocol: "133", effect: "position" },
+  "extensions.osc133-p": { mark: "P", protocol: "133", effect: "position" },
+  "extensions.osc133-b": { mark: "B", protocol: "133", effect: "phase" },
+  "extensions.osc133-d": { mark: "D", protocol: "133", effect: "phase" },
+  "extensions.osc633-a": { mark: "A", protocol: "633", effect: "position" },
+  "extensions.osc633-b": { mark: "B", protocol: "633", effect: "phase" },
+  "extensions.osc633-d": { mark: "D", protocol: "633", effect: "phase" },
+  "extensions.semantic-prompts": { mark: "set-133", protocol: "133", setMarks: ["A", "B", "C", "D"] },
+  "extensions.osc-633-vscode": { mark: "set-633", protocol: "633", setMarks: ["A", "C", "D"] },
+}
+
+const HERDR_WHOLE_ROWS_NOTE = "Herdr works with whole rows here; the column wasn't tested."
+type HerdrResizeOutcome = "cleared-from-mark" | "cleared-input" | "kept-output"
+
+function hasHerdrResizePrompt(reading: unknown): boolean {
+  const samples = at(reading, "samples")
+  return Array.isArray(samples) && samples.some((sample) => at(sample, "detail.prompt") === "133;A;redraw=1")
+}
+
+function validateHerdrMarkReading(
+  stored: StoredEvidence,
+  reading: unknown,
+  expectedFeatureId: string,
+  expectedEffect: "position" | "phase",
+  worked: boolean,
+): HerdrResizeOutcome | "unchanged" {
+  if (
+    !isRecord(reading) ||
+    reading.featureId !== expectedFeatureId ||
+    reading.effect !== expectedEffect ||
+    reading.control !== "mark" ||
+    reading.settings !== "default"
+  ) {
+    fail(stored, "app-state", `Herdr resize-mark reading for ${expectedFeatureId} is missing metadata`)
+  }
+  const histBefore = at(reading, "history.before")
+  const histAfter = at(reading, "history.after")
+  if (typeof histBefore !== "string" || histBefore.length === 0 || histAfter !== histBefore) {
+    fail(stored, "app-state", `Herdr resize-mark reading for ${expectedFeatureId} did not keep its history anchor`)
+  }
+  const samples = reading.samples
+  if (!Array.isArray(samples) || samples.length !== 2) {
+    fail(stored, "app-state", `Herdr resize-mark reading for ${expectedFeatureId} does not have two samples`)
+  }
+  const pairs: { before: string; after: string; expected: string }[] = []
+  for (const sample of samples) {
+    if (at(sample, "detail.prompt") !== "133;A;redraw=1") {
+      fail(stored, "app-state", `Herdr resize-mark sample for ${expectedFeatureId} is missing its redraw prompt`)
+    }
+    if (expectedEffect === "position" && at(sample, "detail.note") !== HERDR_WHOLE_ROWS_NOTE) {
+      fail(stored, "app-state", `Herdr position mark ${expectedFeatureId} is missing its whole-row note`)
+    }
+    const before = at(sample, "target.before")
+    const expected = at(sample, "target.expected")
+    const after = at(sample, "target.after")
+    const unknownBefore = at(sample, "unknown.before")
+    const unknownAfter = at(sample, "unknown.after")
+    const handledBefore = at(sample, "handled.before")
+    const handledAfter = at(sample, "handled.after")
+    const handledExpected = at(sample, "handled.expected")
+    if (
+      typeof before !== "string" ||
+      typeof expected !== "string" ||
+      typeof after !== "string" ||
+      before === expected
+    ) {
+      fail(stored, "app-state", `Herdr resize-mark sample for ${expectedFeatureId} has invalid before/expected`)
+    }
+    if (unknownBefore !== before || unknownAfter !== before) {
+      fail(stored, "app-state", `Herdr resize-mark sample for ${expectedFeatureId} failed its unknown-mark control`)
+    }
+    if (handledBefore !== before || handledExpected !== expected || handledAfter !== expected) {
+      fail(stored, "app-state", `Herdr resize-mark sample for ${expectedFeatureId} failed its known-mark control`)
+    }
+    if (after !== (worked ? expected : before)) {
+      fail(stored, "app-state", `Herdr resize-mark sample for ${expectedFeatureId} disagrees with status`)
+    }
+    pairs.push({ before, after, expected })
+  }
+  if (!worked) return "unchanged"
+  if (
+    expectedEffect === "position" &&
+    pairs[0]!.before === "above and first and second" &&
+    pairs[0]!.after === "above" &&
+    pairs[1]!.before === "above and first and second" &&
+    pairs[1]!.after === "above and first"
+  ) {
+    return "cleared-from-mark"
+  }
+  if (expectedEffect === "phase" && pairs.every((p) => p.before.endsWith("kept") && p.after.endsWith("input"))) {
+    return "cleared-input"
+  }
+  if (expectedEffect === "phase" && pairs.every((p) => p.before === "cleared" && p.after.endsWith("output"))) {
+    return "kept-output"
+  }
+  fail(stored, "app-state", `Herdr resize-mark sample for ${expectedFeatureId} has an unrecognized before/after pair`)
+}
+
+/** Herdr shell marks (133 A/B/D/P/set and 633 A/B/D/set) read by narrowing the pane and checking kept lines (#34529). */
+function herdrResizeMark(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.subjectKind !== "mux") return undefined
+  const spec = HERDR_RESIZE_MARK[stored.featureId]
+  if (!spec || at(stored.callback, "reader") !== "state") return undefined
+  const detail = at(stored.callback, "detail")
+  if (!isRecord(detail)) return undefined
+  if (stored.status !== "supported" && stored.status !== "unsupported") return undefined
+  const worked = stored.status === "supported"
+  if (spec.setMarks) {
+    const readings = detail.readings
+    if (!Array.isArray(readings) || !readings.some(hasHerdrResizePrompt)) return undefined
+    const marks = detail.marks
+    if (
+      !Array.isArray(marks) ||
+      marks.length !== spec.setMarks.length ||
+      !marks.every((m, i) => m === spec.setMarks![i]) ||
+      readings.length !== spec.setMarks.length
+    ) {
+      fail(stored, "app-state", `Herdr resize-mark set ${stored.featureId} is missing expected marks`)
+    }
+    const setOutcomes: { mark: string; outcome: HerdrResizeOutcome }[] = []
+    spec.setMarks.forEach((mark, i) => {
+      const fid = `extensions.osc${spec.protocol}-${mark.toLowerCase()}`
+      const outcome = validateHerdrMarkReading(stored, readings[i], fid, mark === "A" ? "position" : "phase", worked)
+      if (worked) {
+        if (outcome === "unchanged") fail(stored, "app-state", `Herdr resize-mark set ${stored.featureId} had an unchanged mark`)
+        setOutcomes.push({ mark, outcome })
+      }
+    })
+    return {
+      kind: "app-state",
+      read: "herdr-resize-mark",
+      mark: spec.mark,
+      protocol: spec.protocol,
+      worked,
+      ...(worked && { setOutcomes }),
+    }
+  }
+  if (!hasHerdrResizePrompt(detail)) return undefined
+  validateHerdrMarkReading(stored, detail, stored.featureId, spec.effect!, worked)
+  return { kind: "app-state", read: "herdr-resize-mark", mark: spec.mark, protocol: spec.protocol, worked }
+}
+
 /** The marks WezTerm reads in a run of the whole set, as "A" to "D"; none for a run of one mark. */
 function zoneMarks(stored: StoredEvidence): string[] {
   if (stored.featureId !== "extensions.semantic-prompts") return []
@@ -3432,6 +3736,8 @@ function zoneMarks(stored: StoredEvidence): string[] {
 function appState(stored: StoredEvidence): EvidenceFacts {
   const selected = selectedText(stored)
   if (selected) return selected
+  const herdrMark = herdrResizeMark(stored)
+  if (herdrMark) return herdrMark
   const declared = declaredRead(stored)
   if (declared) return declaredFacts(stored, declared)
   const trace = consoleTrace(stored) ?? ownTrace(stored)
@@ -3864,7 +4170,7 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       ]
     case "flags":
       return [
-        "Compared pictures of two countries' flags with plain letters and a wide character, then wrote over each second column.",
+        `Compared pictures of two countries' flags with plain letters and a wide character${detail.font ? `, with ${detail.font} as the color emoji font` : ""}, then wrote over each second column.`,
         detail.drawn === "character"
           ? "Each flag was one drawing, and all of it went away."
           : detail.drawn === "picture"
@@ -3873,11 +4179,13 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       ]
     case "ligatures":
       if (detail.pairs !== undefined) {
-        const { pairs, changed, font } = detail
+        const { pairs, changed, font, fontVerified } = detail
         return [
           `Compared ${pairs} pairs of characters with the same characters drawn apart${font ? `, in ${font}, a font with ligatures` : ""}.`,
           changed === 0
-            ? "None of the pairs looked different when drawn together."
+            ? fontVerified
+              ? "None of the pairs looked different when drawn together. Another check showed that the font was in use."
+              : "None of the pairs looked different when drawn together."
             : `${changed === pairs ? `All ${pairs}` : `Only ${changed} of the ${pairs}`} pairs looked different when drawn together.`,
         ]
       }
@@ -4143,8 +4451,9 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       ]
     }
     if (facts.read === "link-clicks") {
+      const how = facts.gesture === "click" ? "with no key held" : "with Ctrl held"
       return [
-        `Clicked ${facts.clicks} places with Ctrl held; our test noted the address instead of opening a browser.`,
+        `Clicked ${facts.clicks} places ${how}; our test noted the address instead of opening a browser.`,
         facts.opened
           ? "The word with the link opened the link's hidden address; the same word without a link, or inside a made-up command, opened nothing."
           : "The word with the link opened nothing, while an address in plain sight was opened.",
@@ -4377,10 +4686,21 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         "The pointer changed its shape for “crosshair”, and the made-up name changed nothing.",
       ]
     }
+    if (facts.read === "decsclm-pace") {
+      const times = facts.pairs.map((p) => `${p.on} ms on, ${p.off} ms off`).join("; ")
+      return [
+        "Scrolled 400 lines three times with mode 4 off and three times with it on, and timed each scroll.",
+        `With the mode on, each scroll took at least twice as long and at least 20 ms longer (${times}).`,
+      ]
+    }
     if (facts.read === "decsclm-samples") {
       return [
         "Scrolled nine lines with mode 4 off and with mode 4 on, comparing where the marker landed against a paced scroll.",
-        "With mode 4 on, the marker jumped straight to the end just as with it off.",
+        facts.smooth
+          ? "With the mode on, the text moves one line at a time; with it off, the marker jumped straight to the end."
+          : facts.answeredZero
+            ? "With mode 4 on, the marker jumped straight to the end just as with it off. Asked about mode 4, the terminal answers 0: it doesn't know it."
+            : "With mode 4 on, the marker jumped straight to the end just as with it off.",
       ]
     }
     if (facts.read === "mac-progress") {
@@ -4479,6 +4799,59 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         facts.cut
           ? "Only the text after the mark was selected; with a made-up command, the text before it was too."
           : `The text before the mark was selected too; with ${known}, it wasn't.`,
+      ]
+    }
+    if (facts.read === "herdr-resize-mark") {
+      if (facts.mark === "A" || facts.mark === "P") {
+        return [
+          "Narrowed the window with the mark on two different lines and read the pane back.",
+          facts.worked
+            ? "When the window changes size, Herdr clears the prompt from the marked line down, so the shell can draw it again."
+            : "When the window changes size, the prompt stays in place, though OSC 133;A clears it from the marked line down.",
+        ]
+      }
+      if (facts.mark === "B") {
+        return [
+          "Put the mark after output and narrowed the window, twice.",
+          facts.worked
+            ? "B starts the input, so the text after it no longer counts as output, and the resize cleared it."
+            : "The text after B still counted as output and stayed on resize, though OSC 133;B cleared it.",
+        ]
+      }
+      if (facts.mark === "D") {
+        return [
+          "Put the mark after input and narrowed the window, twice.",
+          facts.worked
+            ? "D ends the input, so the text after it counts as output, and the resize kept it."
+            : "The text after D still counted as input and was cleared on resize, though OSC 133;D kept it.",
+        ]
+      }
+      if (facts.mark === "set-133") {
+        const joinMarks = (marks: readonly string[]) =>
+          marks.length <= 1 ? (marks[0] ?? "") : `${marks.slice(0, -1).join(", ")} and ${marks.at(-1)}`
+        const byOutcome = (kind: HerdrResizeOutcome) =>
+          (facts.setOutcomes ?? []).filter((entry) => entry.outcome === kind).map((entry) => entry.mark)
+        const clauses: string[] = []
+        const fromMark = byOutcome("cleared-from-mark")
+        if (fromMark.length) clauses.push(`${joinMarks(fromMark)} cleared the prompt from the marked line down`)
+        const clearedIn = byOutcome("cleared-input")
+        if (clearedIn.length) {
+          clauses.push(`${joinMarks(clearedIn)} cleared the text after ${clearedIn.length === 1 ? "it" : "them"}`)
+        }
+        const keptOut = byOutcome("kept-output")
+        if (keptOut.length) {
+          clauses.push(`${joinMarks(keptOut)} kept the text after ${keptOut.length === 1 ? "it" : "them"}`)
+        }
+        const summary =
+          clauses.length <= 1 ? (clauses[0] ?? "") : `${clauses.slice(0, -1).join(", ")}, and ${clauses.at(-1)}`
+        return [
+          "Tested each of the four marks (A, B, C and D) by narrowing the window and reading the pane back.",
+          `On resize, ${summary}.`,
+        ]
+      }
+      return [
+        "Tested three marks (A, C and D) by narrowing the window and reading the pane back.",
+        "None of the three changed what stayed when the window changed size, though each OSC 133 counterpart did.",
       ]
     }
     if (facts.read === "prompt-set-needs-a") {

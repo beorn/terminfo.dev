@@ -27,8 +27,8 @@ export interface RunSentence {
   readonly yes?: string
   /** What Actual says on a failed card. */
   readonly no?: string | ((words: string) => string)
-  /** The reply Actual shows, when the card had picked another one. */
-  readonly receivedCode?: string
+  /** The reply Actual shows, when the card had picked another one; null clears an unrelated reply code. */
+  readonly receivedCode?: string | null
   /** false: the line under Actual belongs to another comparison and goes. */
   readonly value?: false
   /** false: a mode-question reply stored beside a picture test does not decide the card and goes. */
@@ -644,6 +644,57 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "When the pane gets narrower, the text after the mark is cleared, as without a mark",
     value: false as const,
   })),
+  // Herdr shell marks (133 A/B/D/P/set and 633 A/B/D/set) read on resize (#34529 Piece 90).
+  ...(["extensions.osc133-a", "extensions.osc133-p", "extensions.osc633-a"] as const).map((test) => ({
+    test,
+    kind: "mux" as const,
+    when: /Narrowed the window with the mark on two different lines and read the pane back/,
+    on: "both" as const,
+    expected: "When the window changes size, Herdr clears the prompt from the marked line down, so the shell can draw it again",
+    yes: "When the window changes size, Herdr clears the prompt from the marked line down, so the shell can draw it again",
+    no: "When the window changes size, the prompt stays",
+    value: false as const,
+  })),
+  ...(["extensions.osc133-b", "extensions.osc633-b"] as const).map((test) => ({
+    test,
+    kind: "mux" as const,
+    when: /Put the mark after output and narrowed the window, twice/,
+    on: "both" as const,
+    expected: "B starts the input, so the text after it no longer counts as output",
+    yes: "B starts the input, so the text after it no longer counts as output",
+    no: "The text after B still counts as output",
+    value: false as const,
+  })),
+  ...(["extensions.osc133-d", "extensions.osc633-d"] as const).map((test) => ({
+    test,
+    kind: "mux" as const,
+    when: /Put the mark after input and narrowed the window, twice/,
+    on: "both" as const,
+    expected: "D ends the input, so the text after it counts as output",
+    yes: "D ends the input, so the text after it counts as output",
+    no: "The text after D still counts as input",
+    value: false as const,
+  })),
+  {
+    test: "extensions.semantic-prompts",
+    kind: "mux",
+    when: /Tested each of the four marks \(A, B, C and D\) by narrowing the window and reading the pane back/,
+    on: "both",
+    expected: "The prompt, the command, the output and the end are each marked",
+    yes: "The prompt, the command, the output and the end are each marked",
+    no: "None of the four marks changes what stays when the window changes size",
+    value: false,
+  },
+  {
+    test: "extensions.osc-633-vscode",
+    kind: "mux",
+    when: /Tested three marks \(A, C and D\) by narrowing the window and reading the pane back/,
+    on: "both",
+    expected: "The start of the prompt, the start of the output and the end are marked",
+    yes: "The start of the prompt, the start of the output and the end are marked",
+    no: "None of the three is marked",
+    value: false,
+  },
   // A multiplexer that records what each pane's shell is doing. Only the state was read, never a column. An older test
   // has the same stored condition but ran one command only; this one compares with OSC 7999.
   ...(
@@ -1438,11 +1489,27 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "modes.decsclm",
+    check: /^400 lines take at least twice as long with mode 4 on, in all three pairs$/,
+    on: "ok",
+    expected: "With the mode on, the text moves one line at a time",
+    expectedCode: null,
+    yes: "With the mode on, the text moves one line at a time",
+    receivedCode: null,
+    step: /^ESC \[ \?4 h/,
+    value: false,
+    modeValue: false,
+  },
+  {
+    test: "modes.decsclm",
     check: /^Only mode 4 shows intermediate motion/,
     on: "both",
     expected: "With mode 4 on, the text scrolls smoothly",
+    expectedCode: null,
     yes: "With mode 4 on, the text scrolls smoothly",
     no: "The text jumps, with the mode on just as without it",
+    step: /^ESC \[ \?4 h/,
+    value: false,
+    modeValue: false,
   },
   {
     test: "modes.decsclm",
@@ -1545,7 +1612,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "The accent takes no cell of its own",
     yes: "The accent takes no cell of its own",
   },
-  // Herdr's run clicked on the word: nobody read a stored link (#34529).
+  // Linux click runs (Herdr, Alacritty, Ghostty): nobody read a stored link (#34529).
+  ...(["ok", "no"] as const).map((on) => ({
+    test: "extensions.osc8",
+    on,
+    when: /Clicked \d+ places with no key held/,
+    expected: "The link opens when it's clicked",
+    yes: "The link opens when it's clicked",
+    no: "The link doesn't open when it's clicked",
+    value: false as const,
+  })),
   ...(["ok", "no"] as const).map((on) => ({
     test: "extensions.osc8",
     on,
@@ -1600,6 +1676,7 @@ export const STEP_WORDS: readonly {
   { test: /./, code: /^ESC \[ 1 K/, words: "Clear the line up to the cursor" },
   { test: /./, code: /^ESC \[ 1 J/, words: "Clear the screen up to the cursor" },
   { test: /^cursor\.shape$/, code: /^ESC \[ 9[89] SP q/, words: "Set a made-up cursor shape, to compare" },
+  { test: /^sgr\.faint$/, code: /^ESC \[ 37;40 m$/, words: "Use light text on a black background" },
   { test: /./, code: /^ESC \[ (?:99|77[:;][\d:;]+) m/, words: "Set a made-up style, to compare" },
   { test: /./, code: /^ESC \[ \?9999 h/, words: "Turn on a made-up mode, to compare" },
   { test: /osc777/, code: /^ESC \]777;preexec/, words: "Send OSC 777 preexec, which must not notify" },
