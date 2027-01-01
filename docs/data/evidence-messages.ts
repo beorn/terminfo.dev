@@ -183,6 +183,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "warp-wheel-alt-screen"; keptSeparate: boolean; lines: number }
   /** macOS, Warp: mouse-wheel history before and after ESC [ 3 J (#34529 Piece 68). */
   | { kind: "app-state"; read: "warp-wheel-erase"; erased: boolean; lines: number }
+  | { kind: "app-state"; read: "warp-wheel-erase-painted"; lines: number; shiftRows: number }
   /** Direct app whose own source refuses Kitty animation commands silently while pictures show nothing moves (#34529). */
   | { kind: "app-state"; read: "animation-source-refusal" }
   /** Whole-window pictures across 37%, 73%, 37% replay, clears, and made-up/plain controls (#34529). */
@@ -2138,6 +2139,12 @@ function warpWheelReading(stored: StoredEvidence): EvidenceFacts | undefined {
     if (passed) {
       const beforeShift = read("beforeShift")
       const afterHeld = read("afterHeld")
+      const hasPaintedFields =
+        read("paintedOver") !== undefined ||
+        read("matchedOwnRows") !== undefined ||
+        read("bandsAboveChecked") !== undefined ||
+        read("matchedHistoryRows") !== undefined ||
+        read("comparison") !== undefined
       if (
         !Number.isSafeInteger(beforeShift) ||
         (beforeShift as number) < 1 ||
@@ -2147,6 +2154,33 @@ function warpWheelReading(stored: StoredEvidence): EvidenceFacts | undefined {
         !afterHeld.every(isDigest)
       ) {
         refuse("a mouse-wheel erase Yes whose control shift or post-erase pictures don't fit")
+      }
+      if (hasPaintedFields) {
+        const shiftRows = read("shiftRows") ?? read("n")
+        const matchedOwnRows = read("matchedOwnRows")
+        const bandsAboveChecked = read("bandsAboveChecked")
+        const matchedHistoryRows = read("matchedHistoryRows")
+        const comparison = read("comparison")
+        const paintedOver = read("paintedOver")
+        if (
+          !Number.isSafeInteger(shiftRows) ||
+          (shiftRows as number) < 1 ||
+          !Number.isSafeInteger(matchedOwnRows) ||
+          (matchedOwnRows as number) < 5 ||
+          !Number.isSafeInteger(bandsAboveChecked) ||
+          (bandsAboveChecked as number) < 1 ||
+          matchedHistoryRows !== 0 ||
+          comparison !== "exact comparison of the text area without the scrollbar strip" ||
+          paintedOver !== "rows above ours painted over"
+        ) {
+          refuse("a painted-over mouse-wheel erase Yes whose redacted fields don't fit")
+        }
+        return {
+          kind: "app-state",
+          read: "warp-wheel-erase-painted",
+          lines: beforeShift as number,
+          shiftRows: shiftRows as number,
+        }
       }
       return { kind: "app-state", read: "warp-wheel-erase", erased: true, lines: beforeShift as number }
     }
@@ -3786,6 +3820,13 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         facts.erased
           ? "The visible screen stayed unchanged and the mouse wheel showed no older lines, so the history was erased."
           : `The mouse wheel still showed the same ${facts.lines} older ${unit}, so the history wasn't erased.`,
+      ]
+    }
+    if (facts.read === "warp-wheel-erase-painted") {
+      const unit = facts.lines === 1 ? "line" : "lines"
+      return [
+        `Read back ${facts.lines} ${unit} of history with the mouse wheel, sent ESC [ 3 J, and tried the mouse wheel again.`,
+        "The older lines are gone, and the screen stays as it was. We painted over what was above our own lines.",
       ]
     }
     if (facts.read === "animation-source-refusal") {

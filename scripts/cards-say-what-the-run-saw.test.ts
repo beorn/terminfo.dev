@@ -1997,6 +1997,56 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     expect(eraseNo.evidence[1]).toContain("still showed the same 12 older lines")
     expect(eraseNo.model.received?.words).toBe("The older lines are still there after erasing")
     expect(eraseNo.model.steps.find((s) => s.result === "fail")?.code).toBe("ESC [ 3 J")
+
+    // 6f. Piece 81.3: Warp erase.screen.scrollback Yes with rows above ours painted over (1bae72a50b Piece 78b fixture shape).
+    const paintedSample = {
+      route,
+      initialScreen: digest("init"),
+      beforeShift: 3,
+      beforeHeld: digest("bh3"),
+      beforeReference: digest("br3"),
+      afterScreen: digest("as3"),
+      afterHeld: [digest("ah3a"), digest("ah3b")],
+      afterRestored: digest("ar3"),
+      n: 3,
+      shiftPx: 48,
+      matchedOwnRows: 13,
+      bandsAboveChecked: 33,
+      nonBlankBandsAbove: 33,
+      matchedHistoryRows: 0,
+      comparison: "exact comparison of the text area without the scrollbar strip",
+      paintedOver: "rows above ours painted over",
+    }
+    const erasePainted = fullCard(
+      "erase.screen.scrollback",
+      "supported",
+      paintedSample,
+      eraseExpected,
+      eraseWrites,
+    )
+    expect(erasePainted.evidence.join(" ")).not.toMatch(forbidden)
+    expect(erasePainted.evidence[0]).toBe(
+      "Read back 3 lines of history with the mouse wheel, sent ESC [ 3 J, and tried the mouse wheel again.",
+    )
+    expect(erasePainted.evidence[1]).toBe(
+      "The older lines are gone, and the screen stays as it was. We painted over what was above our own lines.",
+    )
+    expect(erasePainted.model.received?.words).toBe("The older lines are gone, and the screen stays as it was")
+    expect(erasePainted.model.steps.find((s) => s.result === "pass")?.code).toBe("ESC [ 3 J")
+
+    // Refusals: matched history rows > 0, too few own rows, wrong paintedOver text, or missing shift count.
+    for (const bad of [
+      { matchedHistoryRows: 1 },
+      { matchedOwnRows: 4 },
+      { bandsAboveChecked: 0 },
+      { paintedOver: "not painted" },
+      { comparison: "different comparison" },
+      { n: undefined },
+    ]) {
+      expect(() =>
+        evidenceFacts(storedFor("erase.screen.scrollback", "supported", { ...paintedSample, ...bad })),
+      ).toThrow(/painted-over mouse-wheel erase/)
+    }
   })
 
   it("7. cmux moving images (d9bfb6f7535): says the image shows but doesn't move, plain reason without file names", () => {
