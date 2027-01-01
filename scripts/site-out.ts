@@ -64,6 +64,11 @@ export function siteRebuildMarkerPath(env: NodeJS.ProcessEnv = process.env): str
   return root ? resolve(root, "rebuild.json") : undefined
 }
 
+/** Why the last failed build stopped: `build-failed.log` in the checkout, or in the state root when one is set. */
+export function siteFailurePath(repoRoot: string, env: NodeJS.ProcessEnv = process.env): string {
+  return resolve(siteOutRoot(env) ?? repoRoot, "build-failed.log")
+}
+
 /** What a marker's build was for: see `writeSiteRebuildMarker` for why the probe must be able to tell them apart. */
 export type SiteRebuildKind = "code" | "run"
 

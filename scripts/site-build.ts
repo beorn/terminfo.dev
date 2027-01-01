@@ -22,7 +22,7 @@
  */
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync } from "node:fs"
+import { lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { parseJsonStrict } from "@terminfo/run-parser"
 import { build } from "vitepress"
 import {
@@ -34,7 +34,7 @@ import {
   phasePeaksMessage,
   startPeakGuard,
 } from "./build-peak-guard.ts"
-import { siteDistDir, siteProbesPath, siteTempDir } from "./site-out.ts"
+import { siteDistDir, siteFailurePath, siteProbesPath, siteTempDir } from "./site-out.ts"
 import { checkHeaderVersions, checkStopgapMarks } from "./site-probes-check.ts"
 import type { ProbeData } from "../docs/data/probes.data.ts"
 import { writeAnalysisSnapshots } from "./generate-analysis.ts"
@@ -118,6 +118,16 @@ if (tempDir !== undefined) {
   if (relative(repoRoot, scratchParent).startsWith("..")) linkIncludes(repoRoot, scratchParent)
 }
 
+/**
+ * Say why the build failed, and keep it in a file: the program that builds the nightly preview drops this output on
+ * purpose, so without the file a failed night leaves only an exit code. Only the build's own words go in, never the
+ * environment.
+ */
+function reportFailure(text: string): void {
+  console.error(text)
+  writeFileSync(siteFailurePath(repoRoot), `${new Date().toISOString()}\n${text}\n`)
+}
+
 const ceilingBytes = peakCeilingBytes()
 const guard = startPeakGuard({
   ceilingBytes,
@@ -125,7 +135,7 @@ const guard = startPeakGuard({
     // The build's own buildEnd may already have stamped the dist; a stamp left behind is a dist the NEXT start would
     // serve without rebuilding. Remove it, so a breached output is never served (28662 AC3).
     const invalidated = invalidateBuildStamp(siteDistDir(repoRoot))
-    console.error(peakBreachMessage({ ...breach, ceilingBytes }))
+    reportFailure(peakBreachMessage({ ...breach, ceilingBytes }))
     console.error(
       invalidated.length === 0
         ? "site-build: the breach came before any served stamp existed; nothing to invalidate"
@@ -176,7 +186,7 @@ function reportPayloadRules(): void {
   const path = siteProbesPath(repoRoot)
   const finished = parseJsonStrict(path, readFileSync(path, "utf8")) as { data: ProbeData } | null
   if (finished?.data === undefined) {
-    console.error(`site-build: ${path} carries no probe payload, so the page rules were not checked`)
+    reportFailure(`site-build: ${path} carries no probe payload, so the page rules were not checked`)
     reportPeak("FAILED")
     process.exit(1)
   }
@@ -189,7 +199,8 @@ function reportPayloadRules(): void {
     `site-build: stopgap marks: ${String(marks.marked)} marked and ${String(marks.counted)} counted over ${String(marks.columns)} columns`,
   )
   if (headers.offenders.length > 0 || marks.disagreements.length > 0) {
-    for (const line of [...headers.offenders, ...marks.disagreements].slice(0, 20)) console.error(`  ${line}`)
+    const offenders = [...headers.offenders, ...marks.disagreements].slice(0, 20)
+    reportFailure(["site-build: a page would publish the wrong words:", ...offenders].join("\n  "))
     reportPeak("FAILED")
     process.exit(1)
   }
@@ -220,7 +231,7 @@ try {
   })
   guard.phase("emit")
 } catch (error) {
-  console.error(error instanceof Error ? (error.stack ?? error.message) : error)
+  reportFailure(error instanceof Error ? (error.stack ?? error.message) : String(error))
   guard.stop()
   reportPeak("FAILED")
   process.exit(1)
@@ -232,8 +243,12 @@ reportPayloadRules()
 // carries no stopgap token, so the deploy check passed it too. Fail here, where the page was rendered.
 const unrendered = findUnrenderedPages(siteDistDir(repoRoot))
 if (unrendered.length > 0) {
-  console.error(`site-build: ${unrendered.length} page(s) rendered nothing, so this build is not publishable:`)
-  for (const { file, reason } of unrendered) console.error(`  ${file}: ${reason}`)
+  reportFailure(
+    [
+      `site-build: ${unrendered.length} page(s) rendered nothing, so this build is not publishable:`,
+      ...unrendered.map(({ file, reason }) => `${file}: ${reason}`),
+    ].join("\n  "),
+  )
   reportPeak("FAILED")
   process.exit(1)
 }
