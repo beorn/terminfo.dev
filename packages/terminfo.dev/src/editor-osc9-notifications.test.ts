@@ -56,6 +56,13 @@ interface EditorSimOptions {
   dropCprOnStep?: number // 1-indexed CPR drop (1=open99, 2=osc9-bel, 3=osc9-st, 4=close99)
   macWindowAppearsOn?: "initial-prompt" | "open99" | "osc9-bel" | "osc9-st" | "close99" | "app-other-window"
   appOtherWindowOnOsc9?: boolean
+  /** Small macOS windows beside our pictures, as run 53067846385 listed them, and where a wrong one turns up. */
+  pictureWindows?:
+    | "with the first picture"
+    | "new numbers later"
+    | "only after a message"
+    | "other size later"
+    | "other owner"
   /** The four gaps @dev/43 found on Dec 31: each once graded No. */
   gap?:
     | "popup while closing"
@@ -169,6 +176,23 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
       fakeClockMs += ms
     },
     listVisibleWindows: async () => {
+      const small = (windowNumber: number, side = 28, owner = "Window Server") => ({
+        owner,
+        ownerPid: 158,
+        windowNumber,
+        width: side,
+        height: side,
+      })
+      const during9 = activePhase === "osc9-bel"
+      if (opts.pictureWindows === "other owner" && captureCount > 0)
+        return [small(43, 28, "Finder"), ...BASELINE_WINDOWS]
+      if (opts.pictureWindows === "only after a message")
+        return during9 ? [small(43), ...BASELINE_WINDOWS] : BASELINE_WINDOWS
+      if (opts.pictureWindows && captureCount > 0) {
+        if (opts.pictureWindows === "new numbers later" && during9) return [small(61), small(60), ...BASELINE_WINDOWS]
+        if (opts.pictureWindows === "other size later" && during9) return [small(61, 40), ...BASELINE_WINDOWS]
+        return [small(43), small(42), ...BASELINE_WINDOWS]
+      }
       if (opts.macWindowAppearsOn === "initial-prompt") {
         return [
           ...BASELINE_WINDOWS,
@@ -259,6 +283,26 @@ describe("VS Code and Cursor OSC 9 whole-window picture probe (#34529 Piece 80 p
     const outer = JSON.parse(rawReplies["extensions.notifications"]!)
     return outer.evidence ?? outer
   }
+
+  test.each([
+    ["with the first picture", "unsupported"],
+    ["new numbers later", "unsupported"],
+    ["only after a message", "probe-todo"],
+    ["other size later", "probe-todo"],
+    ["other owner", "probe-todo"],
+  ] as const)("small macOS windows %s: %s", async (pictureWindows, status) => {
+    const { batch, row } = await runEditorOsc9({ pictureWindows })
+    expect(row.status).toBe(status)
+    const reading = decodeReply(batch.rawReplies)
+    if (status === "unsupported") {
+      expect(reading.pictureWindows).toEqual(["28x28"])
+      expect(row.tests![0]!.reason).toContain(
+        "apart from macOS' own small windows (28x28) that came with the first pictures",
+      )
+    } else {
+      expect(reading.unexpectedWindow).toBeTruthy()
+    }
+  })
 
   test.each(["com.microsoft.VSCode", "cursor"] as const)(
     "%s: grades Unsupported (No) when both OSC 99 controls appear (first auto-closes), both OSC 9s stay silent >= max(3s, 3*appearMs), all 4 CPRs answer, and no macOS window appears; passes parseObservation, validateCurrentAssertions, and parseRun",

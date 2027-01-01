@@ -37,6 +37,9 @@ export const EDITOR_OSC9_MIN_SILENT_WAIT_MS = 3_000
 export const EDITOR_OSC9_POLL_INTERVAL_MS = 250
 export const EDITOR_OSC9_SILENT_POLL_INTERVAL_MS = 750
 
+/** macOS draws small windows of its own while a screen is being pictured (28x28 in run 53067846385). */
+const PICTURE_WINDOW_MAX_SIDE = 64
+
 const MACOS_NOTIFICATION_PROMPT_OWNERS: ReadonlySet<string> = new Set(["UserNotificationCenter", "NotificationCenter"])
 
 export interface EditorVisibleWindow {
@@ -78,6 +81,8 @@ export interface EditorOsc9NotificationReading {
   readonly osc9WaitMs?: number
   readonly closingControlWentAway?: boolean
   readonly windowChecks: number
+  /** The small macOS windows that came with the first pictures, before any message: each size seen then. */
+  readonly pictureWindows?: readonly string[]
   readonly unexpectedWindow?: EditorVisibleWindow | string
   readonly steps: readonly EditorOsc9SendSummary[]
 }
@@ -89,15 +94,14 @@ function detectPromptOwner(windows: readonly EditorVisibleWindow[]): EditorVisib
   return windows.find((win) => MACOS_NOTIFICATION_PROMPT_OWNERS.has(win.owner))
 }
 
-function findUnexpectedMacWindow(
-  windows: readonly EditorVisibleWindow[],
-  baselineKeys: ReadonlySet<string>,
-): EditorVisibleWindow | undefined {
-  for (const win of windows) {
-    if (!baselineKeys.has(windowKey(win))) return win
-  }
-  return undefined
-}
+const sizeOf = (win: EditorVisibleWindow): string => `${win.width}x${win.height}`
+
+/** A small window of macOS' own window server: the only kind that may come with our pictures. */
+const canComeWithPictures = (win: EditorVisibleWindow): boolean =>
+  win.owner === "Window Server" &&
+  win.width !== undefined &&
+  win.height !== undefined &&
+  Math.max(win.width, win.height) <= PICTURE_WINDOW_MAX_SIDE
 
 function describeWindow(win: EditorVisibleWindow): string {
   const size = win.width !== undefined && win.height !== undefined ? ` (${win.width}x${win.height})` : ""
@@ -155,6 +159,8 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
   let osc9WaitMs: number | undefined
   let closingControlWentAway: boolean | undefined
   let baselineWindowKeys: ReadonlySet<string> | undefined
+  const pictureWindowSizes = new Set<string>()
+  let messageSent = false
   let current: { kind: EditorOsc9SendSummary["kind"]; sentAt: number; cprAnswered: boolean; polls: number } | undefined
 
   const makeReading = (unexpectedWindow?: EditorVisibleWindow | string): EditorOsc9NotificationReading => ({
@@ -165,6 +171,7 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
     ...(osc9WaitMs !== undefined && { osc9WaitMs }),
     ...(closingControlWentAway !== undefined && { closingControlWentAway }),
     windowChecks,
+    ...(pictureWindowSizes.size > 0 && { pictureWindows: [...pictureWindowSizes] }),
     ...(unexpectedWindow !== undefined && { unexpectedWindow }),
     steps: [...steps],
   })
@@ -175,7 +182,14 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
   const checkMacWindows = async (when: string): Promise<void> => {
     const windows = await driver.listVisibleWindows()
     windowChecks += 1
-    const found = baselineWindowKeys ? findUnexpectedMacWindow(windows, baselineWindowKeys) : detectPromptOwner(windows)
+    const isNew = (win: EditorVisibleWindow): boolean => {
+      if (baselineWindowKeys!.has(windowKey(win))) return false
+      if (!canComeWithPictures(win)) return true
+      // What the pictures bring is learned before the first message; afterwards only the same size still counts as that.
+      if (!messageSent) pictureWindowSizes.add(sizeOf(win))
+      return !pictureWindowSizes.has(sizeOf(win))
+    }
+    const found = baselineWindowKeys ? windows.find(isNew) : detectPromptOwner(windows)
     if (found) throw new RowStaysOpen(`Open: a macOS window ${when} (${describeWindow(found)})`, found)
     baselineWindowKeys ??= new Set(windows.map(windowKey))
   }
@@ -232,6 +246,7 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
   }
 
   const send = async (kind: EditorOsc9SendSummary["kind"], command: string, what: string): Promise<number> => {
+    messageSent = true
     const sentAt = sourceNow(ctx)
     current = { kind, sentAt, cprAnswered: false, polls: 0 }
     ctx.write(command)
@@ -405,7 +420,10 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
       `Both OSC 99 controls appeared inside the editor's own window (the first closed on its own). ` +
       `The ${silentSteps.map((step) => step.polls).join(" and ")} pictures after the two OSC 9 commands (BEL and ST) equal the window at rest; ` +
       `the last one of each started at least ${osc9WaitMs} ms after the command, and from the start of one picture to the end of the next at most ${silentSteps.map((step) => step.longestGapMs).join(" and ")} ms passed. ` +
-      `The cursor position answered after each send, and none of the ${windowChecks} lists of visible windows held a new one.`
+      `The cursor position answered after each send, and none of the ${windowChecks} lists of visible windows held a new one` +
+      (pictureWindowSizes.size > 0
+        ? `, apart from macOS' own small windows (${[...pictureWindowSizes].join(", ")}) that came with the first pictures, before any message.`
+        : ".")
     const targetFrame = lastOsc9Frame
     const observed = JSON.stringify({
       baseline: frameEvidence(baseline.frame),
