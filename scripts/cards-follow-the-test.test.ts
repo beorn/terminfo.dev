@@ -481,9 +481,9 @@ describe("the result box finds its step", () => {
     expect(steps[effectStepIndex(featureId, steps, judgedStepIndex(steps))]?.words).toBe(shown[at])
   })
 
-  // Piece 95 (#34529): Warp's own debug log decides OSC 5522 as unhandled; the card must speak of OSC 5522
+  // Piece 95/99 (#34529): Warp's own debug log decides OSC 5522 as unhandled; the card uses BUILD's debug-log wording
   // rather than misreading the sibling DECRPM mode 2026 reply as "mode 5522 is off".
-  it("says Warp doesn’t handle OSC 5522 when Warp's debug log decides the row", () => {
+  it("says Warp's debug log lists OSC 5522 as unhandled when Warp's debug log decides the row", () => {
     const model = buildCardModel({
       status: "unsupported",
       featureId: "extensions.osc5522-clipboard",
@@ -494,7 +494,10 @@ describe("the result box finds its step", () => {
       reason: "Warp's own debug log (RUST_LOG=warp_terminal::model::ansi=debug) lists the command as unhandled.",
       exchange: {
         status: "unsupported",
-        evidence: [],
+        evidence: [
+          "Read Warp's own debug log, which we switched on for this run.",
+          "It lists ESC ]5522;type=read;Lg== BEL as unhandled, just like a made-up command; it does handle the mark that starts a prompt.",
+        ],
         events: [
           { kind: "query", sequence: "\x1b[?5522$p\x1b[c", raw: "\x1b[?62c" },
           { kind: "query", sequence: "\x1b[?2026$p\x1b[c", raw: "\x1b[?2026;2$y\x1b[?62c", match: ["\x1b[?2026;2$y"] },
@@ -508,12 +511,9 @@ describe("the result box finds its step", () => {
         ],
       },
     } as never)
-    expect(model.expected).toEqual({
-      words: "Warp handles OSC 5522",
-      codeNote: "Its log doesn’t call the command unhandled",
-    })
-    expect(model.received?.words).toBe("Warp doesn’t handle OSC 5522")
-    expect(model.verdict).toEqual({ tone: "no", text: "Warp doesn’t handle OSC 5522." })
+    expect(model.expected?.words).toBe("Warp knows the command")
+    expect(model.received?.words).toBe("Warp’s own debug log lists the command as unhandled")
+    expect(model.verdict).toEqual({ tone: "no", text: "Warp’s own debug log lists the command as unhandled." })
   })
 
   // Piece 97 (#34529): Warp dual-screen 1002/1003 No cards say what works (second screen only), and Warp 133 A/B/P
