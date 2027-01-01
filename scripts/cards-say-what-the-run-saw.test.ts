@@ -3244,6 +3244,116 @@ describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
   })
 })
 
+describe("Piece 91: multiplexer outer-title log rows (OSC 0/1/2, XTWINOPS 22/23) (#34529)", () => {
+  const mk = (
+    featureId: string,
+    status: "supported" | "unsupported",
+    expected: string,
+    findings: Record<string, boolean>,
+  ) => {
+    const callback = {
+      readFrom: "the outer terminal's log",
+      outerCommands: { status: "measured", passedOn: "title", findings },
+    }
+    return {
+      runId: "piece91-title",
+      featureId,
+      subjectKind: "mux",
+      os: "linux",
+      status,
+      assertionType: "buffer_state",
+      writes: [],
+      queries: [],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: status === "supported" ? "positive" : "negative", expected, observed: JSON.stringify(callback) }],
+    } as unknown as StoredEvidence
+  }
+
+  it("renders decided OSC 0/1 No and proposed Yes/No for OSC 2 and XTWINOPS 22/23", () => {
+    const osc0No = mk(
+      "extensions.osc0-icon-title",
+      "unsupported",
+      "OSC 0 reaches the outer terminal as the window title and as the icon name",
+      { first: true, made: false, title: true, icon: false, restored: false, other: false, closed: true },
+    )
+    const ev0 = evidenceSentences("extensions.osc0-icon-title", evidenceFacts(osc0No))
+    const m0 = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc0-icon-title",
+      featureName: "OSC 0",
+      shortSubjectName: "Zellij",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: ev0,
+      exchange: { status: "unsupported", evidence: ev0, writes: [], events: [], assertions: osc0No.assertions },
+    } as never)
+    expect(m0.received?.words).toBe("The multiplexer passes the title on, but not the icon name")
+
+    const osc1No = mk(
+      "extensions.osc1-icon",
+      "unsupported",
+      "OSC 1 reaches the outer terminal as the icon name and leaves the window title alone",
+      { first: true, made: false, title: false, icon: false, restored: false, other: false, closed: true },
+    )
+    const ev1 = evidenceSentences("extensions.osc1-icon", evidenceFacts(osc1No))
+    const m1 = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc1-icon",
+      featureName: "OSC 1",
+      shortSubjectName: "Herdr",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: ev1,
+      exchange: { status: "unsupported", evidence: ev1, writes: [], events: [], assertions: osc1No.assertions },
+    } as never)
+    expect(m1.received?.words).toBe("The multiplexer passes the title on, but not the icon name")
+
+    const xt22Yes = mk(
+      "device.xtwinops-22",
+      "supported",
+      "the first title reaches the outer terminal again after the pop",
+      { first: true, made: false, title: true, icon: false, restored: true, other: false, closed: true },
+    )
+    const ev22 = evidenceSentences("device.xtwinops-22", evidenceFacts(xt22Yes))
+    const m22 = buildCardModel({
+      status: "supported",
+      featureId: "device.xtwinops-22",
+      featureName: "XTWINOPS 22",
+      shortSubjectName: "Screen",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: ev22,
+      exchange: { status: "supported", evidence: ev22, writes: [], events: [], assertions: xt22Yes.assertions },
+    } as never)
+    expect(m22.received?.words).toBe("The multiplexer brings back the saved window title after a push and pop")
+  })
+
+  it("refuses mux outer-title readings whose controls fail", () => {
+    const missingClose = mk(
+      "extensions.osc0-icon-title",
+      "unsupported",
+      "OSC 0 reaches the outer terminal as the window title and as the icon name",
+      { first: true, made: false, title: true, icon: false, restored: false, other: false, closed: false },
+    )
+    expect(() => evidenceFacts(missingClose)).toThrow(/multiplexer title log reading/)
+    const madeArrived = mk(
+      "extensions.osc2-title",
+      "supported",
+      "OSC 2 reaches the outer terminal as the window title",
+      { first: true, made: true, title: true, icon: false, restored: false, other: false, closed: true },
+    )
+    expect(() => evidenceFacts(madeArrived)).toThrow(/multiplexer title log reading/)
+  })
+})
+
 describe("Piece 82 Point 7: multiplexer modes.decsclm outer-log + 400-line pace (#34529)", () => {
   // Exact output from muxSmoothScrollGrade (packages/probe-defs/src/mux-outer-rows.ts:917-952, 899102ad23).
   const expected =

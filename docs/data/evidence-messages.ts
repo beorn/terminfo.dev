@@ -136,6 +136,15 @@ export type EvidenceFacts =
     }
   | {
       kind: "app-state"
+      read: "mux-outer-title"
+      asks: "title-and-icon" | "icon" | "title" | "restore"
+      title: boolean
+      icon: boolean
+      restored: boolean
+      titleSetting?: string
+    }
+  | {
+      kind: "app-state"
       read: "state"
       target: "unchanged" | "expected" | "other"
       control: "worked" | "failed"
@@ -989,6 +998,8 @@ export type AppStateRead =
   | { read: "outer-log"; command: string; control: string }
   /** #33630: Screen's reverse video, read from the outer record's findings beside the row's own pixel outcome. */
   | { read: "outer-reverse" }
+  /** #34529: titles and icon names a multiplexer passes on, read from the outer terminal's log. */
+  | { read: "mux-outer-title"; asks: "title-and-icon" | "icon" | "title" | "restore" }
   /** A command that must print nothing: a printed control moves the cursor, then each report must leave it. */
   | { read: "cursor"; command: string }
   /** A multiplexer's stored OSC 9;4 progress, read after each write (#44175). */
@@ -1049,12 +1060,18 @@ const outerLog = (command: string): AppStateRead => ({
 })
 
 export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> = {
-  "extensions.osc0-icon-title": [ICON_AND_TITLE, TITLE_BESIDE_CONTROLS, ICON_AND_TITLE_STORED],
-  "extensions.osc1-icon": [ICON_AND_TITLE, TITLE_BESIDE_CONTROLS],
-  "device.xtwinops-22": [TITLE_STACK],
-  "device.xtwinops-23": [TITLE_STACK],
+  "extensions.osc0-icon-title": [
+    ICON_AND_TITLE,
+    TITLE_BESIDE_CONTROLS,
+    ICON_AND_TITLE_STORED,
+    { read: "mux-outer-title", asks: "title-and-icon" },
+  ],
+  "extensions.osc1-icon": [ICON_AND_TITLE, TITLE_BESIDE_CONTROLS, { read: "mux-outer-title", asks: "icon" }],
+  "device.xtwinops-22": [TITLE_STACK, { read: "mux-outer-title", asks: "restore" }],
+  "device.xtwinops-23": [TITLE_STACK, { read: "mux-outer-title", asks: "restore" }],
   "extensions.osc2-title": [
     { read: "sequence", surface: "window title", set: "values", readings: "readings", after: "negative" },
+    { read: "mux-outer-title", asks: "title" },
   ],
   "extensions.osc7-cwd": [
     { read: "sequence", surface: "working directory", set: "paths", readings: "readings", after: "negative" },
@@ -1739,6 +1756,7 @@ function declaredRead(stored: StoredEvidence): AppStateRead | undefined {
     if (read.read === "links") return ["links"]
     if (read.read === "link-clicks") return ["detail.opener", "detail.steps"]
     if (read.read === "outer-reverse") return ["outerCommands.findings", "pixels"]
+    if (read.read === "mux-outer-title") return ["outerCommands.findings"]
     return ["outerCommands"]
   }
   return APP_STATE_READS[stored.featureId]?.find((read) =>
@@ -1919,6 +1937,46 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
                   : "none",
       restored: restored as boolean,
       reversed: pixels === "supported",
+    }
+  }
+  if (read.read === "mux-outer-title") {
+    const [first, made, title, icon, restored, other, closed] = [
+      "first",
+      "made",
+      "title",
+      "icon",
+      "restored",
+      "other",
+      "closed",
+    ].map((key) => at(stored.callback, `outerCommands.findings.${key}`))
+    const passed = stored.status === "supported"
+    const failed = stored.status === "unsupported"
+    const allBool = [first, made, title, icon, restored, other, closed].every((value) => typeof value === "boolean")
+    const fits =
+      allBool &&
+      first === true &&
+      made === false &&
+      ((read.asks === "title-and-icon" &&
+        ((passed && title === true && icon === true) || (failed && closed === true && icon === false))) ||
+        (read.asks === "icon" &&
+          ((passed && icon === true && title === false) ||
+            (failed && closed === true && (title === true || icon === false)))) ||
+        (read.asks === "title" && passed && title === true) ||
+        (read.asks === "restore" &&
+          ((passed && title === true && restored === true && other === false) ||
+            (failed && closed === true && restored === false))))
+    if (!fits) {
+      fail(stored, "app-state", "a multiplexer title log reading whose controls don't fit its result")
+    }
+    const passedOn = at(stored.callback, "outerCommands.passedOn")
+    return {
+      kind: "app-state",
+      read: "mux-outer-title",
+      asks: read.asks,
+      title: title as boolean,
+      icon: icon as boolean,
+      restored: restored as boolean,
+      ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
     }
   }
   const sent = at(stored.callback, "outerCommands.targetSent")
@@ -4115,6 +4173,39 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         first,
         `${route}; the blank cells read ${facts.reversed ? "reversed" : "unchanged"}, and ESC[?5l ${facts.restored ? "restored the original colours" : "did not restore them"}.`,
+      ]
+    }
+    if (facts.read === "mux-outer-title") {
+      const setting = facts.titleSetting ? `, with the multiplexer's ${facts.titleSetting} setting on` : ""
+      const first = `Read the log of the terminal around the multiplexer to see which titles and icon names it got${setting}.`
+      if (facts.asks === "title-and-icon") {
+        return [
+          first,
+          facts.title && facts.icon
+            ? "Both the window title and the icon name reached it, while a made-up command did not."
+            : facts.title
+              ? "The window title reached it, but the icon name did not, while the closing text and title did."
+              : "Neither the window title nor the icon name reached it, while the closing text and title did.",
+        ]
+      }
+      if (facts.asks === "icon") {
+        return [
+          first,
+          facts.icon && !facts.title
+            ? "The icon name reached it without changing the window title, while a made-up command did not."
+            : facts.title
+              ? "It changed the window title instead of the icon name, while the closing text and title did."
+              : "The icon name did not reach it, while earlier titles and the closing text did.",
+        ]
+      }
+      if (facts.asks === "title") {
+        return [first, "The window title reached it, while a made-up command did not."]
+      }
+      return [
+        first,
+        facts.restored
+          ? "After the push and pop, the saved window title reached it again."
+          : "After the push and pop, the saved window title did not come back, while the closing text and title did.",
       ]
     }
     if (facts.read === "herdr-progress") {
