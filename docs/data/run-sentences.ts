@@ -448,8 +448,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     test: "extensions.osc2-title",
     kind: "mux",
     check: /^OSC 2 reaches the outer terminal as the window title$/,
-    expected: "The multiplexer passes the window title on",
-    yes: "The multiplexer passes the window title on",
+    expected: "The multiplexer passes the title on to the terminal around it",
+    yes: "The multiplexer passes the title on to the terminal around it",
     value: false,
   },
   ...["device.xtwinops-22", "device.xtwinops-23"].map((test) => ({
@@ -457,9 +457,9 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     kind: "mux" as const,
     check: /^the first title reaches the outer terminal again after the pop$/,
     on: "both" as const,
-    expected: "The multiplexer brings back the saved window title after a push and pop",
-    yes: "The multiplexer brings back the saved window title after a push and pop",
-    no: "The saved window title doesn't come back after a push and pop",
+    expected: "The multiplexer brings the first title back after the pop",
+    yes: "The multiplexer brings the first title back after the pop",
+    no: "The first title doesn't come back after the pop",
     value: false as const,
   })),
   ...["device.xtwinops-22", "device.xtwinops-23"].map((test) => ({

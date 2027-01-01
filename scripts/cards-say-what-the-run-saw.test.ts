@@ -3676,7 +3676,49 @@ describe("Piece 91: multiplexer outer-title log rows (OSC 0/1/2, XTWINOPS 22/23)
       traceEvidence: ev22,
       exchange: { status: "supported", evidence: ev22, writes: [], events: [], assertions: xt22Yes.assertions },
     } as never)
-    expect(m22.received?.words).toBe("The multiplexer brings back the saved window title after a push and pop")
+    expect(m22.received?.words).toBe("The multiplexer brings the first title back after the pop")
+
+    const xt23No = mk(
+      "device.xtwinops-23",
+      "unsupported",
+      "the first title reaches the outer terminal again after the pop",
+      { first: true, made: false, title: true, icon: false, restored: false, other: false, closed: true },
+    )
+    const ev23 = evidenceSentences("device.xtwinops-23", evidenceFacts(xt23No))
+    const m23 = buildCardModel({
+      status: "unsupported",
+      featureId: "device.xtwinops-23",
+      featureName: "XTWINOPS 23",
+      shortSubjectName: "Zellij",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: ev23,
+      exchange: { status: "unsupported", evidence: ev23, writes: [], events: [], assertions: xt23No.assertions },
+    } as never)
+    expect(m23.received?.words).toBe("The first title doesn't come back after the pop")
+
+    const osc2Yes = mk(
+      "extensions.osc2-title",
+      "supported",
+      "OSC 2 reaches the outer terminal as the window title",
+      { first: true, made: false, title: true, icon: false, restored: false, other: false, closed: true },
+    )
+    const ev2 = evidenceSentences("extensions.osc2-title", evidenceFacts(osc2Yes))
+    const m2 = buildCardModel({
+      status: "supported",
+      featureId: "extensions.osc2-title",
+      featureName: "OSC 2 window title",
+      shortSubjectName: "Herdr",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: ev2,
+      exchange: { status: "supported", evidence: ev2, writes: [], events: [], assertions: osc2Yes.assertions },
+    } as never)
+    expect(m2.received?.words).toBe("The multiplexer passes the title on to the terminal around it")
   })
 
   it("refuses mux outer-title readings whose controls fail", () => {
