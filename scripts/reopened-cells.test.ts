@@ -7,7 +7,7 @@
  * @consumer projectResults and publicResults, the one selection every site page, census and script reads (33164).
  * @testonly none
  */
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -20,6 +20,7 @@ import { projectResults } from "../docs/data/selected-results.ts"
 import { publicResults } from "../docs/data/public-results.ts"
 import { cellEntryHashes, suiteEntryHashes } from "../docs/data/legacy-entry-hashes.ts"
 import { CONTENT_DIR, readStoredRunText } from "../packages/admin/corpus-placement.ts"
+import { readStored } from "../packages/admin/stored-files.ts"
 import { downgradeCheck } from "../packages/admin/placement-checks.ts"
 import { readSuiteManifestFile } from "../packages/admin/suite-manifest.ts"
 import { UNANSWERED_QUERY } from "./stored-exchange.fixture.ts"
@@ -283,13 +284,18 @@ describe("a row withdraws only answers to the question it names (#44175)", () =>
   it("lets the first run of a suite be placed before that suite's file exists (#48382)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "first-of-suite-"))
     try {
-      for (const name of ["probes-apps", "probes-libs", "probes-mux", "suites"]) mkdirSync(join(dir, name))
-      for (const name of ["raw-replies", "artifacts"]) symlinkSync(join(CONTENT_DIR, name), join(dir, name))
+      for (const name of ["probes-apps", "probes-libs", "probes-mux", "suites", "artifacts"]) mkdirSync(join(dir, name))
       for (const name of ["features.json", "terminals.json"]) copyFileSync(join(CONTENT_DIR, name), join(dir, name))
       writeFileSync(join(dir, "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
       writeFileSync(join(dir, "reopened-cells.json"), JSON.stringify({ rows: [row()] }))
       for (const [id, file] of files) {
-        copyFileSync(join(CONTENT_DIR, "probes-mux", file), join(dir, "probes-mux", file))
+        const storedText = readStoredRunText(join(CONTENT_DIR, "probes-mux", file), CONTENT_DIR)
+        writeFileSync(join(dir, "probes-mux", file), storedText)
+        for (const ref of byId(id).textSnapshotRefs ?? []) {
+          const sha = ref.replace(/^sha256:/, "")
+          const bytes = readStored(join(CONTENT_DIR, "artifacts", `${sha}.txt`))
+          if (bytes) writeFileSync(join(dir, "artifacts", `${sha}.txt`), bytes)
+        }
         const suiteFile = join("suites", `${byId(id).probeHash}.json`)
         copyFileSync(join(CONTENT_DIR, suiteFile), join(dir, suiteFile))
       }

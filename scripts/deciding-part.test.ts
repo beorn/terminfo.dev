@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest"
 import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
 import { decodePngBytes } from "../docs/data/crop-png.ts"
 import { colorResetPictures, currentTrace, decidingPart, textTurnedInvisible } from "../docs/data/run-trace.ts"
+import { readStoredRunText } from "../packages/admin/corpus-placement.ts"
+import { readStored } from "../packages/admin/stored-files.ts"
 
 const frames = (...labels: string[]) => labels.map((label) => ({ label })) as never
 
@@ -156,9 +158,9 @@ describe("a reverse video that hides the text", () => {
 describe("a color reset decided by pictures (#45920)", () => {
   const content = join(import.meta.dirname, "..", "content")
   const run = JSON.parse(
-    readFileSync(
+    readStoredRunText(
       join(content, "probes-apps/conhost-10.0.26100.34029-windows-713f41901c50bccf6d87fd715fc80545.json"),
-      "utf8",
+      content,
     ),
   )
   const row = (id: string) => run.results.find((result: { featureId: string }) => result.featureId === id)
@@ -183,7 +185,7 @@ describe("a color reset decided by pictures (#45920)", () => {
         sha256: "0".repeat(64),
         results: [row(id)],
         readRaw: () => ({ rawReplies: run.rawReplies, assertions: run.assertions, identity: run.identity }),
-        readArtifact: (ref: string) => readFileSync(join(content, "artifacts", `${ref.replace("sha256:", "")}.png`)),
+        readArtifact: (ref: string) => readStored(join(content, "artifacts", `${ref.replace("sha256:", "")}.png`))!,
       } as never)
       const captures = trace?.document.featureResults[id]?.captures
       const blues = [captures?.expected, captures?.observed].map((image) => {

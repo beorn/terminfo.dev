@@ -6,7 +6,7 @@
  * @consumer the result cards, the terminal pages' rows and the comparison pages
  * @testonly none
  */
-import { readdirSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { runTraceFacts } from "@terminfo/run-parser"
@@ -14,15 +14,20 @@ import { publicCommand } from "../docs/data/public-features.ts"
 import { resultNote, supportNote } from "../docs/data/row-note.ts"
 import { currentTrace } from "../docs/data/run-trace.ts"
 import type { CurrentSelectedVersion } from "../docs/data/selected-results.ts"
+import { readStoredRunText } from "../packages/admin/corpus-placement.ts"
+import { storedRuns } from "../packages/admin/stored-files.ts"
 
 const ROOT = join(import.meta.dirname, "..")
-const RUNS = join(ROOT, "content/probes-apps")
+const CONTENT = join(ROOT, "content")
+const RUNS = storedRuns(CONTENT)
 const XTERM_CLIPBOARD = "62a02801ed7b039880ec4827f5cc57c2"
 
 function clipboardQuery(edit?: (query: Record<string, unknown>) => void) {
-  const name = readdirSync(RUNS).find((file) => file.endsWith(`-${XTERM_CLIPBOARD}.json`))
-  if (!name) throw new Error(`no stored run ${XTERM_CLIPBOARD}`)
-  const raw = JSON.parse(readFileSync(join(RUNS, name), "utf8"))
+  const runPath = RUNS.find(
+    (file) => file.startsWith(join(CONTENT, "probes-apps")) && file.endsWith(`-${XTERM_CLIPBOARD}.json`),
+  )
+  if (!runPath) throw new Error(`no stored run ${XTERM_CLIPBOARD}`)
+  const raw = JSON.parse(readStoredRunText(runPath, CONTENT))
   const exchange = JSON.parse(raw.rawReplies["extensions.osc52-read"])
   for (const one of [...exchange.queries, ...(exchange.events ?? [])])
     if (one.sequence?.includes("]52;c;?")) edit?.(one)
