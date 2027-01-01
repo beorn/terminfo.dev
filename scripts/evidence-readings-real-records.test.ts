@@ -19,13 +19,31 @@ const EVIDENCE_MESSAGES_PATH = resolve(import.meta.dirname, "../docs/data/eviden
  */
 const REAL_RECORDS: Readonly<Record<string, readonly [gitPath: string, featureId: string]>> = {
   // Top-level EvidenceFacts kinds (besides app-state, listed per read below)
-  "byte-reply": ["content/probes-apps/kitty-0.49.2-linux-15ae699aa5e02fd3f224b91b72c19f57.json", "extensions.osc52-clipboard"],
-  environment: ["content/probes-apps/conhost-10.0.26100.34029-windows-a563e2d752640e4d61f9d8574ae2c978.json", "device.term-features"],
-  "library-state": ["content/probes-libs/ghostty-0.4.0-linux-a87f88af-d2a8-43fc-93e6-8ca9c01e0468.json", "modes.decsscls"],
-  "no-reply": ["content/probes-apps/conhost-10.0.26100.1-windows-0cbe5294d30368ce91b9b0b6697b827a.json", "extensions.osc12-cursor-color"],
-  notification: ["content/probes-apps/cmux-0.65.2-macos-b2bfa1c8c6e4633834f6f98c93cf249a.json", "extensions.notifications"],
+  "byte-reply": [
+    "content/probes-apps/kitty-0.49.2-linux-15ae699aa5e02fd3f224b91b72c19f57.json",
+    "extensions.osc52-clipboard",
+  ],
+  environment: [
+    "content/probes-apps/conhost-10.0.26100.34029-windows-a563e2d752640e4d61f9d8574ae2c978.json",
+    "device.term-features",
+  ],
+  "library-state": [
+    "content/probes-libs/ghostty-0.4.0-linux-a87f88af-d2a8-43fc-93e6-8ca9c01e0468.json",
+    "modes.decsscls",
+  ],
+  "no-reply": [
+    "content/probes-apps/conhost-10.0.26100.1-windows-0cbe5294d30368ce91b9b0b6697b827a.json",
+    "extensions.osc12-cursor-color",
+  ],
+  notification: [
+    "content/probes-apps/cmux-0.65.2-macos-b2bfa1c8c6e4633834f6f98c93cf249a.json",
+    "extensions.notifications",
+  ],
   screen: ["content/probes-apps/cmux-0.65.2-macos-c2ad01db2e8cc70fa5106e3b1552e1e4.json", "extensions.osc52-read"],
-  "text-readback": ["content/probes-apps/windows-terminal-1.25.261109001-windows-9f8119f57a7d39ac36ff4d8107cdf44d.json", "editing.sl"],
+  "text-readback": [
+    "content/probes-apps/windows-terminal-1.25.261109001-windows-9f8119f57a7d39ac36ff4d8107cdf44d.json",
+    "editing.sl",
+  ],
   untestable: ["content/probes-libs/xtermjs-6.0.0-linux-bb615f1a-216e-458d-af63-b7d7c51a8dd0.json", "modes.decsscls"],
 
   // ScreenDetail kinds
@@ -305,10 +323,13 @@ const REAL_RECORDS: Readonly<Record<string, readonly [gitPath: string, featureId
  */
 const WAITS_FOR_PLACEMENT: Readonly<Record<string, string>> = {
   "app-state:outer-reverse": "piece8 runs 150–151 (Zellij modes.reverse-video)",
-  "app-state:mux-outer-title": "piece85 runs 111/115/117 (Screen, Zellij, Herdr OSC 0/1/2 and XTWINOPS 22/23 via Kitty log)",
+  "app-state:mux-outer-title":
+    "piece85 runs 111/115/117 (Screen, Zellij, Herdr OSC 0/1/2 and XTWINOPS 22/23 via Kitty log)",
   "app-state:mux-animation-first-frame": "piece43 #3 run 269 (Herdr extensions.kitty-graphics.animation)",
-  "screen-detail:altscreen-1047-empties": "piece49 #3 runs 203–204 (tmux modes.altscreen-1047 with mode 47 also emptying)",
-  "screen-detail:tmux-client-sgr": "piece85 runs 136–137 (tmux sgr.overline and sgr.underline-color-indexed in Ghostty)",
+  "screen-detail:altscreen-1047-empties":
+    "piece49 #3 runs 203–204 (tmux modes.altscreen-1047 with mode 47 also emptying)",
+  "screen-detail:tmux-client-sgr":
+    "piece85 runs 136–137 (tmux sgr.overline and sgr.underline-color-indexed in Ghostty)",
   "app-state:warp-wheel-erase": "Warp macOS mouse-wheel erase.screen.scrollback run",
   "app-state:warp-wheel-erase-painted": "next Warp macOS painted-over erase.screen.scrollback run (from 1bae72a50b)",
   "app-state:herdr-progress": "piece43 #16 (Herdr extensions.osc9-progress)",
@@ -332,7 +353,9 @@ function declaredReadingKeys(): string[] {
     throw new Error("could not locate ScreenDetail / EvidenceFacts type blocks in docs/data/evidence-messages.ts")
   }
   const detailKinds = [...screenDetailBlock.matchAll(/kind:\s*"([^"]+)"/g)].map((m) => `screen-detail:${m[1]!}`)
-  const appReads = [...factsBlock.matchAll(/kind:\s*"app-state"[^}]*read:\s*"([^"]+)"/g)].map((m) => `app-state:${m[1]!}`)
+  const appReads = [...factsBlock.matchAll(/kind:\s*"app-state"[^}]*read:\s*"([^"]+)"/g)].map(
+    (m) => `app-state:${m[1]!}`,
+  )
   const topKinds: string[] = []
   for (const match of factsBlock.matchAll(/kind:\s*("[^"]+"(?:\s*\|\s*"[^"]+")*)/g)) {
     for (const lit of match[1]!.matchAll(/"([^"]+)"/g)) {

@@ -9952,7 +9952,16 @@ export function runSentence(
     text.replace(/\{who\}/g, (_match, offset: number) => (offset === 0 ? who : who.toLowerCase()))
   const { code, fullCode, codeNote, differs, ...plain } = model.expected ?? { words: "" }
   const kept = { ...(code ? { code } : {}), ...(fullCode ? { fullCode } : {}), ...(codeNote ? { codeNote } : {}) }
-  const { value, codeMuted, modeValue, code: recCode, fullCode: recFullCode, codeNote: recCodeNote, silent: recSilent, ...seen } = model.received
+  const {
+    value,
+    codeMuted,
+    modeValue,
+    code: recCode,
+    fullCode: recFullCode,
+    codeNote: recCodeNote,
+    silent: recSilent,
+    ...seen
+  } = model.received
   const own = tone === "ok" ? row.yes : typeof row.no === "function" ? row.no(seen.words) : row.no
   const said = fillWho(own ?? seen.words)
   const keepReply = row.receivedCode !== null

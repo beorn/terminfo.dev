@@ -3786,7 +3786,7 @@ describe("Piece 91: Herdr extensions.kitty-graphics.animation first-frame-only (
       exchange: { status: "unsupported", evidence: ev, writes: stored.writes, events, assertions: stored.assertions },
     } as never)
     expect(m.expected?.words).toBe("The animation plays")
-    expect(m.received?.words).toBe("Herdr accepts the animation, but only the first image shows")
+    expect(m.received?.words).toBe("The multiplexer accepts the animation, but only the first image shows")
     expect(m.steps.find((s) => s.result === "fail")?.code).toMatch(/^ESC _Ga=a,.*\bs=3/)
   })
 

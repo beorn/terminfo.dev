@@ -221,7 +221,14 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "held-erase"; erased: boolean }
   | { kind: "app-state"; read: "held-osc720"; scrolled: boolean; lines?: number }
   /** Multiplexer scrollback.viewport-hold-output: first visible line before/after ordinary and synchronized output (#34529 Piece 82.1 / Piece 91). */
-  | { kind: "app-state"; read: "mux-viewport-hold"; held: boolean; snapped: boolean; inSync: boolean; scrollAction: string }
+  | {
+      kind: "app-state"
+      read: "mux-viewport-hold"
+      held: boolean
+      snapped: boolean
+      inSync: boolean
+      scrollAction: string
+    }
   /** Herdr OSC 9;4 progress bar: unchanged whole window + outer log with clipboard and printed text (#34529 Piece 82.4). */
   | { kind: "app-state"; read: "herdr-progress" }
   /** Multiplexer DECSCLM smooth scrolling: outer log + 400-line equal pace times (#34529 Piece 82.7). */
@@ -2097,7 +2104,8 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       first === true &&
       made === false &&
       ((read.asks === "title-and-icon" &&
-        ((passed && title === true && icon === true) || (failed && closed === true && title === true && icon === false))) ||
+        ((passed && title === true && icon === true) ||
+          (failed && closed === true && title === true && icon === false))) ||
         (read.asks === "icon" &&
           ((passed && icon === true && title === false) ||
             (failed && (title === true || (closed === true && icon === false))))) ||
@@ -2203,11 +2211,7 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       at(stored.callback, "seen.pace.verdict") !== "same" ||
       !validPairs
     ) {
-      fail(
-        stored,
-        "app-state",
-        "a smooth-scrolling outer-log reading without equal measured times for 400 lines",
-      )
+      fail(stored, "app-state", "a smooth-scrolling outer-log reading without equal measured times for 400 lines")
     }
     const control =
       passedOn === undefined
@@ -2335,8 +2339,9 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
     control,
     ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
     sent,
+    // Newer runs store where the control stands in the log (0 = at its start), older ones how often it came.
     controlArrived:
-      (controls as number) >= 0 ||
+      (passedOn === undefined ? (controls as number) > 0 : (controls as number) >= 0) ||
       (wroteIt(nonce, stored) && lines.some((line) => typeof line === "string" && line.includes(nonce))),
   }
 }
@@ -2824,7 +2829,14 @@ function windowsOsc8LinkReading(stored: StoredEvidence): EvidenceFacts | undefin
   const validCell = (cell: unknown): boolean => {
     const col = at(cell, "col")
     const row = at(cell, "row")
-    return typeof col === "number" && Number.isInteger(col) && col > 0 && typeof row === "number" && Number.isInteger(row) && row > 0
+    return (
+      typeof col === "number" &&
+      Number.isInteger(col) &&
+      col > 0 &&
+      typeof row === "number" &&
+      Number.isInteger(row) &&
+      row > 0
+    )
   }
   if (!validCell(at(cb, "reportedMoveCell")) || !validCell(at(cb, "reportedClickCell"))) {
     refuse("missing verified pointer move/click cell")
@@ -3196,8 +3208,7 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
       cleared.some((r) => at(r, "located") === null) &&
       heldReads.length > 0
     const verdictOk = passed
-      ? heldReads.every((r) => at(r, "located") === null) &&
-        released.some((r) => isRecord(at(r, "located")))
+      ? heldReads.every((r) => at(r, "located") === null) && released.some((r) => isRecord(at(r, "located")))
       : heldReads.some((r) => isRecord(at(r, "located")))
     // An app that let go by itself in one round and held in the next is told by neither sentence.
     if (
@@ -3959,7 +3970,8 @@ function herdrResizeMark(stored: StoredEvidence): EvidenceFacts | undefined {
       const fid = `extensions.osc${spec.protocol}-${mark.toLowerCase()}`
       const outcome = validateHerdrMarkReading(stored, readings[i], fid, mark === "A" ? "position" : "phase", worked)
       if (worked) {
-        if (outcome === "unchanged") fail(stored, "app-state", `Herdr resize-mark set ${stored.featureId} had an unchanged mark`)
+        if (outcome === "unchanged")
+          fail(stored, "app-state", `Herdr resize-mark set ${stored.featureId} had an unchanged mark`)
         setOutcomes.push({ mark, outcome })
       }
     })
@@ -4406,7 +4418,9 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
   switch (detail.kind) {
     case "altscreen-1047-empties":
       return [
-        region ? `Compared ${rows(region)} of the screen with the expected result.` : "Checked the screen after the test.",
+        region
+          ? `Compared ${rows(region)} of the screen with the expected result.`
+          : "Checked the screen after the test.",
         "Mode 47 empties the second screen too, so we can't tell which command did it here.",
       ]
     case "tmux-client-sgr":

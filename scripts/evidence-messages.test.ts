@@ -992,6 +992,20 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
     ])
   })
 
+  // @failure 102 older runs store a count of 0, and their cards would have claimed a control that never showed up.
+  test("a 0 is a place in the log of a newer run, but a missing control in an older one", () => {
+    const told = (passedOn?: string) => {
+      const stored = record("extensions.osc440-audio")
+      const outer = (stored.callback as { outerCommands: { passedOn?: string; detail: { commands: object } } })
+        .outerCommands
+      outer.detail.commands = { control: 0 }
+      if (passedOn) outer.passedOn = passedOn
+      return evidenceSentences("extensions.osc440-audio", evidenceFacts(stored))[1]
+    }
+    expect(told("title")).toBe("The OSC 440 command did not reach it, but the text and the title sent after it did.")
+    expect(told()).toBe("The OSC 440 command did not reach it.")
+  })
+
   test.each([
     ["title", "the text and the title sent after it did"],
     [

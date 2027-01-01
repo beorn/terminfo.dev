@@ -633,7 +633,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     when: /The first image showed, and neither timed playback nor selecting the second frame changed it/,
     on: "no",
     expected: "The animation plays",
-    no: "Herdr accepts the animation, but only the first image shows",
+    no: "{who} accepts the animation, but only the first image shows",
     step: /^ESC _Ga=a,.*\bs=3/,
     value: false,
   },
@@ -749,7 +749,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     kind: "mux" as const,
     when: /Narrowed the window with the mark on two different lines and read the pane back/,
     on: "both" as const,
-    expected: "When the window changes size, Herdr clears the prompt from the marked line down, so the shell can draw it again",
+    expected:
+      "When the window changes size, Herdr clears the prompt from the marked line down, so the shell can draw it again",
     yes: "When the window changes size, Herdr clears the prompt from the marked line down, so the shell can draw it again",
     no: "When the window changes size, the prompt stays",
     value: false as const,
