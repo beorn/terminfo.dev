@@ -640,7 +640,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     test,
     kind: "mux" as const,
     check: /App stores this row's semantic state/,
-    sent: /^ESC \]7999;/,
+    sent: test === "extensions.osc133-d" ? /^ESC \]7999;/ : /^ESC \](?:7999;|(?:133|633);Z\b)/,
     expected: words,
     yes: words,
   })),

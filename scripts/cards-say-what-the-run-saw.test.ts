@@ -3419,3 +3419,70 @@ describe("Piece 82 Point 5: multiplexer text.wide.emoji-flags (#34529)", () => {
     expect(shaped.received?.words).toBe("The flag is one picture, two columns wide")
   })
 })
+
+describe("Piece 82 Point 8: Zellij shell marks record and 133;Z / 633;Z sent pattern (#34529)", () => {
+  it("says 'the multiplexer's own record' and matches 133;Z and 633;Z in the sent pattern", () => {
+    const zellijState = (featureId: string, status: "supported" | "unsupported", after: string, expectedState: string, madeUp: string) => {
+      const callback = {
+        status: "measured",
+        reader: "state",
+        runId: "piece82-p8",
+        detail: { effect: "command-phase", note: "The column wasn't tested." },
+        unknown: { before: "Running", after: "Running" },
+        handled: { before: "AtPrompt", after: "Running", expected: "Running" },
+        target: { before: "Running", after, expected: expectedState },
+      }
+      const stored = {
+        runId: "piece82-p8",
+        featureId,
+        subjectKind: "mux",
+        os: "linux",
+        status,
+        assertionType: "buffer_state",
+        writes: [madeUp],
+        queries: [],
+        frameKinds: [],
+        exchangeExtra: {},
+        callback,
+        assertions: [{ kind: status === "supported" ? "positive" : "negative", expected: "App stores this row's semantic state", observed: JSON.stringify(callback) }],
+      } as unknown as StoredEvidence
+      const evidence = evidenceSentences(featureId, evidenceFacts(stored))
+      const model = buildCardModel({
+        status,
+        featureId,
+        featureName: featureId,
+        shortSubjectName: "Zellij",
+        subjectKind: "mux",
+        assertionType: "buffer_state",
+        declaredSequence: "",
+        expectedSentence: "",
+        traceEvidence: evidence,
+        exchange: {
+          status,
+          evidence,
+          writes: [madeUp],
+          events: [{ kind: "write", sequence: madeUp }],
+          assertions: stored.assertions,
+        },
+      } as never)
+      return { evidence, model }
+    }
+
+    const a = zellijState("extensions.osc133-a", "supported", "AtPrompt", "AtPrompt", "\x1b]133;Z\x07")
+    expect(a.model.expected?.words).toBe("The start of the prompt is marked")
+    expect(a.model.received?.words).toBe("The start of the prompt is marked")
+    expect(a.evidence[0]).toBe("Read the multiplexer's own record of the command before and after it.")
+
+    const b633 = zellijState("extensions.osc633-b", "unsupported", "AtPrompt", "Typing", "\x1b]633;Z\x07")
+    expect(b633.model.expected?.words).toBe("The end of the prompt is marked")
+    expect(b633.model.received?.words).toBe("The end of the prompt isn’t marked")
+    expect(b633.evidence[0]).toBe("Read the multiplexer's own record of the command before and after it.")
+
+    const c = zellijState("extensions.osc133-c", "supported", '["Running","cmd-0"]', '["Running","cmd-0"]', "\x1b]133;Z\x07")
+    expect(c.model.expected?.words).toBe("Both commands are recorded as running")
+    expect(c.model.received?.words).toBe("Both commands are recorded as running")
+
+    const c633 = zellijState("extensions.osc633-c", "supported", '["Running","cmd-0"]', '["Running","cmd-0"]', "\x1b]633;Z\x07")
+    expect(c633.model.expected?.words).toBe("Both commands are recorded as running")
+  })
+})

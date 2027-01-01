@@ -140,6 +140,7 @@ export type EvidenceFacts =
       control: "worked" | "failed"
       /** WezTerm's own record of prompt, input and output (#34529); for the whole set, which of A, B, C and D it reads. */
       zones?: readonly string[]
+      mux?: true
     }
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
@@ -3257,6 +3258,7 @@ function appState(stored: StoredEvidence): EvidenceFacts {
       target: after === expected ? "expected" : after === before ? "unchanged" : "other",
       control: handledAfter === handledExpected ? "worked" : "failed",
       ...(at(stored.callback, "detail.reader") === "wezterm-zones" && { zones: zoneMarks(stored) }),
+      ...(stored.subjectKind === "mux" && { mux: true as const }),
     }
   }
   if (reader === "report") {
@@ -4326,7 +4328,7 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "state") {
       return [
-        "Read the app's own record of the command before and after it.",
+        `Read the ${facts.mux ? "multiplexer's" : "app's"} own record of the command before and after it.`,
         facts.target === "expected"
           ? "It changed to what the command sets."
           : `${facts.target === "unchanged" ? "It did not change" : "It changed, but not to what the command sets"}${
