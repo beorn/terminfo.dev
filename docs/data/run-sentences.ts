@@ -186,7 +186,6 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     // New output printed while the view is scrolled up is what proves the view stayed put (#34529).
     test: "scrollback.viewport-hold-output",
-    kind: "term",
     on: "ok",
     sent: /^[0-9a-f]{4}-o\d+$/,
     step: /^[0-9a-f]{4}-o\d+$/,
@@ -194,7 +193,6 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     // Which output moved the view: the line printed while the view was held back, not the lines before it.
     test: "scrollback.viewport-hold-output",
-    kind: "term",
     on: "no",
     when: /moved down one line with the new output/,
     no: "The view moves with new output instead of staying in place",
@@ -204,7 +202,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     // Which output moved the view: the line printed while the view was held back, not the lines before it.
     test: "scrollback.viewport-hold-output",
-    kind: "term",
+    on: "no",
+    when: /jumped back to the bottom/,
+    no: "The view jumps back down as soon as a new line is printed",
+    step: /^[0-9a-f]{4}-o\d+$/,
+    value: false,
+  },
+  {
+    // Which output moved the view: the line printed while the view was held back, not the lines before it.
+    test: "scrollback.viewport-hold-output",
     on: "no",
     sent: /^[0-9a-f]{4}-o\d+$/,
     no: "The view jumps back down as soon as a new line is printed",
@@ -1440,7 +1446,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expectedCode: null,
     expectedNote: "Watched in three rounds, with the mode on and off",
     yes: "Output stays hidden until synchronized output is turned off",
-    no: "The text appears before synchronized output is turned off",
+    no: "The output appears before synchronized output is turned off",
     step: /^ESC \[ \?2026 h/,
     value: false,
     modeValue: false,
@@ -1450,7 +1456,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     check: /^The new paint stays hidden until release/,
     on: "no",
     expected: "Output stays hidden until synchronized output is turned off",
-    no: "The text appears before synchronized output is turned off",
+    no: "The output appears before synchronized output is turned off",
   },
   {
     test: "modes.synchronized-output",
