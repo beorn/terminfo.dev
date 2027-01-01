@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from "vitest"
 import { gradeAppSemanticState } from "../../probe-defs/src/app-semantic-state.ts"
 import { command } from "./capture-core.ts"
 import * as disposableReceipt from "./disposable-receipt.ts"
-import { LINUX_LINK_ROUTES, readHerdrLinks, readLinuxLinks, type LinuxLinkProgram } from "./herdr-links.ts"
+import { LINUX_LINK_ROUTES, readLinuxLinks, type LinuxLinkProgram } from "./herdr-links.ts"
 import { runProbeBatch, selectAppProbes } from "./probes/unified.ts"
 import * as terminalOwnership from "./owned-terminal.ts"
 
@@ -65,7 +65,8 @@ async function measure({ program = "herdr", fault = "", at = { col: 40, row: 12 
       if (fault !== "direct silent") record += `${args[0]}\n`
       return Buffer.alloc(0)
     }
-    if (args[0] === "getwindowfocus") return Buffer.from(fault === "focus" && clicks === 0 && calls.length > 5 ? "713" : "712")
+    if (args[0] === "getwindowfocus")
+      return Buffer.from(fault === "focus" && clicks === 0 && calls.length > 5 ? "713" : "712")
     if (args[0] === "getmouselocation") return Buffer.from("X=200\nY=150\nSCREEN=0\nWINDOW=712\n")
     if (args[0] === "getwindowgeometry") return Buffer.from("WINDOW=712\nX=0\nY=0\nWIDTH=800\nHEIGHT=600\n")
     if (args[0] === "mousemove") {
@@ -123,16 +124,29 @@ async function measure({ program = "herdr", fault = "", at = { col: 40, row: 12 
       return { row: at.row, col }
     },
   } as unknown as TermProbeSource
-  const reading =
-    program === "herdr" && fault === "" && at.col === 40
-      ? await readHerdrLinks("extensions.osc8", "0123456789abcdef", "/out/opened-links.txt", source, write, async () => {})
-      : await readLinuxLinks("extensions.osc8", "0123456789abcdef", "/out/opened-links.txt", source, write, async () => {}, {
-          program,
-          now: () => clock,
-          dbusSessionBusAddress: portal === "unset" ? "" : "unix:path=/tmp/bus",
-        })
+  const reading = await readLinuxLinks(
+    "extensions.osc8",
+    "0123456789abcdef",
+    "/out/opened-links.txt",
+    source,
+    write,
+    async () => {},
+    {
+      program,
+      now: () => clock,
+      dbusSessionBusAddress: portal === "unset" ? "" : "unix:path=/tmp/bus",
+    },
+  )
   const graded = gradeAppSemanticState(reading)
-  return { result: graded.observation?.outcome ?? graded.tests?.[0]?.status, reading, clicks, ctrl, buttonDown, pointerAtTarget, calls }
+  return {
+    result: graded.observation?.outcome ?? graded.tests?.[0]?.status,
+    reading,
+    clicks,
+    ctrl,
+    buttonDown,
+    pointerAtTarget,
+    calls,
+  }
 }
 
 test.each([
@@ -191,7 +205,9 @@ test.each([
     const noOut = await measure({ program: "alacritty", fault: "absent" })
     expect(noOut.result).toBe("unsupported")
   }
-  expect(out.result).toBe(fault === "direct fails" || fault === "direct silent" || fault === "slow last" ? "supported" : "probe-invalid")
+  expect(out.result).toBe(
+    fault === "direct fails" || fault === "direct silent" || fault === "slow last" ? "supported" : "probe-invalid",
+  )
 })
 
 test.each(["direct fails", "direct silent", "slow last"])("candidate No stays open when %s", async (fault) => {
@@ -242,10 +258,18 @@ test.each(["direct fails", "direct silent", "slow last"])("candidate No stays op
     },
     queryCursorPosition: async () => ({ row: 12, col }),
   } as unknown as TermProbeSource
-  const reading = await readLinuxLinks("extensions.osc8", "0123456789abcdef", "/out/opened-links.txt", source, write, async () => {}, {
-    program: "alacritty",
-    now: () => clock,
-  })
+  const reading = await readLinuxLinks(
+    "extensions.osc8",
+    "0123456789abcdef",
+    "/out/opened-links.txt",
+    source,
+    write,
+    async () => {},
+    {
+      program: "alacritty",
+      now: () => clock,
+    },
+  )
   expect(gradeAppSemanticState(reading).tests?.[0]?.status).toBe("probe-invalid")
 })
 
@@ -266,12 +290,24 @@ test("real stored Herdr 0.9.5 record (59a2591d41379359b47bc5962d6806ef) still gr
       opener: "a recorder named xdg-open on the Herdr client's PATH",
       runId: "59a2591d41379359b47bc5962d6806ef",
       steps: [
-        { col: 31, opened: "https://example.com/59a2591d41a", row: 11, step: "a", text: "https://example.com/59a2591d41a" },
+        {
+          col: 31,
+          opened: "https://example.com/59a2591d41a",
+          row: 11,
+          step: "a",
+          text: "https://example.com/59a2591d41a",
+        },
         { col: 31, opened: "", row: 11, step: "b", text: "link-word" },
         { col: 31, opened: "", row: 11, step: "c", text: "link-word" },
         { col: 31, opened: "https://example.com/59a2591d41d", row: 11, step: "d", text: "link-word" },
         { col: 31, opened: "", row: 11, step: "e", text: "link-word" },
-        { col: 31, opened: "https://example.com/59a2591d41f", row: 11, step: "f", text: "https://example.com/59a2591d41f" },
+        {
+          col: 31,
+          opened: "https://example.com/59a2591d41f",
+          row: 11,
+          step: "f",
+          text: "https://example.com/59a2591d41f",
+        },
       ],
     },
   }

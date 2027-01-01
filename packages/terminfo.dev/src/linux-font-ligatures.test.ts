@@ -88,7 +88,9 @@ test("parseLinuxXtermLigatureFont accepts valid source-capable -fa JetBrains Mon
   expect(parseLinuxXtermLigatureFont(makeReceipt({ proofState: "inconclusive" }))).toBeUndefined()
   expect(
     parseLinuxXtermLigatureFont(
-      makeReceipt({ launch: { args: ["-u8"], path: "/out/font-source/face.ttf", matched: "/out/font-source/face.ttf" } }),
+      makeReceipt({
+        launch: { args: ["-u8"], path: "/out/font-source/face.ttf", matched: "/out/font-source/face.ttf" },
+      }),
     ),
   ).toBeUndefined()
   expect(parseLinuxXtermLigatureFont(makeReceipt({ usualMono: null }))).toBeUndefined()
@@ -105,11 +107,21 @@ test("createLinuxXtermLigatureVerifier qualifies JetBrains Mono 0gQ1& and reject
     fontPath === receipt.fontPath ? jbMasks : dvMasks,
   )
 
-  const matchJb = await verifier.verify({ rgba: masksToStripRgba(jbMasks), stripWidth: 40, cellWidth: 8, cellHeight: 10 })
+  const matchJb = await verifier.verify({
+    rgba: masksToStripRgba(jbMasks),
+    stripWidth: 40,
+    cellWidth: 8,
+    cellHeight: 10,
+  })
   expect(matchJb.qualified).toBe(true)
   expect(matchJb.qualifiedLigatureFont).toBe(`JetBrains Mono (${SHA})`)
 
-  const matchDv = await verifier.verify({ rgba: masksToStripRgba(dvMasks), stripWidth: 40, cellWidth: 8, cellHeight: 10 })
+  const matchDv = await verifier.verify({
+    rgba: masksToStripRgba(dvMasks),
+    stripWidth: 40,
+    cellWidth: 8,
+    cellHeight: 10,
+  })
   expect(matchDv.qualified).toBe(false)
   expect(matchDv.qualifiedLigatureFont).toBeUndefined()
 
@@ -215,16 +227,22 @@ test("real caller (runProbeBatch) grades xterm candidate No as unsupported only 
         },
         out: {
           write: (s: string) => {
-            if (s.includes("\x1b[14t")) queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[4;240;640t\x1b[?62;c")))
-            else if (s.includes("\x1b[16t")) queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[6;10;8t\x1b[?62;c")))
-            else if (s.includes("\x1b[18t")) queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[8;24;80t\x1b[?62;c")))
-            else if (s.includes("\x1b]50;?")) queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[?62;c")))
+            if (s.includes("\x1b[14t"))
+              queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[4;240;640t\x1b[?62;c")))
+            else if (s.includes("\x1b[16t"))
+              queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[6;10;8t\x1b[?62;c")))
+            else if (s.includes("\x1b[18t"))
+              queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[8;24;80t\x1b[?62;c")))
+            else if (s.includes("\x1b]50;?"))
+              queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[?62;c")))
             else if (s === "\x1b[5n") queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[0n")))
             else if (s.includes("\x1b[6n")) queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[2;1R")))
             let i = 0
             while (i < s.length) {
-              if (s.startsWith("\x1b[2J", i)) { screen.clear(); i += 4 }
-              else if (s[i] === "\x1b" && s[i + 1] === "[") {
+              if (s.startsWith("\x1b[2J", i)) {
+                screen.clear()
+                i += 4
+              } else if (s[i] === "\x1b" && s[i + 1] === "[") {
                 const end = s.slice(i + 2).search(/[A-Za-z]/)
                 if (end < 0) break
                 const cmd = s[i + 2 + end]

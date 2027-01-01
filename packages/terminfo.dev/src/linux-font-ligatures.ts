@@ -116,7 +116,13 @@ export function createLinuxXtermLigatureVerifier(
       readonly cellWidth: number
       readonly cellHeight: number
     }) => {
-      const appCells = sliceCellInkMasks(rgba, stripWidth, cellWidth, cellHeight, MACOS_LIGATURE_FONT.fingerprint.length)
+      const appCells = sliceCellInkMasks(
+        rgba,
+        stripWidth,
+        cellWidth,
+        cellHeight,
+        MACOS_LIGATURE_FONT.fingerprint.length,
+      )
       const [jbThin, jbSmoothed, dvThin, dvSmoothed] = await Promise.all([
         renderCells(receipt.fontPath, cellWidth, cellHeight, false),
         renderCells(receipt.fontPath, cellWidth, cellHeight, true),

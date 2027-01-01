@@ -1921,11 +1921,11 @@ if [[ "${1:-}" == "--inside" ]]; then
     } > /out/font.txt
   fi
   if [[ -z "${TERMINFO_EMOJI_FONT:-}" ]]; then
-  case "$target_id:${xterm_font:-}" in
-    kitty:*|ghostty:*|alacritty:*|xterm:'JetBrains Mono')
-      prepare_font_control /out 'JetBrains Mono' "${target_launch_args[@]}" ;;
-    *) fc-match -f '%{family} | %{file}\n' 'DejaVu Sans Mono' > /out/font.txt ;;
-  esac
+    case "$target_id:${xterm_font:-}" in
+      kitty:*|ghostty:*|alacritty:*|xterm:'JetBrains Mono')
+        prepare_font_control /out 'JetBrains Mono' "${target_launch_args[@]}" ;;
+      *) fc-match -f '%{family} | %{file}\n' 'DejaVu Sans Mono' > /out/font.txt ;;
+    esac
   fi
 
   xvfb_pid=

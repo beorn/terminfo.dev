@@ -65,8 +65,20 @@ async function measure(fault: string, emojiMode: EmojiControlMode = "color") {
             : emojiMode === "empty"
               ? { background: "#000000", inkColour: "#000000", inkCount: 0, contrast: 0, rgb: colorRgb(0, 0, 0) }
               : emojiMode === "mono"
-                ? { background: "#000000", inkColour: "#ffffff", inkCount: 20, contrast: 255, rgb: colorRgb(255, 255, 255) }
-                : { background: "#000000", inkColour: "#ffcc00", inkCount: 20, contrast: 255, rgb: colorRgb(255, 204, 0) }
+                ? {
+                    background: "#000000",
+                    inkColour: "#ffffff",
+                    inkCount: 20,
+                    contrast: 255,
+                    rgb: colorRgb(255, 255, 255),
+                  }
+                : {
+                    background: "#000000",
+                    inkColour: "#ffcc00",
+                    inkCount: 20,
+                    contrast: 255,
+                    rgb: colorRgb(255, 204, 0),
+                  }
         return {
           role,
           label,
@@ -377,8 +389,15 @@ async function replayMac52887884103(app: RecordedMacApp) {
           ref: String(count),
           capturedAt: count,
           regionDigest: isBlank ? "sha256:emoji-blank" : "sha256:emoji-color",
-          regionRectangle: { x: app.cell.x, y: app.cell.y + app.cell.height, width: app.cell.width * 2, height: app.cell.height },
-          ...(isBlank ? {} : { rendering: { background: "#000000", inkColour: "#ffcc00", inkCount: 20, contrast: 255 } }),
+          regionRectangle: {
+            x: app.cell.x,
+            y: app.cell.y + app.cell.height,
+            width: app.cell.width * 2,
+            height: app.cell.height,
+          },
+          ...(isBlank
+            ? {}
+            : { rendering: { background: "#000000", inkColour: "#ffcc00", inkCount: 20, contrast: 255 } }),
         }
       }
       const table: Record<string, readonly CellPair[]> = {

@@ -248,10 +248,10 @@ else printf '[{"g":17,"cl":0,"ax":10,"dx":0}]\n'; fi`,
     : ["--config", "NONE", "--override", "font_family=JetBrains Mono"]
   const source = readFileSync(launcher, "utf8")
   const call = source.indexOf("prepare_font_control /out ")
-  const start = source.lastIndexOf('  case "$target_id:${xterm_font:-}" in', call)
-  const end = source.indexOf("\n  esac", call)
+  const start = source.lastIndexOf('case "$target_id:${xterm_font:-}" in', call)
+  const end = source.indexOf("esac", call)
   if (call < 0 || start < 0 || end < 0) throw new Error("Production font selection is missing")
-  const selection = source.slice(start, end + "\n  esac".length).replaceAll("/out", '"$output"')
+  const selection = source.slice(start, end + "esac".length).replaceAll("/out", '"$output"')
   const result = spawnSync(
     "/usr/bin/bash",
     [

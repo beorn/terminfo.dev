@@ -22,9 +22,24 @@ export interface LinuxLinkRoute {
  * Ghostty 1.4.0 (Surface.zig:4465-4466, OpenURI.zig:155-156, open.zig:67: Ctrl-click, portal then xdg-open on PATH).
  */
 export const LINUX_LINK_ROUTES: Readonly<Record<LinuxLinkProgram, LinuxLinkRoute>> = {
-  herdr: { program: "herdr", gesture: "ctrl-click", opener: "a recorder named xdg-open on the Herdr client's PATH", checksPortal: false },
-  alacritty: { program: "alacritty", gesture: "click", opener: "a recorder named xdg-open on Alacritty's PATH", checksPortal: false },
-  ghostty: { program: "ghostty", gesture: "ctrl-click", opener: "a recorder named xdg-open on Ghostty's PATH", checksPortal: true },
+  herdr: {
+    program: "herdr",
+    gesture: "ctrl-click",
+    opener: "a recorder named xdg-open on the Herdr client's PATH",
+    checksPortal: false,
+  },
+  alacritty: {
+    program: "alacritty",
+    gesture: "click",
+    opener: "a recorder named xdg-open on Alacritty's PATH",
+    checksPortal: false,
+  },
+  ghostty: {
+    program: "ghostty",
+    gesture: "ctrl-click",
+    opener: "a recorder named xdg-open on Ghostty's PATH",
+    checksPortal: true,
+  },
 }
 
 export interface LinuxLinkOptions {
@@ -43,10 +58,18 @@ const shellNumbers = (raw: string) =>
 async function checkDesktopPortal(bus: string | undefined) {
   if (!bus) return { checked: true, active: false, reason: "DBUS_SESSION_BUS_ADDRESS is unset" }
   try {
-    const owner = (await command("dbus-send", [
-      "--session", "--print-reply", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus",
-      "org.freedesktop.DBus.GetNameOwner", "string:org.freedesktop.portal.Desktop",
-    ])).toString().trim()
+    const owner = (
+      await command("dbus-send", [
+        "--session",
+        "--print-reply",
+        "--dest=org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus.GetNameOwner",
+        "string:org.freedesktop.portal.Desktop",
+      ])
+    )
+      .toString()
+      .trim()
     return { checked: true, active: true, owner }
   } catch (error) {
     return { checked: true, active: false, reason: error instanceof Error ? error.message : String(error) }
@@ -63,12 +86,25 @@ export async function readLinuxLinks(
   options: LinuxLinkOptions = {},
 ): Promise<AppSemanticReading> {
   const route = LINUX_LINK_ROUTES[options.program ?? "herdr"]
-  const { now = () => Date.now(), pollMs = 100, settleAfterWriteMs = 600, minNoWaitMs = MIN_NO_WAIT_MS, openSettleMs = 1500 } = options
+  const {
+    now = () => Date.now(),
+    pollMs = 100,
+    settleAfterWriteMs = 600,
+    minNoWaitMs = MIN_NO_WAIT_MS,
+    openSettleMs = 1500,
+  } = options
   const steps: object[] = []
-  const detail: Record<string, unknown> = { runId, program: route.program, gesture: route.gesture, opener: route.opener, steps }
+  const detail: Record<string, unknown> = {
+    runId,
+    program: route.program,
+    gesture: route.gesture,
+    opener: route.opener,
+    steps,
+  }
   const open = (reason: string): AppSemanticReading => ({ status: "invalid", reason, detail })
   const { input, readInjected } = source
-  if (featureId !== FEATURE || !runId || !input || !readInjected) return open("Missing the link row, run or mouse input")
+  if (featureId !== FEATURE || !runId || !input || !readInjected)
+    return open("Missing the link row, run or mouse input")
 
   const key = runId.slice(0, 10)
   const address = (step: string) => `https://example.com/${key}${step}`
@@ -76,7 +112,9 @@ export async function readLinuxLinks(
   const focused = async () => (await command("xdotool", ["getwindowfocus"])).toString().trim()
   if ((await opened()).length !== 0) return open("Link recorder was not empty before the first click")
 
-  const portal = route.checksPortal ? await checkDesktopPortal(options.dbusSessionBusAddress ?? process.env.DBUS_SESSION_BUS_ADDRESS) : undefined
+  const portal = route.checksPortal
+    ? await checkDesktopPortal(options.dbusSessionBusAddress ?? process.env.DBUS_SESSION_BUS_ADDRESS)
+    : undefined
   if (portal) detail.portal = portal
 
   // Locate cell + window geometry, then prove move and click land within one cell with mouse reports on.
@@ -94,30 +132,47 @@ export async function readLinuxLinks(
   if (window === "") return open("Focused window id was empty")
   const loc = shellNumbers((await command("xdotool", ["getmouselocation", "--shell"])).toString())
   const geo = shellNumbers((await command("xdotool", ["getwindowgeometry", "--shell", window])).toString())
-  if (loc.X === undefined || loc.Y === undefined || geo.X === undefined || geo.Y === undefined || !geo.WIDTH || !geo.HEIGHT) {
+  if (
+    loc.X === undefined ||
+    loc.Y === undefined ||
+    geo.X === undefined ||
+    geo.Y === undefined ||
+    !geo.WIDTH ||
+    !geo.HEIGHT
+  ) {
     return open("Pointer or window geometry was unreadable")
   }
   const [targetX, targetY] = [loc.X - geo.X, loc.Y - geo.Y]
   if (targetX < 0 || targetY < 0 || targetX >= geo.WIDTH || targetY >= geo.HEIGHT) {
     return open("Pointer location is outside the owned window")
   }
-  const [parkX, parkY] = [targetX <= 20 ? Math.max(1, geo.WIDTH - 4) : 4, targetY <= 20 ? Math.max(1, geo.HEIGHT - 4) : 4]
+  const [parkX, parkY] = [
+    targetX <= 20 ? Math.max(1, geo.WIDTH - 4) : 4,
+    targetY <= 20 ? Math.max(1, geo.HEIGHT - 4) : 4,
+  ]
 
   write("\x1b[?1002l\x1b[?1000h\x1b[?1003h\x1b[?1006h")
   let proofRaw = ""
   try {
     await command("xdotool", ["mousemove", "--window", window, String(parkX), String(parkY)])
-    proofRaw = (await readInjected(/\x1b\[<0;\d+;\d+m$/, 1000, async () => {
-      await command("xdotool", ["mousemove", "--window", window, String(targetX), String(targetY)])
-      await command("xdotool", ["click", "--window", "0", "--clearmodifiers", "1"])
-    })).raw
+    proofRaw = (
+      await readInjected(/\x1b\[<0;\d+;\d+m$/, 1000, async () => {
+        await command("xdotool", ["mousemove", "--window", window, String(targetX), String(targetY)])
+        await command("xdotool", ["click", "--window", "0", "--clearmodifiers", "1"])
+      })
+    ).raw
   } finally {
     write("\x1b[?1006l\x1b[?1003l\x1b[?1000l")
   }
   const lastMove = [...proofRaw.matchAll(/\x1b\[<35;(\d+);(\d+)[Mm]/g)].at(-1)
   const clickMatch = /\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m/.exec(proofRaw)
   if (!lastMove || !clickMatch) return open("Pointer move and click proof did not report SGR motion and click")
-  const [mCol, mRow, cCol, cRow] = [Number(lastMove[1]), Number(lastMove[2]), Number(clickMatch[1]), Number(clickMatch[2])]
+  const [mCol, mRow, cCol, cRow] = [
+    Number(lastMove[1]),
+    Number(lastMove[2]),
+    Number(clickMatch[1]),
+    Number(clickMatch[2]),
+  ]
   if (Math.abs(mCol - col) > 1 || Math.abs(mRow - row) > 1 || Math.abs(cCol - col) > 1 || Math.abs(cRow - row) > 1) {
     return open("Pointer move and click proof landed more than one cell off the target")
   }
@@ -127,7 +182,9 @@ export async function readLinuxLinks(
   let releaseFailed: string | undefined
   let cursorFailedAfterClick = false
   const finish = async (args: string[]) =>
-    command("xdotool", args).catch((e) => { releaseFailed ??= e instanceof Error ? e.message : String(e) })
+    command("xdotool", args).catch((e) => {
+      releaseFailed ??= e instanceof Error ? e.message : String(e)
+    })
 
   const click = async (step: string, text: string, width: number, before = "", after = "", waitMs = openSettleMs) => {
     write(`\x1b[${row};1H\x1b[2K\x1b[${row};${Math.max(1, col - width + 3)}H${before}${text}${after}`)
@@ -142,11 +199,19 @@ export async function readLinuxLinks(
     const clickStarted = now()
     try {
       // Without "--window 0": with it xdotool sends the click without the held Ctrl.
-      if (route.gesture === "ctrl-click") { await command("xdotool", ["keydown", "ctrl"]); ctrlDown = true }
+      if (route.gesture === "ctrl-click") {
+        await command("xdotool", ["keydown", "ctrl"])
+        ctrlDown = true
+      }
       await command("xdotool", ["mousemove", "--window", window, String(targetX), String(targetY)])
-      await command("xdotool", ["mousedown", "1"]); buttonDown = true
-      await command("xdotool", ["mouseup", "1"]); buttonDown = false
-      if (ctrlDown) { await command("xdotool", ["keyup", "ctrl"]); ctrlDown = false }
+      await command("xdotool", ["mousedown", "1"])
+      buttonDown = true
+      await command("xdotool", ["mouseup", "1"])
+      buttonDown = false
+      if (ctrlDown) {
+        await command("xdotool", ["keyup", "ctrl"])
+        ctrlDown = false
+      }
     } catch (err) {
       releaseFailed ??= err instanceof Error ? err.message : String(err)
     } finally {
@@ -162,7 +227,10 @@ export async function readLinuxLinks(
       waitedMs = Math.max(waitedMs + pollMs, now() - clickStarted)
     }
     await verify()
-    if (!(await source.queryCursorPosition())) { cursorFailedAfterClick = true; return null }
+    if (!(await source.queryCursorPosition())) {
+      cursorFailedAfterClick = true
+      return null
+    }
     const result = (await opened()).slice(seen).join("\n")
     const openMs = result !== "" ? Math.max(1, now() - clickStarted) : undefined
     if (openMs !== undefined) slowestOpenMs = Math.max(slowestOpenMs, openMs)
@@ -183,23 +251,29 @@ export async function readLinuxLinks(
   const last = await visible("f")
   if (releaseFailed) return open(`Failed to release pointer or modifier after link click: ${releaseFailed}`)
   if (cursorFailedAfterClick) return open("Terminal did not answer cursor position after the link click")
-  if (!first || !bare || !unknown || !target || !bareAgain || !last) return open("Terminal did not answer cursor position during the link steps")
+  if (!first || !bare || !unknown || !target || !bareAgain || !last)
+    return open("Terminal did not answer cursor position during the link steps")
   if (bareAgain.result !== "" || last.result !== address("f")) {
     return open("After the link, the word without one opened something or the visible address no longer opened")
   }
   const requiredNoWaitMs = Math.max(minNoWaitMs, slowestOpenMs * 3)
   detail.timing = { slowestOpenMs, waitedOnTargetMs: target.waitedMs, requiredNoWaitMs }
   if (target.result === "") {
-    if (portal?.active) return open("Ghostty session answers org.freedesktop.portal.Desktop, so an unopened link cannot prove No")
-    if (target.waitedMs < requiredNoWaitMs) return open("Wait after the OSC 8 click was shorter than max(3000 ms, 3 * slowestOpenMs)")
+    if (portal?.active)
+      return open("Ghostty session answers org.freedesktop.portal.Desktop, so an unopened link cannot prove No")
+    if (target.waitedMs < requiredNoWaitMs)
+      return open("Wait after the OSC 8 click was shorter than max(3000 ms, 3 * slowestOpenMs)")
     const recorderPath = join(dirname(recordPath), "link-recorder", "xdg-open")
     const probeUrl = address("direct")
     const beforeDirect = (await opened()).length
-    try { await command(recorderPath, [probeUrl]) } catch (error) {
+    try {
+      await command(recorderPath, [probeUrl])
+    } catch (error) {
       return open(`Direct link recorder self-test failed: ${error instanceof Error ? error.message : String(error)}`)
     }
     const directResult = (await opened()).slice(beforeDirect)
-    if (directResult.length !== 1 || directResult[0] !== probeUrl) return open("Direct link recorder self-test did not record its exact address")
+    if (directResult.length !== 1 || directResult[0] !== probeUrl)
+      return open("Direct link recorder self-test did not record its exact address")
     detail.directSelfTest = { recorderPath, url: probeUrl, ok: true }
   }
   return {
@@ -211,15 +285,4 @@ export async function readLinuxLinks(
     target: { before: bare.result, after: target.result, expected: address("d") },
     detail,
   }
-}
-
-export function readHerdrLinks(
-  featureId: string,
-  runId: string,
-  recordPath: string,
-  source: TermProbeSource,
-  write: (bytes: string) => void,
-  verify: () => Promise<void>,
-): Promise<AppSemanticReading> {
-  return readLinuxLinks(featureId, runId, recordPath, source, write, verify, { program: "herdr" })
 }
