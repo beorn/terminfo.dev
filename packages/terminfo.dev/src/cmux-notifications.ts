@@ -143,6 +143,41 @@ export function findUnexpectedNewWindow(
   return null
 }
 
+/** Parse the JXA window census output; a missing or empty window list while our window is open is unknown and throws. */
+export function parseMacOsNotificationWindowState(stdout: string): MacOsWindowCheck {
+  const parsed = JSON.parse(stdout.trim()) as {
+    frontmostPid?: unknown
+    windows?: unknown
+  }
+  if (!Array.isArray(parsed.windows)) {
+    throw new Error("macOS window check returned no window list (CGWindowListCopyWindowInfo failed); window state is unknown")
+  }
+  if (parsed.windows.length === 0) {
+    throw new Error("macOS window check returned an empty window list although our window is open; window state is unknown")
+  }
+  const visibleWindows: MacOsVisibleWindow[] = parsed.windows.map((entry) => {
+    const win = (entry ?? {}) as {
+      owner?: unknown
+      ownerPid?: unknown
+      windowNumber?: unknown
+      width?: unknown
+      height?: unknown
+    }
+    return {
+      owner: typeof win.owner === "string" ? win.owner : "",
+      ownerPid: typeof win.ownerPid === "number" ? win.ownerPid : null,
+      windowNumber: typeof win.windowNumber === "number" ? win.windowNumber : 0,
+      width: typeof win.width === "number" ? win.width : 0,
+      height: typeof win.height === "number" ? win.height : 0,
+    }
+  })
+  return {
+    frontmostPid: typeof parsed.frontmostPid === "number" ? parsed.frontmostPid : null,
+    promptOwner: detectMacOsNotificationPrompt(visibleWindows),
+    visibleWindows,
+  }
+}
+
 /** Read-only macOS check for frontmost app PID, visible windows (owner/number/size), and `UserNotificationCenter`. Never clicks. */
 export function readMacOsNotificationWindowState(): MacOsWindowCheck {
   if (process.platform !== "darwin") return { frontmostPid: null, promptOwner: null, visibleWindows: [] }
@@ -152,8 +187,10 @@ export function readMacOsNotificationWindowState(): MacOsWindowCheck {
     "var front = $.NSWorkspace.sharedWorkspace.frontmostApplication;",
     "var frontPid = front ? Number(front.processIdentifier) : null;",
     "var raw = $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID);",
-    "var wins = [];",
-    "if (raw) {",
+    "if (!raw) {",
+    "  JSON.stringify({ frontmostPid: frontPid, windows: null });",
+    "} else {",
+    "  var wins = [];",
     "  var count = Number($.CFArrayGetCount(raw));",
     "  for (var i = 0; i < count; i++) {",
     "    var dict = ObjC.castRefToObject($.CFArrayGetValueAtIndex(raw, i));",
@@ -171,8 +208,8 @@ export function readMacOsNotificationWindowState(): MacOsWindowCheck {
     "      height: height,",
     "    });",
     "  }",
+    "  JSON.stringify({ frontmostPid: frontPid, windows: wins });",
     "}",
-    "JSON.stringify({ frontmostPid: frontPid, windows: wins });",
   ].join("\n")
   const result = spawnSync("/usr/bin/osascript", ["-l", "JavaScript", "-e", script], {
     encoding: "utf8",
@@ -184,28 +221,7 @@ export function readMacOsNotificationWindowState(): MacOsWindowCheck {
       `macOS window check failed: ${result.error?.message ?? result.signal ?? `exit ${String(result.status)}`} ${textOf(result.stderr).trim()}`,
     )
   }
-  const parsed = JSON.parse(textOf(result.stdout).trim()) as {
-    frontmostPid?: unknown
-    windows?: Array<{
-      owner?: unknown
-      ownerPid?: unknown
-      windowNumber?: unknown
-      width?: unknown
-      height?: unknown
-    }>
-  }
-  const visibleWindows: MacOsVisibleWindow[] = (parsed.windows ?? []).map((win) => ({
-    owner: typeof win.owner === "string" ? win.owner : "",
-    ownerPid: typeof win.ownerPid === "number" ? win.ownerPid : null,
-    windowNumber: typeof win.windowNumber === "number" ? win.windowNumber : 0,
-    width: typeof win.width === "number" ? win.width : 0,
-    height: typeof win.height === "number" ? win.height : 0,
-  }))
-  return {
-    frontmostPid: typeof parsed.frontmostPid === "number" ? parsed.frontmostPid : null,
-    promptOwner: detectMacOsNotificationPrompt(visibleWindows),
-    visibleWindows,
-  }
+  return parseMacOsNotificationWindowState(textOf(result.stdout))
 }
 
 const NOTIFICATION_FIELDS: readonly CmuxNotificationTextField[] = ["title", "subtitle", "body"]

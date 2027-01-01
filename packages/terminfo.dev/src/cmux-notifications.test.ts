@@ -16,6 +16,7 @@ import {
   findUnexpectedNewWindow,
   lookAtCmuxNotifications,
   parseCmuxNotificationList,
+  parseMacOsNotificationWindowState,
   type MacOsVisibleWindow,
   type MacOsWindowCheck,
 } from "./cmux-notifications.ts"
@@ -944,5 +945,29 @@ describe("lookAtCmuxNotifications", () => {
     for (const key of ["99", "99-title-body", "99-doc-3part", "99-doc-simple", "777"] as const) {
       expect(reading.steps[key].postArrivalCooldownMs).toBeGreaterThanOrEqual(2000)
     }
+  })
+
+  test("repair (c): parseMacOsNotificationWindowState throws on null, missing, or empty window list (and cmux stays unavailable)", async () => {
+    expect(() => parseMacOsNotificationWindowState(JSON.stringify({ frontmostPid: 4242, windows: null }))).toThrow(
+      /no window list/i,
+    )
+    expect(() => parseMacOsNotificationWindowState(JSON.stringify({ frontmostPid: 4242 }))).toThrow(/no window list/i)
+    expect(() => parseMacOsNotificationWindowState(JSON.stringify({ frontmostPid: 4242, windows: [] }))).toThrow(
+      /empty window list/i,
+    )
+    const ok = parseMacOsNotificationWindowState(
+      JSON.stringify({
+        frontmostPid: 4242,
+        windows: [{ owner: "cmux", ownerPid: 4242, windowNumber: 42, width: 1000, height: 700 }],
+      }),
+    )
+    expect(ok.frontmostPid).toBe(4242)
+    expect(ok.visibleWindows).toHaveLength(1)
+
+    const fake = createFakeCmux({
+      windowCheck: () => parseMacOsNotificationWindowState(JSON.stringify({ frontmostPid: 4242, windows: [] })),
+    })
+    await expect(fake.run()).rejects.toThrow(/empty window list/i)
+    expect(fake.sentSequences).toHaveLength(0)
   })
 })

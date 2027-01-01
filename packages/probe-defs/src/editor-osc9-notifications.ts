@@ -8,16 +8,19 @@
  *    consecutive byte-identical whole-window frames (`noOtherWindow: true`).
  * 2. Opening control: send OSC 99 with own random text and `w=2500` auto-close (`ESC ] 99 ; i=...:w=2500 ; <text> ESC \`),
  *    verify CPR answers, wait until the message appears in the editor's OWN window (recording `openControlAppearMs`),
- *    and wait until the message closes BY THE EDITOR'S OWN TIMEOUT (baseline digest returns; nothing is clicked and
- *    no OSC 99 close command is sent). Missing appearance or failure to auto-close -> Open (`probe-todo`).
+ *    and wait until the message closes BY THE EDITOR'S OWN TIMEOUT — defined as two equal pictures in a row that differ
+ *    from the message picture (so a persistent bell dot in the status bar does not waste the run). That settled picture
+ *    becomes the new rest picture for everything after it, and the record notes whether it equals the first baseline.
+ *    Nothing is clicked and no OSC 99 close command is sent. Missing appearance or failure to settle -> Open (`probe-todo`).
  * 3. Target twice: send OSC 9 with own random text twice (first BEL `\x07`, second ST `\x1b\\`). After each, verify
  *    CPR answers and poll whole-window captures + macOS visible windows across `max(3000 ms, 3 * openControlAppearMs)`.
  *    - Any new macOS window (`NotificationCenter`, `UserNotificationCenter`, or app dialog) -> Open immediately.
- *    - Whole window changes during an OSC 9 wait (with opening control proven and CPR answered) -> Supported (Yes).
+ *    - Whole window changes from the rest picture during an OSC 9 wait -> Open ("The window changed after OSC 9. Look at
+ *      the picture.") with that picture stored; a Yes is never auto-graded from an arbitrary window change.
  * 4. Closing control: send OSC 99 with fresh own text once more, verify CPR answers, and confirm the message appears
- *    in the editor's own window (then best-effort wait for it to close on its own so the editor is left clean).
- *    - Both OSC 99 controls seen, opening control auto-closed before OSC 9, both OSC 9 sends left the whole window
- *      byte-identical across the full wait, all 4 CPRs answered, and zero new macOS windows -> Unsupported (No).
+ *    in the editor's own window (differs from the rest picture; then best-effort wait for it to close on its own).
+ *    - Both OSC 99 controls seen, opening control settled before OSC 9, both OSC 9 sends left the whole window
+ *      byte-identical to the rest picture across the full wait, all 4 CPRs answered, and zero new macOS windows -> Unsupported (No).
  */
 import { notTestedResult } from "./helpers.ts"
 import { beginCaptureLifecycle, captureStabilityPair, endCaptureLifecycle } from "./region-readback.ts"
@@ -75,6 +78,8 @@ export interface EditorOsc9SendSummary {
 
 export interface EditorOsc9NotificationReading {
   readonly baselineDigest: string
+  readonly restDigest?: string
+  readonly restMatchedInitialBaseline?: boolean
   readonly openControlAppearMs?: number
   readonly osc9WaitMs?: number
   readonly windowChecks: number
@@ -133,11 +138,15 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
   const retainedFrames: ObservationFrame[] = []
   let windowChecks = 0
   let baselineDigest = ""
+  let restDigest: string | undefined
+  let restMatchedInitialBaseline: boolean | undefined
   let openControlAppearMs: number | undefined
   let osc9WaitMs: number | undefined
 
   const makeReading = (unexpectedWindow?: EditorVisibleWindow | string): EditorOsc9NotificationReading => ({
     baselineDigest,
+    ...(restDigest !== undefined && { restDigest }),
+    ...(restMatchedInitialBaseline !== undefined && { restMatchedInitialBaseline }),
     ...(openControlAppearMs !== undefined && { openControlAppearMs }),
     ...(osc9WaitMs !== undefined && { osc9WaitMs }),
     windowChecks,
@@ -231,6 +240,7 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
     }
 
     let openShownFrame: ObservationFrame | undefined
+    let openShownDigest = ""
     let openPolls = 0
     for (;;) {
       const unexpected = await checkMacWindows()
@@ -250,6 +260,7 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
       if (shot.digest !== baselineDigest) {
         openControlAppearMs = Math.max(1, sourceNow(ctx) - openSentAt)
         openShownFrame = shot.frame
+        openShownDigest = shot.digest
         break
       }
       const elapsed = sourceNow(ctx) - openSentAt
@@ -269,8 +280,10 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
     retainedFrames.push(openShownFrame)
 
     // Wait for the opening OSC 99 message to disappear on its own (editor's own timeout — never click, never send p=close).
+    // Gone = two equal pictures in a row that differ from the message picture (a status-bar bell dot may remain).
     const closeWaitStart = sourceNow(ctx)
     let openGoneFrame: ObservationFrame | undefined
+    let prevGoneDigest: string | undefined
     let closePolls = 0
     for (;;) {
       const elapsed = sourceNow(ctx) - closeWaitStart
@@ -306,9 +319,15 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
         })
         return open(`Open: ${shot.opened}`, shot.opened)
       }
-      if (shot.digest === baselineDigest) {
+      if (shot.digest === openShownDigest) {
+        prevGoneDigest = undefined
+      } else if (prevGoneDigest !== undefined && shot.digest === prevGoneDigest) {
         openGoneFrame = shot.frame
+        restDigest = shot.digest
+        restMatchedInitialBaseline = restDigest === baselineDigest
         break
+      } else {
+        prevGoneDigest = shot.digest
       }
     }
     const openClosedElapsedMs = sourceNow(ctx) - closeWaitStart
@@ -321,7 +340,7 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
       closedElapsedMs: openClosedElapsedMs,
       polls: openPolls + closePolls,
     })
-    if (!openGoneFrame) {
+    if (!openGoneFrame || restDigest === undefined) {
       return open("Open: the opening OSC 99 control message did not close on its own before OSC 9")
     }
     retainedFrames.push(openGoneFrame)
@@ -333,7 +352,6 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
       { kind: "osc9-st", terminator: "\x1b\\", label: "second OSC 9 (ST)" },
     ]
     let osc9ShownFrame: ObservationFrame | undefined
-    let osc9ShownLabel: string | undefined
     let lastOsc9Frame: ObservationFrame | undefined
 
     for (const send of osc9Sends) {
@@ -382,10 +400,9 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
           return open(`Open: ${shot.opened}`, shot.opened)
         }
         lastFrame = shot.frame
-        if (shot.digest !== baselineDigest) {
+        if (shot.digest !== restDigest) {
           changed = true
           osc9ShownFrame = shot.frame
-          osc9ShownLabel = send.label
           break
         }
         const elapsed = sourceNow(ctx) - sentAt
@@ -413,37 +430,24 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
     })
 
     if (osc9ShownFrame) {
-      const note = `OSC 9 (${osc9ShownLabel}) showed a message inside the editor's own window after the opening OSC 99 control appeared and closed on its own.`
-      const observed = JSON.stringify({
-        baseline: frameEvidence(pair.second.frame),
-        open99Shown: frameEvidence(openShownFrame),
-        open99Gone: frameEvidence(openGoneFrame),
-        osc9Shown: frameEvidence(osc9ShownFrame),
-      })
+      const reason = "The window changed after OSC 9. Look at the picture."
       return {
-        pass: true,
-        note,
+        pass: false,
+        note: reason,
         response: JSON.stringify(makeReading()),
-        tests: [{ id: "criterion", status: "supported", reason: note }],
+        tests: [{ id: "criterion", status: "probe-todo", reason }],
         observation: {
-          outcome: "supported",
+          outcome: "inconclusive",
+          reason: "insufficient-evidence",
           assertionType: "screenshot",
           frames: retainedFrames,
           screenshotRef: osc9ShownFrame.ref,
-          note,
+          note: reason,
         },
-        assertions: [
-          {
-            assertionType: "screenshot",
-            kind: "positive",
-            expected: "OSC 9 shows a message inside the editor's own window like the OSC 99 control",
-            observed,
-          },
-        ],
       }
     }
 
-    // Step 3: Closing OSC 99 control (must appear in the editor's own window).
+    // Step 3: Closing OSC 99 control (must appear in the editor's own window — differ from restDigest).
     const closeToken = shortId()
     const closeSentAt = sourceNow(ctx)
     ctx.write(`\x1b]99;i=ti-close-${closeToken}:w=${EDITOR_OSC9_CONTROL_AUTOCLOSE_MS};terminfo-osc99-close-${closeToken}\x1b\\`)
@@ -453,6 +457,7 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
       return open("Open: cursor position was not answered after the closing OSC 99 control")
     }
     let closeShownFrame: ObservationFrame | undefined
+    let closeShownDigest = ""
     let closeAppearPolls = 0
     for (;;) {
       const unexpected = await checkMacWindows()
@@ -481,8 +486,9 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
         })
         return open(`Open: ${shot.opened}`, shot.opened)
       }
-      if (shot.digest !== baselineDigest) {
+      if (shot.digest !== restDigest) {
         closeShownFrame = shot.frame
+        closeShownDigest = shot.digest
         break
       }
       const elapsed = sourceNow(ctx) - closeSentAt
@@ -501,13 +507,20 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
     }
     retainedFrames.push(closeShownFrame)
 
-    // Best-effort wait for the closing OSC 99 control to auto-close so the next probe starts on a clean window.
+    // Best-effort wait for the closing OSC 99 control to settle on its own so the next probe starts on a clean window.
     const cleanupStart = sourceNow(ctx)
+    let prevCleanupDigest: string | undefined
     while (sourceNow(ctx) - cleanupStart < closeTimeoutMs) {
       await sleep(Math.min(pollIntervalMs, closeTimeoutMs - (sourceNow(ctx) - cleanupStart)))
       const cleanupShot = await shoot("control", "closing OSC 99 cleanup poll")
       if ("opened" in cleanupShot) break
-      if (cleanupShot.digest === baselineDigest) break
+      if (cleanupShot.digest === closeShownDigest) {
+        prevCleanupDigest = undefined
+      } else if (prevCleanupDigest !== undefined && cleanupShot.digest === prevCleanupDigest) {
+        break
+      } else {
+        prevCleanupDigest = cleanupShot.digest
+      }
     }
 
     const note =

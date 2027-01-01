@@ -48,6 +48,8 @@ interface EditorSimOptions {
   openControlAppearDelayMs?: number
   openControlAutoCloses?: boolean
   openControlCloseAfterMs?: number
+  openControlRestVisual?: string
+  openControlTransientOnly?: boolean
   osc9ShowsOn?: "none" | "first" | "second"
   closeControlShows?: boolean
   dropCprOnStep?: number // 1-indexed CPR drop (1=open99, 2=osc9-bel, 3=osc9-st, 4=close99)
@@ -75,6 +77,7 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
   let cprCount = 0
   let captureCount = 0
   let baselineUnstableTicks = 0
+  let closeFlickerTicks = 0
   const refBytes = new Map<string, Uint8Array>()
 
   const origWrite = process.stdout.write.bind(process.stdout)
@@ -118,23 +121,28 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
       if (!openControlShows) return "clean-editor-window"
       if (elapsed < openControlAppearDelayMs) return "clean-editor-window"
       if (openControlAutoCloses && elapsed >= openControlAppearDelayMs + openControlCloseAfterMs) {
-        return "clean-editor-window"
+        if (opts.openControlTransientOnly) {
+          closeFlickerTicks += 1
+          return `open99-flicker-${closeFlickerTicks}`
+        }
+        return opts.openControlRestVisual ?? "clean-editor-window"
       }
       return "osc99-open-toast-visible"
     }
+    const restVisual = opts.openControlRestVisual ?? "clean-editor-window"
     if (activePhase === "osc9-bel") {
-      return osc9ShowsOn === "first" && elapsed >= 100 ? "osc9-toast-visible" : "clean-editor-window"
+      return osc9ShowsOn === "first" && elapsed >= 100 ? "osc9-toast-visible" : restVisual
     }
     if (activePhase === "osc9-st") {
-      return osc9ShowsOn === "second" && elapsed >= 100 ? "osc9-toast-visible" : "clean-editor-window"
+      return osc9ShowsOn === "second" && elapsed >= 100 ? "osc9-toast-visible" : restVisual
     }
     if (activePhase === "close99") {
-      if (!closeControlShows) return "clean-editor-window"
-      if (elapsed < openControlAppearDelayMs) return "clean-editor-window"
-      if (elapsed >= openControlAppearDelayMs + openControlCloseAfterMs) return "clean-editor-window"
+      if (!closeControlShows) return restVisual
+      if (elapsed < openControlAppearDelayMs) return restVisual
+      if (elapsed >= openControlAppearDelayMs + openControlCloseAfterMs) return restVisual
       return "osc99-close-toast-visible"
     }
-    return "clean-editor-window"
+    return restVisual
   }
 
   const driver: EditorOsc9NotificationDriver = {
@@ -243,6 +251,8 @@ describe("VS Code and Cursor OSC 9 whole-window picture probe (#34529 Piece 80 p
 
       const reading = decodeReply(batch.rawReplies)
       expect(reading.osc9WaitMs).toBe(3000)
+      expect(reading.restMatchedInitialBaseline).toBe(true)
+      expect(reading.restDigest).toBe(reading.baselineDigest)
       expect(reading.steps.map((s: { kind: string }) => s.kind)).toEqual([
         "osc99-open",
         "osc9-bel",
@@ -336,14 +346,49 @@ describe("VS Code and Cursor OSC 9 whole-window picture probe (#34529 Piece 80 p
     expect(reading.steps[2].elapsedMs).toBeGreaterThanOrEqual(reading.osc9WaitMs)
   })
 
-  test("grades Supported (Yes) when OSC 9 shows a message inside the editor window after opening control closed", async () => {
-    const { batch, row } = await runEditorOsc9({ osc9ShowsOn: "first" })
-    expect(row.status).toBe("supported")
-    const obs = batch.observations.find((o) => o.featureId === "extensions.notifications")!
-    expect(obs.outcome).toBe("supported")
-    expect(obs.assertionType).toBe("screenshot")
-    const second = await runEditorOsc9({ osc9ShowsOn: "second" })
-    expect(second.row.status).toBe("supported")
+  test("repair (a): window changing after OSC 9 stays Open with the picture stored, never auto-grades Yes", async () => {
+    for (const which of ["first", "second"] as const) {
+      const { batch, row } = await runEditorOsc9({ osc9ShowsOn: which })
+      expect(row.status).toBe("probe-todo")
+      expect(row.tests[0]?.reason).toBe("The window changed after OSC 9. Look at the picture.")
+      const obs = batch.observations.find((o) => o.featureId === "extensions.notifications")!
+      expect(obs.outcome).toBe("inconclusive")
+      expect(obs.assertionType).toBe("screenshot")
+      expect(obs.note).toBe("The window changed after OSC 9. Look at the picture.")
+      expect(obs.screenshotRef).toBeTruthy()
+      expect(obs.frames?.some((frame) => frame.ref === obs.screenshotRef && frame.role === "target")).toBe(true)
+      const parsedObs = parseObservation(
+        JSON.parse(JSON.stringify(obs)),
+        "run.json",
+        new Set(["extensions.notifications"]),
+        batch.rawReplies,
+        JSON.parse(JSON.stringify(batch.assertions.filter((a) => a.featureId === "extensions.notifications"))),
+        batch.screenshotRefs,
+      )
+      expect(parsedObs.outcome).toBe("inconclusive")
+      expect(parsedObs.screenshotRef).toBe(obs.screenshotRef)
+    }
+  })
+
+  test("repair (b): opening OSC 99 gone = two equal frames differing from the message picture (keeps bell-dot rest picture and records restMatchedInitialBaseline)", async () => {
+    const { batch, row } = await runEditorOsc9({
+      openControlRestVisual: "clean-editor-window-with-bell-dot",
+    })
+    expect(row.status).toBe("unsupported")
+    const reading = decodeReply(batch.rawReplies)
+    expect(reading.restMatchedInitialBaseline).toBe(false)
+    expect(reading.restDigest).toBeTruthy()
+    expect(reading.restDigest).not.toBe(reading.baselineDigest)
+    expect(reading.steps.map((s: { kind: string }) => s.kind)).toEqual([
+      "osc99-open",
+      "osc9-bel",
+      "osc9-st",
+      "osc99-close",
+    ])
+    // A changing stream that never produces two equal frames in a row is NOT considered gone.
+    const transient = await runEditorOsc9({ openControlTransientOnly: true })
+    expect(transient.row.status).toBe("probe-todo")
+    expect(transient.row.tests[0]?.reason).toContain("did not close on its own")
   })
 
   test("stays Open (probe-todo) when any control or safeguard fails", async () => {
