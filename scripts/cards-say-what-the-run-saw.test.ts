@@ -3896,3 +3896,97 @@ describe("Piece 83 Point 3: extensions.osc8 by windows-osc8-link.ts (#34529)", (
     expect(() => evidenceFacts(makeStored("supported", { ...graderYes, hits: ["/other"] }))).toThrow()
   })
 })
+
+describe("Piece 83 Point 4: device.decrqss for vterm.js (#34529)", () => {
+  // Exact 5 replies + writes produced by decrqssFacilityProbe (packages/probe-defs/src/device.ts, acfc8ebe17).
+  const vtermReplies =
+    '\x1bP0$r\x1b\\\x1b[?62;4c\x1bP0$r\x1b\\\x1b[?62;4c\x1bP1$r62;1"p\x1b\\\x1b[?62;4c\x1bP1$r62;1"p\x1b\\\x1b[?62;4c\x1bP0$r\x1b\\\x1b[?62;4c'
+  const writes = [
+    "\x1b[0m\x1b[1m",
+    "\x1bP$qm\x1b\\",
+    "\x1b[0m",
+    "\x1b[3;6r",
+    "\x1bP$qr\x1b\\",
+    "\x1b[r",
+    '\x1bP$q"p\x1b\\',
+    '\x1b[63;1"p',
+    '\x1bP$q"p\x1b\\',
+    '\x1b[62;1"p',
+    "\x1b[6 q",
+    "\x1bP$q q\x1b\\",
+    "\x1b[0 q",
+  ]
+  const assertions = [
+    {
+      kind: "negative" as const,
+      expected: "complete DECRQSS status 1 DECSCUSR reply ending SP q and ST",
+      observed: "\x1bP0$r\x1b\\",
+    },
+  ]
+
+  it("reads the vterm.js DECRQSS No card in {who} form, keeps Expected, and shows each question with its refusal/reply", () => {
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "device.decrqss",
+      featureName: "Request status string (DECRQSS)",
+      subjectKind: "lib",
+      shortSubjectName: "vterm.js",
+      assertionType: "query_reply",
+      parserState: vtermReplies,
+      exchange: { writes, assertions },
+    })
+    expect(model.expected?.words).toBe("The library answers with the current setting")
+    expect(model.received?.words).toBe(
+      "The library answers that it can't report these settings. The only one it reports never changes",
+    )
+    expect(model.verdict?.text).toBe(
+      "The library answers that it can't report these settings. The only one it reports never changes.",
+    )
+    expect(model.received?.code).toBe("ESC P 0 $ r ESC \\")
+    const asked = model.steps.filter((s) => /^ESC P \$ q /.test(s.fullCode ?? s.code))
+    expect(asked.map((s) => [s.words, s.note, s.result])).toEqual([
+      ["Ask for the current text style", "Refused (ESC P 0 $ r ESC \\)", undefined],
+      ["Ask for the scroll region", "Refused (ESC P 0 $ r ESC \\)", undefined],
+      ["Ask for the conformance level", 'Answered ESC P 1 $ r 62;1 " p ESC \\', undefined],
+      ["Ask for the conformance level", 'Still answered ESC P 1 $ r 62;1 " p ESC \\', undefined],
+      ["Ask for the cursor shape", "Refused (ESC P 0 $ r ESC \\)", "fail"],
+    ])
+  })
+
+  it("uses {who} ('The terminal') for app runs and refuses to fire if DECSCL changed", () => {
+    const appModel = buildCardModel({
+      status: "unsupported",
+      featureId: "device.decrqss",
+      featureName: "Request status string (DECRQSS)",
+      subjectKind: "app",
+      shortSubjectName: "Example",
+      assertionType: "query_reply",
+      exchange: {
+        events: [
+          { kind: "query", sequence: "\x1bP$qm\x1b\\", reason: "reply", match: ["\x1bP0$r\x1b\\"] },
+          { kind: "query", sequence: "\x1bP$qr\x1b\\", reason: "reply", match: ["\x1bP0$r\x1b\\"] },
+          { kind: "query", sequence: '\x1bP$q"p\x1b\\', reason: "reply", match: ['\x1bP1$r62;1"p\x1b\\'] },
+          { kind: "query", sequence: '\x1bP$q"p\x1b\\', reason: "reply", match: ['\x1bP1$r62;1"p\x1b\\'] },
+          { kind: "query", sequence: "\x1bP$q q\x1b\\", reason: "reply", match: ["\x1bP0$r\x1b\\"] },
+        ],
+        assertions,
+      },
+    })
+    expect(appModel.received?.words).toBe(
+      "The terminal answers that it can't report these settings. The only one it reports never changes",
+    )
+
+    const changedLevel = vtermReplies.replace('62;1"p\x1b\\\x1b[?62;4c\x1bP1$r62;1"p', '62;1"p\x1b\\\x1b[?62;4c\x1bP1$r63;1"p')
+    const notConstant = buildCardModel({
+      status: "unsupported",
+      featureId: "device.decrqss",
+      featureName: "Request status string (DECRQSS)",
+      subjectKind: "lib",
+      shortSubjectName: "vterm.js",
+      assertionType: "query_reply",
+      parserState: changedLevel,
+      exchange: { writes, assertions },
+    })
+    expect(notConstant.received?.words).not.toContain("never changes")
+  })
+})

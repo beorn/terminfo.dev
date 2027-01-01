@@ -1249,7 +1249,11 @@ export function explainSentCommand(
   if (/^\x1b\[>[0-9;]*u$/.test(raw)) return { words: "Turn on Kitty keyboard flags", fallback: false }
   if (/^\x1b\[<[0-9]*u$/.test(raw)) return { words: POP_KITTY_FLAGS, fallback: false }
   if (/^\x1bP\$qm(?:\x1b\\)?$/.test(raw)) return { words: "Ask for the current text style", fallback: false }
+  if (/^\x1bP\$qr(?:\x1b\\)?$/.test(raw)) return { words: "Ask for the scroll region", fallback: false }
+  if (/^\x1bP\$q"p(?:\x1b\\)?$/.test(raw)) return { words: "Ask for the conformance level", fallback: false }
+  if (/^\x1bP\$q q(?:\x1b\\)?$/.test(raw)) return { words: "Ask for the cursor shape", fallback: false }
   if (/^\x1bP\$q/.test(raw)) return { words: "Ask for a current setting (DECRQSS)", fallback: false }
+  if (/^\x1b\[\d+(?:;\d+)*"p$/.test(raw)) return { words: "Set conformance level", fallback: false }
   if (/^\x1bP\+q/.test(raw)) return { words: "Ask for a terminfo value", fallback: false }
   if (/^\x1bP\+Q/.test(raw)) {
     // Two questions with the same words, and only the first is answered by the example beside them (page review of Dec 28).
@@ -10156,6 +10160,58 @@ export function libraryMouseModeIsSaid(
   }
 }
 
+/**
+ * #34529 Piece 83.4 (vterm.js DECRQSS): all three changeable settings (SGR, DECSTBM, DECSCUSR) refused with 0$r
+ * and the only answered setting (DECSCL) stayed the exact same reply after a change attempt.
+ * Keeps Expected unchanged, sets Actual/Verdict in {who} form, and marks each question step with its refusal/reply.
+ */
+function decrqssConstantLevelNamesItsFailure(model: CardModel, input: BuildCardInput): CardModel {
+  if (input.featureId !== "device.decrqss" || !model.measured || model.verdict?.tone !== "no") return model
+  const rawReplies =
+    typeof input.parserState === "string"
+      ? input.parserState
+      : (input.exchange?.events ?? [])
+          .filter((e) => e.kind === "query" && typeof e.match?.[0] === "string")
+          .map((e) => e.match![0])
+          .join("")
+  const frames = [...rawReplies.matchAll(/\x1bP[01]\$r[^\x1b]*\x1b\\/g)].map((m) => m[0])
+  if (frames.length !== 5) return model
+  const [f0, f1, f2, f3, f4] = frames as [string, string, string, string, string]
+  const refusal = "\x1bP0$r\x1b\\"
+  const levelRe = /^\x1bP1\$r\d+;\d+"p\x1b\\$/
+  if (f0 !== refusal || f1 !== refusal || f4 !== refusal || !levelRe.test(f2) || f3 !== f2) return model
+
+  const who = input.subjectKind === "lib" ? "The library" : input.subjectKind === "mux" ? "The multiplexer" : "The terminal"
+  const said = `${who} answers that it can't report these settings. The only one it reports never changes`
+  const levelFormatted = formatControlBytes(f2)
+  const stepNotes = [
+    "Refused (ESC P 0 $ r ESC \\)",
+    "Refused (ESC P 0 $ r ESC \\)",
+    `Answered ${levelFormatted}`,
+    `Still answered ${levelFormatted}`,
+    "Refused (ESC P 0 $ r ESC \\)",
+  ]
+  let qIdx = 0
+  const steps = model.steps.map((step) => {
+    const { result: _drop, ...clean } = step
+    const code = step.fullCode ?? step.code
+    if (/^ESC P \$ q /.test(code) && qIdx < stepNotes.length) {
+      const note = stepNotes[qIdx]!
+      const isLastRefusal = qIdx === 4
+      qIdx += 1
+      return { ...clean, note, ...(isLastRefusal ? { result: "fail" as const } : {}) }
+    }
+    return clean
+  })
+  return {
+    ...model,
+    steps,
+    received: { words: said, code: "ESC P 0 $ r ESC \\" },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
 export function buildCardModel(input: BuildCardInput): CardModel {
   const partWords = input.subjectKind === "lib" ? undefined : alternateScreenWords(input.featureId, input.captures)
   const card = buildCardModelInner(input, partWords)
@@ -10243,6 +10299,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => alwaysOffModeNamesItsAnswer(m, input.featureId, joined),
     (m) => sixelIdNamesItsReply(m, input.featureId, joined, input.subjectKind),
     (m) => da3AnsweredWithDa1NamesItsReply(m, input.featureId, input.traceEvidence ?? input.exchange?.evidence),
+    (m) => decrqssConstantLevelNamesItsFailure(m, input),
     (m) => modifyOtherKeysNamesItsPlainKey(m, input.featureId, pick('"ctrlA"')),
     (m) => tabNamesItsMissedStop(m, input.featureId, pick('"cell"'), input.subjectKind),
     (m) =>
