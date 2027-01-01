@@ -7262,9 +7262,7 @@ export function linkClicksAreShown(
   if (featureId !== "extensions.osc8") return model
   const clicked = evidence
     ?.map((line) =>
-      /^(Clicked|Double-clicked) \d+ places with (Ctrl|Cmd) held|^(Clicked) \d+ places with a plain left click/.exec(
-        line,
-      ),
+      /^(Clicked|Double-clicked) \d+ places with (Ctrl|Cmd) held|^(Clicked) \d+ places with no key held/.exec(line),
     )
     .find(Boolean)
   if (!clicked) return model

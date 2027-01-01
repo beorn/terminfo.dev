@@ -737,9 +737,9 @@ describe("a multiplexer's row decided by what happened, not by a reply (#34529)"
       })
 
     const alacrittyYes = said(linuxLink("supported", { gesture: "click", program: "alacritty" }))
-    expect(alacrittyYes[0]).toBe("Clicked 6 places with a plain left click; our test noted the address instead of opening a browser.")
+    expect(alacrittyYes[0]).toBe("Clicked 6 places with no key held; our test noted the address instead of opening a browser.")
     const alacrittyNo = said(linuxLink("unsupported", { gesture: "click", program: "alacritty" }))
-    expect(alacrittyNo[0]).toBe("Clicked 6 places with a plain left click; our test noted the address instead of opening a browser.")
+    expect(alacrittyNo[0]).toBe("Clicked 6 places with no key held; our test noted the address instead of opening a browser.")
     expect(alacrittyNo[1]).toBe("The word with the link opened nothing, while an address in plain sight was opened.")
 
     const find = ["\x1b[?1002l", "\x1b[?1000h", "\x1b[?1003h", "\x1b[?1006h", "\x1b[?1006l", "\x1b[?1003l", "\x1b[?1000l"]
@@ -754,8 +754,8 @@ describe("a multiplexer's row decided by what happened, not by a reply (#34529)"
         withheldReply: false,
       },
     } as never)
-    expect(model.expected?.words).toBe("The link opens on a plain left click")
-    expect(model.received?.words).toBe("The link doesn’t open on a plain left click")
+    expect(model.expected?.words).toBe("The link opens when it's clicked")
+    expect(model.received?.words).toBe("The link doesn't open when it's clicked")
     expect(model.steps.map((step) => step.words)).toEqual([
       "Print text",
       "Click it",
@@ -769,6 +769,10 @@ describe("a multiplexer's row decided by what happened, not by a reply (#34529)"
     expect(ghosttyNo[0]).toBe("Clicked 6 places with Ctrl held; our test noted the address instead of opening a browser.")
 
     // Refusals for missing or failed controls.
+    expect(() => said(linuxLink("unsupported", { gesture: "ctrl-click", program: "ghostty" }))).toThrow(/portal/)
+    expect(() =>
+      said(linuxLink("unsupported", { gesture: "ctrl-click", program: "ghostty", portal: { checked: true } })),
+    ).toThrow(/portal/)
     expect(() => said(linuxLink("unsupported", { gesture: "ctrl-click", portal: { checked: true, active: true } }))).toThrow(/portal/)
     expect(() => said(linuxLink("unsupported", { gesture: "click", directSelfTest: { ok: false } }))).toThrow(/self-test/)
     expect(() =>

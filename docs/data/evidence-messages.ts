@@ -1802,7 +1802,12 @@ function linkClicks(stored: StoredEvidence): EvidenceFacts {
   const passed = stored.status === "supported"
   if (!passed && gesture !== undefined) {
     const portal = at(stored.callback, "detail.portal")
-    if (portal !== undefined && (at(portal, "checked") !== true || at(portal, "active") === true)) {
+    const program = at(stored.callback, "detail.program")
+    if (program === "ghostty") {
+      if (at(portal, "checked") !== true || at(portal, "active") !== false) {
+        fail(stored, "app-state", "Ghostty link No without a verified inactive desktop portal check")
+      }
+    } else if (portal !== undefined && (at(portal, "checked") !== true || at(portal, "active") === true)) {
       fail(stored, "app-state", "link No while a desktop portal was active or unchecked")
     }
     const timing = at(stored.callback, "detail.timing")
@@ -4197,7 +4202,7 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       ]
     }
     if (facts.read === "link-clicks") {
-      const how = facts.gesture === "click" ? "with a plain left click" : "with Ctrl held"
+      const how = facts.gesture === "click" ? "with no key held" : "with Ctrl held"
       return [
         `Clicked ${facts.clicks} places ${how}; our test noted the address instead of opening a browser.`,
         facts.opened

@@ -1549,10 +1549,10 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   ...(["ok", "no"] as const).map((on) => ({
     test: "extensions.osc8",
     on,
-    when: /Clicked \d+ places with a plain left click/,
-    expected: "The link opens on a plain left click",
-    yes: "The link opens on a plain left click",
-    no: "The link doesn’t open on a plain left click",
+    when: /Clicked \d+ places with no key held/,
+    expected: "The link opens when it's clicked",
+    yes: "The link opens when it's clicked",
+    no: "The link doesn't open when it's clicked",
     value: false as const,
   })),
   ...(["ok", "no"] as const).map((on) => ({
