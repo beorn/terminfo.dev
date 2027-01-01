@@ -9919,11 +9919,13 @@ export function runSentence(
   )
   if (!row) return model
   const who = side === "lib" ? "The library" : side === "mux" ? "The multiplexer" : "The terminal"
+  const fillWho = (text: string) =>
+    text.replace(/\{who\}/g, (_match, offset: number) => (offset === 0 ? who : who.toLowerCase()))
   const { code, fullCode, codeNote, differs, ...plain } = model.expected ?? { words: "" }
   const kept = { ...(code ? { code } : {}), ...(fullCode ? { fullCode } : {}), ...(codeNote ? { codeNote } : {}) }
   const { value, codeMuted, modeValue, ...seen } = model.received
   const own = tone === "ok" ? row.yes : typeof row.no === "function" ? row.no(seen.words) : row.no
-  const said = (own ?? seen.words).replace("{who}", who)
+  const said = fillWho(own ?? seen.words)
   return {
     ...model,
     ...(row.step ? { steps: moveMark(model.steps, row.step, tone === "ok" ? "pass" : "fail", row.stepAfter) } : {}),
@@ -9934,7 +9936,7 @@ export function runSentence(
             ...(row.expectedCode === undefined ? { ...kept, ...(differs ? { differs } : {}) } : {}),
             ...(row.expectedCode ? { code: row.expectedCode } : {}),
             ...(row.expectedNote ? { codeNote: row.expectedNote } : {}),
-            words: (row.expected ?? plain.words).replace("{who}", who),
+            words: fillWho(row.expected ?? plain.words),
           },
         }
       : {}),

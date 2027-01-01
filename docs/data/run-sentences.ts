@@ -613,6 +613,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     yes: "The library stores the message",
     value: false,
   },
+  // VS Code and Cursor whole-window OSC 9 vs OSC 99 notification proof (editor-osc9-notifications.ts, #34529 Piece 83.1).
+  {
+    test: "extensions.notifications",
+    check: /^OSC 9 shows a message inside the editor's own window like the OSC 99 controls$/,
+    on: "no",
+    expected: "A notification arrives",
+    no: "No message appears, although {who} shows one for OSC 99",
+    value: false,
+    step: /^ESC \]9;/,
+  },
   // Herdr clears the prompt when its pane gets narrower and keeps what comes after the mark (#34529).
   ...(["extensions.osc133-c", "extensions.osc633-c"] as const).map((test) => ({
     test,

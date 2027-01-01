@@ -3536,3 +3536,135 @@ describe("Piece 82 Point 9: modes.altscreen-1047 with retentionEmpties (#34529)"
     expect(evidenceSentences("modes.altscreen-1047", evidenceFacts(normal))[1]).not.toContain("Mode 47 empties")
   })
 })
+
+describe("Piece 83 Point 1: extensions.notifications in VS Code and Cursor (#34529)", () => {
+  // Exact callback output produced by editorOsc9NotificationResult (packages/probe-defs/src/editor-osc9-notifications.ts, 7839c87533).
+  const graderCallback = {
+    baselineDigest: "sha256:1c171e25d3fa4fb46e6936aa0ddcb6e8a81f569c2ebf26faff7478e139b44ff2",
+    restDigest: "sha256:1c171e25d3fa4fb46e6936aa0ddcb6e8a81f569c2ebf26faff7478e139b44ff2",
+    restMatchedInitialBaseline: true,
+    openControlAppearMs: 350,
+    osc9WaitMs: 3000,
+    closingControlWentAway: true,
+    windowChecks: 38,
+    steps: [
+      { elapsedMs: 350, kind: "osc99-open", cprAnswered: true, polls: 12, changed: true, closedOnItsOwn: true, closedElapsedMs: 2450 },
+      { elapsedMs: 3050, kind: "osc9-bel", cprAnswered: true, polls: 5, changed: false, waitTargetMs: 3000, longestGapMs: 850 },
+      { elapsedMs: 3050, kind: "osc9-st", cprAnswered: true, polls: 5, changed: false, waitTargetMs: 3000, longestGapMs: 850 },
+      { elapsedMs: 650, kind: "osc99-close", cprAnswered: true, polls: 3, changed: true },
+    ],
+  }
+
+  const makeStored = (callback: Record<string, unknown>) =>
+    ({
+      runId: "piece83-p1",
+      featureId: "extensions.notifications",
+      subjectKind: "term",
+      os: "macos",
+      status: "unsupported",
+      assertionType: "screenshot",
+      writes: [
+        "\x1b]99;i=ti-open-00000000:w=2500;terminfo-osc99-open-00000000\x1b\\",
+        "\x1b]9;terminfo-osc9-00000000\x07",
+        "\x1b]9;terminfo-osc9-00000000\x1b\\",
+        "\x1b]99;i=ti-close-00000000:w=2500;terminfo-osc99-close-00000000\x1b\\",
+      ],
+      queries: [],
+      frameKinds: ["pixels"],
+      exchangeExtra: {},
+      callback,
+      assertions: [
+        {
+          kind: "negative",
+          expected: "OSC 9 shows a message inside the editor's own window like the OSC 99 controls",
+          observed: "{}",
+        },
+      ],
+    }) as unknown as StoredEvidence
+
+  it("reads the editor OSC 9 No card with exact Expected, Actual and Evidence", () => {
+    const stored = makeStored(graderCallback)
+    const evidence = evidenceSentences("extensions.notifications", evidenceFacts(stored))
+    expect(evidence).toEqual([
+      "Sent one message with OSC 99, two with OSC 9 and one more with OSC 99, and compared pictures of the whole window.",
+      "Only the two OSC 99 messages appeared.",
+    ])
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.notifications",
+      featureName: "Desktop notifications (OSC 9)",
+      subjectKind: "app",
+      shortSubjectName: "VS Code",
+      assertionType: "screenshot",
+      traceEvidence: evidence,
+      exchange: {
+        events: [
+          { kind: "write", sequence: "\x1b]99;i=ti-open-00000000:w=2500;terminfo-osc99-open-00000000\x1b\\" },
+          { kind: "write", sequence: "\x1b]9;terminfo-osc9-00000000\x07" },
+          { kind: "write", sequence: "\x1b]9;terminfo-osc9-00000000\x1b\\" },
+          { kind: "write", sequence: "\x1b]99;i=ti-close-00000000:w=2500;terminfo-osc99-close-00000000\x1b\\" },
+        ],
+        assertions: [
+          {
+            kind: "negative",
+            expected: "OSC 9 shows a message inside the editor's own window like the OSC 99 controls",
+            observed: "{}",
+          },
+        ],
+      },
+    })
+    expect(model.expected?.words).toBe("A notification arrives")
+    expect(model.received?.words).toBe("No message appears, although the terminal shows one for OSC 99")
+    expect(model.verdict?.text).toBe("No message appears, although the terminal shows one for OSC 99.")
+    expect(model.steps.find((s) => s.result === "fail")?.code).toMatch(/^ESC \]9;/)
+  })
+
+  it("refuses unless all 4 CPRs answered, both OSC 99s changed, OSC 9s stayed unchanged with longestGapMs <= 2500, closingControlWentAway present, and no unexpected window", () => {
+    expect(() =>
+      evidenceFacts(
+        makeStored({
+          ...graderCallback,
+          steps: graderCallback.steps.map((s, i) => (i === 1 ? { ...s, cprAnswered: false } : s)),
+        }),
+      ),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(
+        makeStored({
+          ...graderCallback,
+          steps: graderCallback.steps.map((s, i) => (i === 3 ? { ...s, changed: false } : s)),
+        }),
+      ),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(
+        makeStored({
+          ...graderCallback,
+          steps: graderCallback.steps.map((s, i) => (i === 1 ? { ...s, changed: true } : s)),
+        }),
+      ),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(
+        makeStored({
+          ...graderCallback,
+          steps: graderCallback.steps.map((s, i) => (i === 2 ? { ...s, elapsedMs: 1500 } : s)),
+        }),
+      ),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(
+        makeStored({
+          ...graderCallback,
+          steps: graderCallback.steps.map((s, i) => (i === 1 ? { ...s, longestGapMs: 2501 } : s)),
+        }),
+      ),
+    ).toThrow()
+    const { closingControlWentAway: _omit, ...withoutClosing } = graderCallback
+    expect(() => evidenceFacts(makeStored(withoutClosing))).toThrow()
+    expect(() => evidenceFacts(makeStored({ ...graderCallback, closingControlWentAway: false }))).toThrow()
+    expect(() =>
+      evidenceFacts(makeStored({ ...graderCallback, unexpectedWindow: { owner: "NotificationCenter", windowNumber: 7 } })),
+    ).toThrow()
+  })
+})

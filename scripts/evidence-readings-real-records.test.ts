@@ -311,6 +311,7 @@ const WAITS_FOR_PLACEMENT: Readonly<Record<string, string>> = {
   "app-state:herdr-progress": "piece43 #16 (Herdr extensions.osc9-progress)",
   "app-state:mux-viewport-hold": "piece43 #12–15 (tmux, Screen, Zellij, Herdr scrollback.viewport-hold-output)",
   "app-state:outer-decsclm": "piece8 runs 150–155 (Zellij, tmux, Herdr modes.decsclm)",
+  "app-state:editor-osc9": "next VS Code and Cursor macOS extensions.notifications runs (editor-osc9-notifications.ts)",
   "app-state:win-sync-output": "next Windows console mode 2026 run (from 1bae72a50b)",
   "reply-failure": "stored run with ReplyFailureEvidence on an assertion",
 }

@@ -218,6 +218,8 @@ export type EvidenceFacts =
       control: string
       titleSetting?: string
     }
+  /** VS Code / Cursor whole-window picture proof for extensions.notifications (OSC 9 vs OSC 99) (#34529 Piece 83.1). */
+  | { kind: "app-state"; read: "editor-osc9" }
   | { kind: "app-state"; read: "wheel-erase" }
   | { kind: "app-state"; read: "color-reset-pictures"; back: boolean; madeUp: boolean }
   | { kind: "app-state"; read: "counted-alt-screen"; before: number; after: number }
@@ -2359,6 +2361,74 @@ function animationSourceRefusalReading(stored: StoredEvidence): EvidenceFacts | 
   return { kind: "app-state", read: "animation-source-refusal" }
 }
 
+/** Whole-window picture proof for VS Code / Cursor `extensions.notifications` (editor-osc9-notifications.ts, #34529 Piece 83.1). */
+function editorOsc9NotificationReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "extensions.notifications" || stored.status !== "unsupported") return undefined
+  const cb = stored.callback
+  if (!isRecord(cb)) return undefined
+  const steps = at(cb, "steps")
+  const hasOsc9Steps =
+    Array.isArray(steps) &&
+    steps.some((s) => typeof at(s, "kind") === "string" && /^osc9(?:9)?-/.test(String(at(s, "kind"))))
+  if (at(cb, "baselineDigest") === undefined && !hasOsc9Steps) return undefined
+
+  const refuse = (why: string): never => fail(stored, "app-state", `editor OSC 9 reading: ${why}`)
+  if (at(cb, "unexpectedWindow") !== undefined) refuse("unexpected window appeared")
+  if (!isDigest(at(cb, "baselineDigest")) || !isDigest(at(cb, "restDigest"))) {
+    refuse("missing baseline or rest window digest")
+  }
+  const osc9WaitMs = at(cb, "osc9WaitMs")
+  if (typeof osc9WaitMs !== "number" || !Number.isFinite(osc9WaitMs) || osc9WaitMs <= 0) {
+    refuse("missing OSC 9 wait duration")
+  }
+  if (at(cb, "closingControlWentAway") !== true) {
+    refuse("closing OSC 99 control did not go away on its own")
+  }
+  const expectedKinds = ["osc99-open", "osc9-bel", "osc9-st", "osc99-close"] as const
+  if (!Array.isArray(steps) || steps.length !== 4) refuse("expected four notification steps")
+  for (let i = 0; i < expectedKinds.length; i++) {
+    const step = steps[i]
+    const kind = expectedKinds[i]
+    if (!isRecord(step) || at(step, "kind") !== kind) refuse(`step ${i + 1} must be ${kind}`)
+    if (at(step, "cprAnswered") !== true) refuse(`step ${kind} did not answer cursor position`)
+    const changed = at(step, "changed")
+    if (kind === "osc99-open") {
+      if (changed !== true || at(step, "closedOnItsOwn") !== true) {
+        refuse("opening OSC 99 did not appear and close on its own")
+      }
+    } else if (kind === "osc99-close") {
+      if (changed !== true) refuse("closing OSC 99 did not appear")
+    } else {
+      const elapsedMs = at(step, "elapsedMs")
+      const waitTargetMs = at(step, "waitTargetMs")
+      const longestGapMs = at(step, "longestGapMs")
+      const polls = at(step, "polls")
+      if (changed !== false) refuse(`${kind} changed the window`)
+      if (
+        typeof waitTargetMs !== "number" ||
+        !Number.isFinite(waitTargetMs) ||
+        waitTargetMs < (osc9WaitMs as number) ||
+        typeof elapsedMs !== "number" ||
+        !Number.isFinite(elapsedMs) ||
+        elapsedMs < waitTargetMs ||
+        typeof polls !== "number" ||
+        polls < 1
+      ) {
+        refuse(`${kind} did not stay unchanged over its full waiting time`)
+      }
+      if (
+        typeof longestGapMs !== "number" ||
+        !Number.isFinite(longestGapMs) ||
+        longestGapMs < 0 ||
+        longestGapMs > 2500
+      ) {
+        refuse(`${kind} had a gap longer than 2500 ms between pictures`)
+      }
+    }
+  }
+  return { kind: "app-state", read: "editor-osc9" }
+}
+
 /** Whole-window progress-bar pictures across 37%, 73%, 37% replay, clears, and two controls (#34529). */
 function osc9ProgressPixelsReading(stored: StoredEvidence): EvidenceFacts | undefined {
   if (stored.featureId !== "extensions.osc9-progress" || stored.status !== "supported") return undefined
@@ -3481,6 +3551,8 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   if (animSource) return animSource
   const progressWindow = osc9ProgressPixelsReading(stored)
   if (progressWindow) return progressWindow
+  const editorOsc9 = editorOsc9NotificationReading(stored)
+  if (editorOsc9) return editorOsc9
   const xresNotSet = xtgetxresAllNotSetReading(stored)
   if (xresNotSet) return xresNotSet
   const bareRead = bareRecordReading(stored)
@@ -4230,6 +4302,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         facts.followed
           ? "The new tabs opened in the two folders we sent; before and after the made-up command, they stayed in the start folder."
           : "Every new tab stayed in the start folder, even though new tabs otherwise open in the active tab's folder.",
+      ]
+    }
+    if (facts.read === "editor-osc9") {
+      return [
+        "Sent one message with OSC 99, two with OSC 9 and one more with OSC 99, and compared pictures of the whole window.",
+        "Only the two OSC 99 messages appeared.",
       ]
     }
     if (facts.read === "mac-flash") {
