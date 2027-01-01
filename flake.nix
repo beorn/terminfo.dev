@@ -202,6 +202,19 @@
             </match>
           </fontconfig>
         '';
+        # Second fontconfig for text.wide.emoji-flags alone (#34529 Piece 86 B): the present fontconfig
+        # plus Noto Color Emoji from pinned nixpkgs as the LAST fallback. Default FONTCONFIG_FILE stays frameFontconfig.
+        frameFontconfigWithEmoji = pkgs.writeText "hh-frame-fonts-emoji.conf" ''
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+          <fontconfig>
+            <include ignore_missing="no">${frameFontconfig}</include>
+            <include ignore_missing="no">${pkgs.makeFontsConf { fontDirectories = [ pkgs.noto-fonts-color-emoji ]; }}</include>
+            <match target="pattern">
+              <edit name="family" mode="append_last" binding="weak"><string>Noto Color Emoji</string></edit>
+            </match>
+          </fontconfig>
+        '';
         kittyCurrentArchiveUrl = "https://github.com/kovidgoyal/kitty/releases/download/v0.51.1/kitty-0.51.1-x86_64.txz";
         kittyCurrentArchiveHash = "sha256-0wm+l48Bfb3MyuF10oEJL+/nyLxkR4+mIFgWBKsLU8A=";
         kittyBaselineArchiveUrl = "https://github.com/kovidgoyal/kitty/archive/refs/tags/v0.46.2.tar.gz";
@@ -391,6 +404,7 @@
               xprop
               dbus
               scrot
+              noto-fonts-color-emoji # Visible only via TERMINFO_EMOJI_FONTCONFIG on text.wide.emoji-flags alone (#34529 Piece 86 B).
               xtermCurrent # The owned focus helper (#33305) runs as a second X client; every image needs it, not only the xterm one.
             ];
           in
@@ -433,6 +447,8 @@
                   "TERMINFO_RUNNER=${runner}/index.js"
                   "HOME=/home/runner"
                   "FONTCONFIG_FILE=${frameFontconfig}"
+                  "TERMINFO_EMOJI_FONTCONFIG=${frameFontconfigWithEmoji}"
+                  "TERMINFO_EMOJI_FONT_VERSION=${pkgs.noto-fonts-color-emoji.version}"
                   "LIBGL_DRIVERS_PATH=${pkgs.mesa}/lib/dri"
                   "LD_LIBRARY_PATH=${pkgs.mesa}/lib"
                   "__GLX_VENDOR_LIBRARY_NAME=mesa"
@@ -552,6 +568,7 @@
               xprop
               dbus
               scrot
+              noto-fonts-color-emoji # Visible only via TERMINFO_EMOJI_FONTCONFIG on text.wide.emoji-flags alone (#34529 Piece 86 B).
               xtermCurrent # The owned focus helper (#33305) runs as a second X client; every image needs it, not only the xterm one.
             ] ++ [ pkgs.jetbrains-mono pkgs.harfbuzz.dev ];
           in
@@ -605,6 +622,8 @@
                   "TERMINFO_RUNNER=${runner}/index.js"
                   "HOME=/home/runner"
                   "FONTCONFIG_FILE=${frameFontconfig}"
+                  "TERMINFO_EMOJI_FONTCONFIG=${frameFontconfigWithEmoji}"
+                  "TERMINFO_EMOJI_FONT_VERSION=${pkgs.noto-fonts-color-emoji.version}"
                   "LIBGL_DRIVERS_PATH=${pkgs.mesa}/lib/dri"
                   # mesa first so the existing GLX path keeps resolving exactly as it does today;
                   # libglvnd only supplies the libEGL.so.1 dispatcher mesa does not carry.

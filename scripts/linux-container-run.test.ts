@@ -3229,3 +3229,141 @@ it("herdr mux arm configures zero-chrome full-window pane and focuses w1 before 
   }
   expect(arm).not.toContain("awk ")
 })
+
+// @failure Direct Alacritty or Ghostty runs lack the xdg-open link recorder on PATH for extensions.osc8, or unrelated runs install it (#34529 Piece 86).
+// @level l1
+// @consumer scripts/linux-container-run.sh direct link recorder setup.
+it("installs the xdg-open link recorder only for direct Alacritty and Ghostty runs that include extensions.osc8", () => {
+  const dir = mkdtempSync(join(tmpdir(), "link-recorder-"))
+  try {
+    const res = spawnSync(
+      "bash",
+      [
+        "-c",
+        `source "$1"
+        needs_direct_link_recorder alacritty "" '["extensions.osc8"]' && echo alacritty-osc8=yes
+        needs_direct_link_recorder ghostty "" null && echo ghostty-all=yes
+        needs_direct_link_recorder alacritty "" '["sgr.bold"]' || echo alacritty-other=no
+        needs_direct_link_recorder kitty "" '["extensions.osc8"]' || echo kitty=no
+        needs_direct_link_recorder alacritty tmux '["extensions.osc8"]' || echo mux=no
+        setup_link_recorder "$2"
+        printf 'record=%s\\n' "$TERMINFO_LINK_RECORD"
+        printf 'empty=%s\\n' "$(wc -c < "$TERMINFO_LINK_RECORD" | tr -d ' ')"
+        PATH="$2/link-recorder:$PATH" xdg-open "https://example.com/ok"
+        cat "$TERMINFO_LINK_RECORD"`,
+        "--",
+        launcher,
+        dir,
+      ],
+      { encoding: "utf8" },
+    )
+    expect(res.status).toBe(0)
+    expect(res.stdout).toBe(
+      [
+        "alacritty-osc8=yes",
+        "ghostty-all=yes",
+        "alacritty-other=no",
+        "kitty=no",
+        "mux=no",
+        `record=${dir}/opened-links.txt`,
+        "empty=0",
+        "https://example.com/ok",
+        "",
+      ].join("\n"),
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// @failure Noto Color Emoji leaks into unrelated runs or fails silently when fc-match cannot find it (#34529 Piece 86 B).
+// @level l1
+// @consumer scripts/linux-container-run.sh emoji fontconfig activation and flake.nix default FONTCONFIG_FILE.
+it("enables Noto Color Emoji fontconfig only for direct Kitty, xterm, and Alacritty runs selecting text.wide.emoji-flags alone", () => {
+  const dir = mkdtempSync(join(tmpdir(), "emoji-fontconfig-"))
+  const binDir = join(dir, "bin")
+  mkdirSync(binDir)
+  const fakeFont = join(dir, "NotoColorEmoji.ttf")
+  writeFileSync(fakeFont, "fake-ttf-bytes")
+  const emojiConf = join(dir, "emoji-fonts.conf")
+  writeFileSync(emojiConf, "<fontconfig/>")
+  const fakeFcMatch = join(binDir, "fc-match")
+  writeFileSync(
+    fakeFcMatch,
+    `#!/usr/bin/env bash
+if [[ "\${FAKE_FC_MISSING:-}" == 1 ]]; then
+  printf 'DejaVu Sans Mono|/fake/dejavu.ttf\\n'
+else
+  printf 'Noto Color Emoji|%s\\n' ${JSON.stringify(fakeFont)}
+fi
+`,
+  )
+  chmodSync(fakeFcMatch, 0o755)
+  try {
+    const res = spawnSync(
+      "bash",
+      [
+        "-c",
+        `source "$1"
+        for t in kitty xterm alacritty; do
+          needs_emoji_fontconfig "$t" "" '["text.wide.emoji-flags"]' && echo "$t-only=yes"
+        done
+        needs_emoji_fontconfig kitty "" '["text.wide.emoji-flags","sgr.bold"]' || echo two-rows=no
+        needs_emoji_fontconfig kitty "" null || echo all-rows=no
+        needs_emoji_fontconfig ghostty "" '["text.wide.emoji-flags"]' || echo ghostty=no
+        needs_emoji_fontconfig kitty tmux '["text.wide.emoji-flags"]' || echo mux=no
+        export PATH="$2:$PATH"
+        export TERMINFO_EMOJI_FONTCONFIG="$3"
+        export TERMINFO_EMOJI_FONT_VERSION="2.051"
+        activate_emoji_fontconfig "$4"
+        printf 'conf=%s\\n' "$FONTCONFIG_FILE"
+        jq -r '"\\(.family) \\(.version)"' "$4/emoji-font.json"`,
+        "--",
+        launcher,
+        binDir,
+        emojiConf,
+        dir,
+      ],
+      { encoding: "utf8" },
+    )
+    expect(res.status).toBe(0)
+    expect(res.stdout).toBe(
+      [
+        "kitty-only=yes",
+        "xterm-only=yes",
+        "alacritty-only=yes",
+        "two-rows=no",
+        "all-rows=no",
+        "ghostty=no",
+        "mux=no",
+        `conf=${emojiConf}`,
+        "Noto Color Emoji 2.051",
+        "",
+      ].join("\n"),
+    )
+    const fail = spawnSync(
+      "bash",
+      [
+        "-c",
+        `source "$1"
+        export PATH="$2:$PATH" FAKE_FC_MISSING=1 TERMINFO_EMOJI_FONTCONFIG="$3" TERMINFO_EMOJI_FONT_VERSION="2.051"
+        activate_emoji_fontconfig "$4"`,
+        "--",
+        launcher,
+        binDir,
+        emojiConf,
+        dir,
+      ],
+      { encoding: "utf8" },
+    )
+    expect(fail.status).toBe(2)
+    expect(fail.stderr).toContain("Noto Color Emoji not found")
+
+    const flake = readFileSync(join(dirname(launcher), "..", "flake.nix"), "utf8")
+    expect(flake).toContain('"FONTCONFIG_FILE=${frameFontconfig}"')
+    expect(flake).toContain('"TERMINFO_EMOJI_FONTCONFIG=${frameFontconfigWithEmoji}"')
+    expect(flake).toContain('mode="append_last" binding="weak"><string>Noto Color Emoji</string>')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

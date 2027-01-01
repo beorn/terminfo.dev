@@ -51,6 +51,7 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/clipboard-config.ts",
   "packages/terminfo.dev/src/darwin-clipboard.ts",
   "packages/terminfo.dev/src/linux-clipboard.ts",
+  "packages/terminfo.dev/src/linux-font-ligatures.ts",
   "packages/terminfo.dev/src/linux-selection-owner.ts",
   "packages/terminfo.dev/src/linux-notify-recorder.ts",
   "packages/terminfo.dev/src/linux-notification.ts",

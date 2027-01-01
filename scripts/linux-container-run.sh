@@ -81,7 +81,7 @@ prepare_font_control() {
   local output=$1 family=$2
   shift 2
   local font='' font_sha='' matched='' pin='' config='' version='' reason='' status=probe-todo proof_state=absent
-  local sample='!= -> => <= ==' args style styled_font
+  local usual_mono='' sample='!= -> => <= ==' args style styled_font
   mkdir -p "$output/font-source"
   : > "$output/font-on.json"
   : > "$output/font-off.json"
@@ -104,6 +104,10 @@ prepare_font_control() {
       styled_font=$(fc-match -f '%{file}\n' "$family:style=$style" 2>> "$output/font-control.stderr")
       ln -s "$(readlink -f "$styled_font")" "$output/font-source/${style// /-}.ttf"
     done
+    if [[ "$family" != 'DejaVu Sans Mono' ]]; then
+      usual_mono=$(fc-match -f '%{file}\n' 'DejaVu Sans Mono:style=Regular' 2>> "$output/font-control.stderr" || true)
+      [[ -z "$usual_mono" || ! -r "$usual_mono" ]] || usual_mono=$(readlink -f "$usual_mono")
+    fi
     config="$output/fontconfig.xml"
     printf '<fontconfig><dir>%s</dir><cachedir>%s</cachedir></fontconfig>\n' \
       "$output/font-source" "$output/font-cache" > "$config"
@@ -139,11 +143,13 @@ prepare_font_control() {
   if [[ -n "$reason" ]]; then printf '%s; font remains PROBE TODO, no typed review\n' "$reason" >&2; fi
   jq -n --arg status "$status" --arg reason "$reason" --arg proofState "$proof_state" --arg family "$family" --arg sample "$sample" \
     --arg path "$font" --arg sha "$font_sha" --arg pin "$pin" --arg config "$config" --arg matched "$matched" \
+    --arg usualMono "$usual_mono" \
     --argjson args "$args" --rawfile configBytes "$output/fontconfig.xml" \
     --arg version "$version" --rawfile on "$output/font-on.json" \
     --rawfile off "$output/font-off.json" --rawfile stderr "$output/font-control.stderr" '
     {control:"font control #32062",status:$status,reason:$reason,proofState:$proofState,
       requestedFamily:$family,face:$path,sample:$sample,source:{path:$path,sha256:$sha},
+      usualMono:(if $usualMono == "" then null else {family:"DejaVu Sans Mono",path:$usualMono} end),
       launch:{args:$args,path:$pin,fontconfig:$config,fontconfigBytes:$configBytes,matched:$matched},
       harfbuzz:{version:$version,featuresOn:"liga=1,calt=1",featuresOff:"liga=0,calt=0",on:$on,off:$off,stderr:$stderr}}
     ' > "$output/font.txt"
@@ -1265,6 +1271,63 @@ verify_container_identity() {
   }
 }
 
+needs_emoji_fontconfig() {
+  local target_id=$1
+  local mux_kind=${2:-}
+  local selected_ids=${3:-null}
+  [[ -z "$mux_kind" && ( "$target_id" == kitty || "$target_id" == xterm || "$target_id" == alacritty ) ]] || return 1
+  [[ "$selected_ids" == '["text.wide.emoji-flags"]' ]]
+}
+
+activate_emoji_fontconfig() {
+  local output=$1
+  local emoji_conf=${TERMINFO_EMOJI_FONTCONFIG:-}
+  local emoji_ver=${TERMINFO_EMOJI_FONT_VERSION:-}
+  [[ -n "$emoji_conf" && -r "$emoji_conf" ]] || {
+    echo "Emoji fontconfig is missing or unreadable: ${emoji_conf:-unset}" >&2
+    return 2
+  }
+  export FONTCONFIG_FILE="$emoji_conf"
+  local match_line family file sha
+  if ! match_line=$(fc-match -f '%{family}|%{file}\n' 'Noto Color Emoji' 2>"$output/emoji-font.stderr"); then
+    echo "fc-match failed for Noto Color Emoji under $FONTCONFIG_FILE" >&2
+    cat "$output/emoji-font.stderr" >&2
+    return 2
+  fi
+  family=${match_line%%|*}
+  file=${match_line#*|}
+  if [[ "$family" != *'Noto Color Emoji'* || -z "$file" || ! -r "$file" ]]; then
+    echo "Noto Color Emoji not found by fontconfig ($FONTCONFIG_FILE): got ${match_line:-empty}" >&2
+    return 2
+  fi
+  file=$(readlink -f "$file")
+  sha=$(sha256sum "$file" | cut -d ' ' -f 1)
+  jq -cn --arg family "$family" --arg version "$emoji_ver" --arg path "$file" --arg sha "$sha" --arg fontconfig "$FONTCONFIG_FILE" \
+    '{family:$family,version:$version,path:$path,sha256:$sha,fontconfig:$fontconfig}' > "$output/emoji-font.json"
+  export TERMINFO_EMOJI_FONT="$(cat "$output/emoji-font.json")"
+}
+
+needs_direct_link_recorder() {
+  local target_id=$1
+  local mux_kind=${2:-}
+  local selected_ids=${3:-null}
+  [[ -z "$mux_kind" && ( "$target_id" == alacritty || "$target_id" == ghostty ) ]] || return 1
+  [[ "$selected_ids" == null ]] || jq -e 'type == "array" and index("extensions.osc8") != null' <<<"$selected_ids" >/dev/null
+}
+
+setup_link_recorder() {
+  local dir=$1
+  export TERMINFO_LINK_RECORD="$dir/opened-links.txt"
+  mkdir -p -m 700 "$dir/link-recorder"
+  printf '#!%s\nprintf "%%s\\n" "$1" >> %q\n' "$(command -v bash)" "$TERMINFO_LINK_RECORD" \
+    > "$dir/link-recorder/xdg-open"
+  chmod 700 "$dir/link-recorder/xdg-open"
+  PATH="$dir/link-recorder:$PATH" xdg-open try && [[ "$(cat "$TERMINFO_LINK_RECORD")" == try ]] || {
+    echo "The link recorder does not run" >&2; return 2
+  }
+  : > "$TERMINFO_LINK_RECORD"
+}
+
 # The launcher uses this same function after Docker exits. Shell-level checks
 # can source it with owned temporary receipts without starting an image.
 if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
@@ -1358,15 +1421,7 @@ EOF
         # Herdr's client opens a Ctrl-clicked link with xdg-open. This recorder writes the address down and opens
         # nothing; only the client below finds it on its PATH. It stands beside the record: Docker lets nothing run
         # from the private HOME (noexec), so it is tried once here.
-        export TERMINFO_LINK_RECORD="$mux_output/opened-links.txt"
-        mkdir -m 700 "$mux_output/link-recorder"
-        printf '#!%s\nprintf "%%s\\n" "$1" >> %q\n' "$(command -v bash)" "$TERMINFO_LINK_RECORD" \
-          > "$mux_output/link-recorder/xdg-open"
-        chmod 700 "$mux_output/link-recorder/xdg-open"
-        PATH="$mux_output/link-recorder:$PATH" xdg-open try && [[ "$(cat "$TERMINFO_LINK_RECORD")" == try ]] || {
-          echo "The link recorder does not run" >&2; exit 2;
-        }
-        : > "$TERMINFO_LINK_RECORD"
+        setup_link_recorder "$mux_output" || exit 2
       fi
       unset TERM_PROGRAM TERM_PROGRAM_VERSION
       export XDG_CONFIG_HOME="$HOME/.config" HERDR_CONFIG_PATH="$mux_config"
@@ -1856,11 +1911,22 @@ if [[ "${1:-}" == "--inside" ]]; then
   # several numbers is refused by name. The line kept is the one parse_version reads, and the full
   # report stays in /out/executable-version.txt and in the app's own daemon log.
   executable_version=$(head -n 1 /out/executable-version.txt)
+  if needs_emoji_fontconfig "$target_id" "${TERMINFO_MUX_KIND:-}" "$selected_ids"; then
+    activate_emoji_fontconfig /out || exit 2
+    primary_font='JetBrains Mono'
+    [[ "$target_id" != xterm ]] || primary_font='DejaVu Sans Mono'
+    {
+      fc-match -f '%{family} | %{file}\n' "$primary_font"
+      jq -r '"emoji: \(.family) \(.version) | \(.path) (\(.sha256))"' /out/emoji-font.json
+    } > /out/font.txt
+  fi
+  if [[ -z "${TERMINFO_EMOJI_FONT:-}" ]]; then
   case "$target_id:${xterm_font:-}" in
     kitty:*|ghostty:*|alacritty:*|xterm:'JetBrains Mono')
       prepare_font_control /out 'JetBrains Mono' "${target_launch_args[@]}" ;;
     *) fc-match -f '%{family} | %{file}\n' 'DejaVu Sans Mono' > /out/font.txt ;;
   esac
+  fi
 
   xvfb_pid=
   focus_helper_pid=
@@ -2221,7 +2287,12 @@ if [[ "${1:-}" == "--inside" ]]; then
   fi
   unset TERM_FEATURES OSC7577_TOKEN
   export TERMINFO_TERM_FEATURES_LAUNCH="$TERMINFO_RUN_ID"
-  nice -n 10 "$target_binary" "${target_launch_args[@]}" "${target_clipboard_args[@]}" "${target_command_lead[@]}" \
+  link_recorder_dir=
+  if needs_direct_link_recorder "$target_id" "${TERMINFO_MUX_KIND:-}" "$selected_ids"; then
+    setup_link_recorder /out || exit 2
+    link_recorder_dir=/out/link-recorder
+  fi
+  PATH="${link_recorder_dir:+$link_recorder_dir:}$PATH" nice -n 10 "$target_binary" "${target_launch_args[@]}" "${target_clipboard_args[@]}" "${target_command_lead[@]}" \
     "${collector_command[@]}" >/out/daemon.log 2>&1 &
   daemon_pid=$!
   daemon_dir="$HOME/.terminfo-dev/daemons"

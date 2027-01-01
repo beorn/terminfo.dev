@@ -137,6 +137,7 @@ import {
 import { createDarwinFontLigatureVerifier, type DarwinFontLigatureVerifier } from "./darwin-font-ligatures.ts"
 import { createWindowsFontLigatureVerifier, type WindowsFontLigatureVerifier } from "./windows-fonts.ts"
 import { muxAttachmentConfigMatches, muxAttachmentVersionMatches } from "./disposable-receipt.ts"
+import { createLinuxXtermLigatureVerifier, parseLinuxXtermLigatureFont } from "./linux-font-ligatures.ts"
 import { createLinuxInput } from "./linux-input.ts"
 import {
   buildDarwinInputHelper,
@@ -3048,23 +3049,31 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               const sessionBus = terminal.os === "linux" ? readSessionBus() : undefined
               const fontVersion =
                 declarationVersion ?? declaredAppVersion(measuredTerminal.version, process.env.TERMINFO_TARGET_VERSION)
-              const qualifiedLigatureFont =
-                capture &&
-                provenancePath &&
-                !muxSubject &&
-                terminal.os === "linux" &&
-                (terminal.name === "alacritty" || terminal.name === "xterm") &&
-                fontVersion !== "unknown" &&
-                selectedIds.includes("extensions.font-ligatures")
-                  ? launchedLigatureFont(
-                      parseRunProvenance(
-                        provenanceSource,
-                        { ...appSubject, version: fontVersion },
-                        { probeHash, sourceRevision },
-                        provenancePath,
-                      )?.fixture.font,
-                    )
+              const linuxProvenanceFont =
+                capture && provenancePath && !muxSubject && terminal.os === "linux" && fontVersion !== "unknown"
+                  ? parseRunProvenance(
+                      provenanceSource,
+                      { ...appSubject, version: fontVersion },
+                      { probeHash, sourceRevision },
+                      provenancePath,
+                    )?.fixture.font
                   : undefined
+              const qualifiedLigatureFont =
+                linuxProvenanceFont &&
+                terminal.name === "alacritty" &&
+                selectedIds.includes("extensions.font-ligatures")
+                  ? launchedLigatureFont(linuxProvenanceFont)
+                  : undefined
+              const linuxXtermLigatureReceipt =
+                linuxProvenanceFont &&
+                terminal.name === "xterm" &&
+                selectedIds.length === 1 &&
+                selectedIds[0] === "extensions.font-ligatures"
+                  ? parseLinuxXtermLigatureFont(linuxProvenanceFont)
+                  : undefined
+              const linuxFontVerifier = linuxXtermLigatureReceipt
+                ? createLinuxXtermLigatureVerifier(linuxXtermLigatureReceipt)
+                : undefined
               const xtermBuildPreset =
                 !muxSubject && terminal.os === "linux" && measuredTerminal.name === "xterm"
                   ? process.env.TERMINFO_TARGET_PRESET
@@ -3528,6 +3537,23 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                         throw new Error(`No retained RGBA region for font fingerprint capture ${ref}`)
                       }
                       return windowsFontVerifier!.verify({
+                        rgba: region.rgba,
+                        stripWidth: region.width,
+                        cellWidth,
+                        cellHeight,
+                      })
+                    },
+                  },
+                }),
+                ...(linuxFontVerifier && {
+                  linuxLigatureFont: {
+                    family: linuxFontVerifier.fontFamily,
+                    verify: async ({ ref, cellWidth, cellHeight }) => {
+                      const region = getComparisonRegion(ref)
+                      if (!region) {
+                        throw new Error(`No retained RGBA region for font fingerprint capture ${ref}`)
+                      }
+                      return linuxFontVerifier!.verify({
                         rgba: region.rgba,
                         stripWidth: region.width,
                         cellWidth,

@@ -121,7 +121,7 @@ import {
   readGhosttyMarks,
   type CmuxSelectionDriver,
 } from "../ghostty-shell-marks.ts"
-import { readHerdrLinks } from "../herdr-links.ts"
+import { readLinuxLinks } from "../herdr-links.ts"
 import { readMacLinks, type MacLinkClickDriver } from "../mac-links.ts"
 import { readMacOsc0, readMacOsc1, type MacOsc0Driver, type MacOsc1Driver } from "../mac-titles.ts"
 import { readWarpNewTabOsc7, type WarpNewTabOsc7Options } from "../warp-osc7-new-tab.ts"
@@ -1342,13 +1342,20 @@ async function runProbeBatchInRun(
       readonly family: string
       readonly verify: NonNullable<TermProbeSource["verifyLigatureFont"]>
     }
+    /** Linux xterm ligature font setup + same-run "0gQ1&" shape verifier (#34529 Piece 86 C). */
+    linuxLigatureFont?: {
+      readonly family: string
+      readonly verify: NonNullable<TermProbeSource["verifyLigatureFont"]>
+    }
   } = {},
 ): Promise<ProbeBatch> {
   const out = options.out ?? process.stdout
   const { expected, selected } = selectAppProbes(
     options.ids,
     options.subject?.id,
-    options.macLinkClick !== undefined || options.windowsOsc8Link !== undefined,
+    options.macLinkClick !== undefined ||
+      options.windowsOsc8Link !== undefined ||
+      Boolean(process.env.TERMINFO_LINK_RECORD),
     options.macOsc1 !== undefined,
   )
   // #39690: wall-stopped rows' timing, re-serialized into collector.rowTiming whenever a row hits its wall.
@@ -2351,12 +2358,31 @@ async function runProbeBatchInRun(
       }
     }
     if (captureGeometry) probeSource.captureGeometry = captureGeometry
+    if (probe.id === "text.wide.emoji-flags" && process.env.TERMINFO_EMOJI_FONT) {
+      try {
+        const parsed = JSON.parse(process.env.TERMINFO_EMOJI_FONT) as Record<string, unknown>
+        if (typeof parsed.family === "string" && typeof parsed.version === "string") {
+          probeSource.emojiFont = {
+            family: parsed.family,
+            version: parsed.version,
+            ...(typeof parsed.path === "string" ? { path: parsed.path } : {}),
+            ...(typeof parsed.sha256 === "string" ? { sha256: parsed.sha256 } : {}),
+          }
+        }
+      } catch {
+        // Malformed env is ignored rather than fabricating a font receipt.
+      }
+    }
     if (probe.id === "extensions.font-ligatures" && ownsTerminal && options.qualifiedLigatureFont) {
       Object.assign(probeSource, { qualifiedLigatureFont: options.qualifiedLigatureFont })
     }
-    const ligatureVerifier = options.darwinLigatureFont ?? options.windowsLigatureFont
+    const ligatureVerifier = options.darwinLigatureFont ?? options.windowsLigatureFont ?? options.linuxLigatureFont
     if (probe.id === "extensions.font-ligatures" && ownsTerminal && ligatureVerifier) {
-      const proofKey = options.windowsLigatureFont ? "collector.windowsFontProof" : "collector.darwinFontProof"
+      const proofKey = options.windowsLigatureFont
+        ? "collector.windowsFontProof"
+        : options.linuxLigatureFont
+          ? "collector.linuxFontProof"
+          : "collector.darwinFontProof"
       probeSource.configuredLigatureFont = ligatureVerifier.family
       probeSource.verifyLigatureFont = async (args) => {
         const res = await ligatureVerifier.verify(args)
@@ -3023,21 +3049,23 @@ async function runProbeBatchInRun(
     }
     const linkRecord = process.env.TERMINFO_LINK_RECORD
     const linkProof = options.ownedTerminal?.muxAttachmentProof
-    if (
-      probe.id === "extensions.osc8" &&
-      linkRecord &&
-      verify &&
+    const linuxLinkProgram =
       options.subject?.kind === "mux" &&
       options.subject.id === "herdr" &&
       options.subject.version === "0.9.5" &&
       linkProof?.platform === "linux" &&
-      linkProof.mux === "herdr" &&
-      options.captureRunId
-    ) {
+      linkProof.mux === "herdr"
+        ? "herdr"
+        : isDirectLinuxApp && (options.subject?.id === "alacritty" || options.subject?.id === "ghostty")
+          ? options.subject.id
+          : undefined
+    if (probe.id === "extensions.osc8" && linkRecord && verify && linuxLinkProgram && options.captureRunId) {
       const { captureRunId } = options
       probeSource.readAppSemanticState = async (featureId, write) => {
         appSemanticRead = true
-        return readHerdrLinks(featureId, captureRunId, linkRecord, probeSource, write, verify)
+        return readLinuxLinks(featureId, captureRunId, linkRecord, probeSource, write, verify, {
+          program: linuxLinkProgram,
+        })
       }
     }
     if (probe.id === "extensions.osc8" && options.macLinkClick && options.captureRunId) {

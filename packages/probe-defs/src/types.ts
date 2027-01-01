@@ -2625,6 +2625,13 @@ export interface TermProbeSource {
   outerImageControl?: OuterImageControlRun
   /** In a multiplexer: the setting that lets the terminal around it follow that switch. Recorded, never a condition. */
   outerColorSchemeSetting?: string
+  /** Color emoji font verified via fc-match before launch for `text.wide.emoji-flags` (#34529 Piece 86 B). */
+  emojiFont?: {
+    readonly family: string
+    readonly version: string
+    readonly path?: string
+    readonly sha256?: string
+  }
   /**
    * The ligature-capable font configured in the setup for `extensions.font-ligatures` (#34529), always recorded
    * in the row's evidence even on a Yes (where the pair itself proves ligatures without a shape check).
