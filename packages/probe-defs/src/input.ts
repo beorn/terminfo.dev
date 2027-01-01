@@ -2146,7 +2146,7 @@ async function warpDualScreenMouse(ctx: TermProbeSource, kind: "drag" | "move"):
         }
         if (!fail) {
           ctx.write(modeOff)
-          record.normalScreen.off = (await capture("normal-screen mode-off gesture", gestureAct(0))) ?? ""
+          record.normalScreen.off = (await capture("normal-screen mode-off gesture", gestureAct(3))) ?? ""
         }
       }
     }

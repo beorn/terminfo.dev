@@ -260,6 +260,7 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
     let normalMoveCount = 0
     let posCalls = 0
     let rows = 24
+    let lastMove = ""
     const probe = [...inputProbes, ...modeProbes].find((one) => one.id === id)!
     const ctx = {
       kind: "live" as const,
@@ -293,6 +294,9 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
           received += key
         },
         injectMove: async (x: number, y: number) => {
+          // A move to the place the mouse already has is no movement, so no terminal could report it.
+          if (lastMove === `${x};${y}`) return
+          lastMove = `${x};${y}`
           const onAlt = modes.has("1049")
           const col = Math.floor(x / 8) + 1
           const row = Math.floor(y / 16) + 1
@@ -314,6 +318,7 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
           const onAlt = modes.has("1049")
           const endCol = opts.sameAltEnd ? 40 : dragCall % 2 === 0 ? 40 : 32
           dragCall += 1
+          lastMove = ""
           if (!(modes.has("1002") || modes.has("1003")) || !modes.has("1006")) {
             if ((onAlt && opts.modeOffLeak === "alt") || (!onAlt && opts.modeOffLeak === "normal")) {
               received += `\x1b[<32;30;12M`
