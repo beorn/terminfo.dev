@@ -142,7 +142,7 @@ function resolveMatrixCell(featureId, backendName) {
 <div v-if="p.categoryDescription" class="category-desc" v-html="p.categoryDescription"></div>
 
 <p class="category-meta">
-  {{ p.featureCount }} features {{ p.pageType === 'tag' ? 'that we list under this heading' : 'in this category' }}
+  {{ p.featureCount }} {{ Number(p.featureCount) === 1 ? 'feature' : 'features' }} {{ p.pageType === 'tag' ? 'that we list under this heading' : 'in this category' }}
   <span v-if="p.specUrl"> · <a :href="p.specUrl" target="_blank" rel="noopener">Specification ↗</a></span>
 </p>
 

@@ -40,8 +40,23 @@ export const NOT_SHOWN: Readonly<Record<string, readonly string[]>> = {
   ],
 }
 
+/** The single public display name for Cursor after its rename to Grok Build. */
+export const GROK_BUILD_LABEL = "Grok Build (formerly Cursor)"
+
+/** Public display label for a terminal catalog entry. */
+export const publicTerminalLabel = (id: string, label: string): string => (id === "cursor" ? GROK_BUILD_LABEL : label)
+
+const CURSOR_ABOUT_LINK = '<a href="/terminals/cursor" class="hover-link">Cursor</a>'
+const GROK_BUILD_ABOUT_LINK = `<a href="/terminals/cursor" class="hover-link">${GROK_BUILD_LABEL}</a>`
+
+/** A terminal's short description as the pages show it. */
+export const publicDescription = (slug: string, description: string): string =>
+  slug === "xterm-js" ? description.replace(/\bCursor\b/, GROK_BUILD_LABEL) : description
+
 /** An About text as the pages show it. */
-export const publicAbout = (body: string): string =>
-  Object.values(NOT_SHOWN)
+export const publicAbout = (body: string, slug?: string): string => {
+  const cleaned = Object.values(NOT_SHOWN)
     .flat()
     .reduce((text, sentence) => text.replace(sentence, ""), body)
+  return slug === "xterm-js" ? cleaned.replace(CURSOR_ABOUT_LINK, GROK_BUILD_ABOUT_LINK) : cleaned
+}

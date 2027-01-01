@@ -8,7 +8,13 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { loadFeatures, loadTerminals } from "@terminfo/catalog"
-import { NOT_SHOWN, publicAbout } from "../docs/data/public-about.ts"
+import {
+  GROK_BUILD_LABEL,
+  NOT_SHOWN,
+  publicAbout,
+  publicDescription,
+  publicTerminalLabel,
+} from "../docs/data/public-about.ts"
 import { withPublicNames } from "../docs/data/public-features.ts"
 
 const content = join(import.meta.dirname, "..", "content")
@@ -45,5 +51,16 @@ describe("what the pages leave out of the catalogue", () => {
   it("the catalogue itself keeps the old tags: they are part of the test's fingerprint", () => {
     const raw = JSON.parse(readFileSync(join(content, "features.json"), "utf8")) as Record<string, { tags?: string[] }>
     expect(raw["sgr.faint"]?.tags).toEqual(["ecma-48", "vt100"])
+  })
+
+  it("shows Grok Build (formerly Cursor) in xterm.js texts and terminal labels while keeping /terminals/cursor", () => {
+    const terminals = loadTerminals(content)
+    expect(publicTerminalLabel("cursor", terminals.cursor!.label)).toBe(GROK_BUILD_LABEL)
+    expect(publicTerminalLabel("kitty", terminals.kitty!.label)).toBe("Kitty")
+    const xtermDesc = publicDescription("xterm-js", terminals.xtermjs!.description)
+    expect(xtermDesc).toContain(GROK_BUILD_LABEL)
+    expect(xtermDesc).not.toMatch(/(?<!formerly )Cursor/)
+    const xtermBody = publicAbout(terminals.xtermjs!.body ?? "", "xterm-js")
+    expect(xtermBody).toContain(`<a href="/terminals/cursor" class="hover-link">${GROK_BUILD_LABEL}</a>`)
   })
 })

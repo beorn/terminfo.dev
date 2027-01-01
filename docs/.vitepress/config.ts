@@ -10,17 +10,21 @@ import { glossaryLinksPlugin } from "./plugins/glossary-links"
 import { loadFeatures, loadTerminals, type FeatureRecord, type TerminalRecord } from "@terminfo/catalog"
 import { loadCategories, orderedCategoryIds } from "../data/categories.ts"
 import { publicCommand, publicFeatures } from "../data/public-features.ts"
+import { publicTerminalLabel } from "../data/public-about.ts"
 import { comparisonRedirects } from "../data/comparison-routes"
 import { comparisons } from "../compare/[id].paths"
 import { loadProbes } from "../data/load-probes"
 import { displayOs } from "./theme/display-version"
+
+const featureWord = (count: string | number | undefined) => (Number(count) === 1 ? "feature" : "features")
+const differenceWord = (count: string | number | undefined) => (Number(count) === 1 ? "difference" : "differences")
 
 function appComparisonMetadata(params: Readonly<Record<string, string>>) {
   const title = `${params.pairTitle}: terminal feature differences${params.year ? ` (${params.year})` : ""}`
   if (params.highlightFeatures) {
     return {
       title,
-      description: `${params.pairTitle} on ${displayOs(params.termAOs)}: ${params.differ} observed feature differences, including ${params.highlightFeatures}.`,
+      description: `${params.pairTitle} on ${displayOs(params.termAOs)}: ${params.differ} observed feature ${differenceWord(params.differ)}, including ${params.highlightFeatures}.`,
     }
   }
   if (params.appSharedOs === "true") {
@@ -154,11 +158,11 @@ function buildSidebar() {
   const termMultiplexers: Array<{ text: string; link: string }> = []
 
   const seenSlugs = new Set<string>()
-  for (const entry of Object.values(terminalsData)) {
+  for (const [id, entry] of Object.entries(terminalsData)) {
     if (entry.historical || entry.unlisted) continue
     if (seenSlugs.has(entry.slug)) continue
     seenSlugs.add(entry.slug)
-    const item = { text: entry.label, link: `/terminals/${entry.slug}` }
+    const item = { text: publicTerminalLabel(id, entry.label), link: `/terminals/${entry.slug}` }
 
     if (entry.intermediary) {
       termMultiplexers.push(item)
@@ -538,7 +542,7 @@ export default async () => {
           } else if (params.jointConclusive === "0") {
             pageData.description = `${params.termALabel} (${params.termAKind}, ${params.termAOs}) and ${params.termBLabel} (${params.termBKind}, ${params.termBOs}): no shared features have a recorded Supported or Unsupported result from the same method.`
           } else {
-            pageData.description = `${params.termALabel} (${params.termAKind}, ${params.termAOs}) and ${params.termBLabel} (${params.termBKind}, ${params.termBOs}): ${params.differ} differences among ${params.jointConclusive} shared features with results from the same method.`
+            pageData.description = `${params.termALabel} (${params.termAKind}, ${params.termAOs}) and ${params.termBLabel} (${params.termBKind}, ${params.termBOs}): ${params.differ} ${differenceWord(params.differ)} among ${params.jointConclusive} shared ${featureWord(params.jointConclusive)} with results from the same method.`
           }
         } else if (rel.startsWith("terminals/")) {
           if (params.historical === "true") {
@@ -562,16 +566,16 @@ export default async () => {
           pageData.description = `Which terminal emulators support ${params.featureName}? Tested results for terminal apps, libraries and multiplexers.`
         } else if (rel.startsWith("framework/")) {
           pageData.title = `${params.label} \u2014 TUI Framework Terminal Compatibility`
-          pageData.description = `${params.label}: ${params.description} We recommend the ${params.baselineLabel} baseline (${params.featureCount} features).`
+          pageData.description = `${params.label}: ${params.description} We recommend the ${params.baselineLabel} baseline (${params.featureCount} ${featureWord(params.featureCount)}).`
         } else if (rel.startsWith("baseline/")) {
           pageData.title = `${params.label} Baseline \u2014 Terminal Feature Support`
-          pageData.description = `${params.label} Baseline: ${params.tagline}. ${params.featureCount} features \u2014 ${params.description?.slice(0, 120)}...`
+          pageData.description = `${params.label} Baseline: ${params.tagline}. ${params.featureCount} ${featureWord(params.featureCount)} \u2014 ${params.description?.slice(0, 120)}...`
         } else if (params.categoryName) {
           const type = params.pageType === "tag" ? "Standard" : "Category"
           pageData.title = `${params.categoryName} \u2014 Terminal Feature ${type}`
           pageData.description =
             stripHtml(params.categoryDescription) ||
-            `${params.categoryName}: ${params.featureCount} terminal features compared across backends.`
+            `${params.categoryName}: ${params.featureCount} terminal ${featureWord(params.featureCount)} compared across backends.`
         }
       }
 

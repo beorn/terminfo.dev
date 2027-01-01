@@ -103,7 +103,7 @@ const totalCategories = computed(() => activeCategories.value.length)
 
 # Terminal Features
 
-<p class="page-tagline">{{ totalFeatures }} features across {{ totalCategories }} categories </p>
+<p class="page-tagline">{{ totalFeatures }} {{ totalFeatures === 1 ? 'feature' : 'features' }} across {{ totalCategories }} categories </p>
 
 A program controls a terminal with **escape sequences**: bytes that start with `ESC` and that the terminal carries out instead of showing. `ESC [ 1 m`, for example, makes the next text bold. Other features need no command, such as wrapping a long line. The [glossary](/glossary) explains the short names.
 
@@ -132,7 +132,7 @@ A program controls a terminal with **escape sequences**: bytes that start with `
     <div class="category-header">
       <span class="category-icon">{{ categoryMeta[cat]?.icon ?? '📋' }}</span>
       <span class="category-name">{{ catLabel(cat) }}</span>
-      <span class="category-count">{{ featureCount(cat) }} features</span>
+      <span class="category-count">{{ featureCount(cat) }} {{ featureCount(cat) === 1 ? 'feature' : 'features' }}</span>
     </div>
     <p v-if="categoryMeta[cat]?.tagline" class="category-tagline">{{ categoryMeta[cat]?.tagline }}</p>
     <div v-if="topTerminals(cat).length > 0" class="category-top">

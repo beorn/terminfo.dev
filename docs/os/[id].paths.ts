@@ -2,6 +2,7 @@ import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadTerminals as loadTerminalCatalog } from "@terminfo/catalog"
 import { loadProbes, terminalSlug, loadPlatformsMeta } from "../data/load-probes"
+import { publicTerminalLabel } from "../data/public-about"
 import { platformSources, terminalSummary } from "../data/result-summary"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -24,7 +25,8 @@ export default {
           const summary = source ? terminalSummary(data.releaseBars[source]!, data.releaseCatalogIds) : undefined
           return {
             id,
-            label: term.label,
+            label:
+              (page && (data.meta[page]?.shortLabel ?? data.meta[page]?.label)) || publicTerminalLabel(id, term.label),
             slug: page ? terminalSlug(page, data.meta) : term.slug,
             url: term.url,
             measured: Boolean(summary?.tested),

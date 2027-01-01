@@ -26,6 +26,7 @@ import { selectedSiteWorkingRun, siteWorkingHistory, type WorkingContext, type W
 import { createBuildMetadata } from "../../scripts/build-metadata.ts"
 import { siteProbesPath } from "../../scripts/site-out.ts"
 import { publicFeatures } from "./public-features.ts"
+import { GROK_BUILD_LABEL, publicDescription } from "./public-about.ts"
 import { loadRunObservers, type RunObservers } from "./run-observers.ts"
 import { displayVersions } from "../.vitepress/theme/display-version.ts"
 import { measuredSourceRuns } from "./measured-sources.ts"
@@ -362,13 +363,17 @@ export async function loadFullProbes(
   if (projection.grokBuildVersion && catalog.cursor) {
     catalog.cursor = {
       ...catalog.cursor,
-      label: "Grok Build (formerly Cursor)",
+      label: GROK_BUILD_LABEL,
       description: "AI coding app with an integrated terminal.",
       body: "",
     }
   }
   for (const [id, terminal] of Object.entries(catalog)) {
-    meta[id] = { ...meta[id], ...terminal }
+    meta[id] = {
+      ...meta[id],
+      ...terminal,
+      ...(terminal.description && { description: publicDescription(terminal.slug, terminal.description) }),
+    }
   }
   const systemCounts = new Map<string, number>()
   const routeMeta = new Map<string, BackendMeta>()

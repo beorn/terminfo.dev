@@ -110,7 +110,9 @@ async function buildComparisons(library: boolean) {
       name: b.name,
       readout: terminalSummary(bar, data.releaseCatalogIds).text,
       routeKey: current.routeKey,
-      appLabel: subjectLabel(catalog, selected.subject.id, selected.subject.kind, catalog[selected.subject.id]?.label),
+      appLabel:
+        meta.shortLabel ??
+        subjectLabel(catalog, selected.subject.id, selected.subject.kind, catalog[selected.subject.id]?.label),
       slug,
       label: meta.label ?? b.name,
       description: meta.description ?? "",

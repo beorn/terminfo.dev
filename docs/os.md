@@ -16,7 +16,7 @@ outline: deep
   <div class="platform-header">
     <span class="platform-name">macOS</span>
   </div>
-  <p class="platform-desc">Ghostty, iTerm2, Terminal.app, Kitty, Warp, VS Code, Cursor, and more.</p>
+  <p class="platform-desc">Ghostty, iTerm2, Terminal.app, Kitty, Warp, VS Code, Grok Build (formerly Cursor), and more.</p>
 </a>
 
 <a class="platform-card" href="/os/linux">
