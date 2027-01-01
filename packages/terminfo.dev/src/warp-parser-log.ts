@@ -15,7 +15,7 @@
  *   Note: `app/src/terminal/model/blocks.rs:4061-4069` drops prompt markers while `state != BlockState::BeforeExecution`,
  *   so `Received prompt marker` is neither a Yes nor a No for `133 A/B/P` — those rows stay Open while recording
  *   what the log says.
- * - `crates/warp_terminal/src/model/ansi/mod.rs:821-1282` has no `b"440"`, `b"555"`, `b"633"`, or `b"7999"` arm,
+ * - `crates/warp_terminal/src/model/ansi/mod.rs:821-1282` has no `b"440"`, `b"555"`, `b"633"`, `b"5522"`, or `b"7999"` arm,
  *   so all of those fall through to `_ => unhandled(params)` at `:1281`.
  * - `crates/warp_logging/src/native.rs:600-632` initializes `env_logger` at `LevelFilter::Info`, overlays
  *   `RUST_LOG` via `parse_default_env()`, and writes to `stderr` when `CI` is set (or `~/Library/Logs/warp.log`

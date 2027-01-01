@@ -3805,13 +3805,15 @@ test("macos-measurement.yml gates Warp ANSI debug logging strictly and keeps its
       return { ...fields, stderr: res.stderr } as { SWITCH: string; DIR: string; PATH: string; stderr: string }
     }
 
-    // Enabled for Warp with a Piece 62 row; raw path is outside $OUT and removed by the EXIT trap.
-    const enabled = runSetup("warp", JSON.stringify(["extensions.osc133-c"]))
-    expect(enabled.SWITCH).toBe("RUST_LOG=warp_terminal::model::ansi=debug")
-    expect(enabled.PATH).toMatch(/warp-stderr\.log$/)
-    expect(enabled.PATH.startsWith(outDir)).toBe(false)
-    expect(existsSync(enabled.PATH)).toBe(false)
-    expect(existsSync(enabled.DIR)).toBe(false)
+    // Enabled for Warp with a Piece 62 row (or Piece 95 OSC 5522); raw path is outside $OUT and removed by the EXIT trap.
+    for (const id of ["extensions.osc133-c", "extensions.osc5522-clipboard"] as const) {
+      const enabled = runSetup("warp", JSON.stringify([id]))
+      expect(enabled.SWITCH, id).toBe("RUST_LOG=warp_terminal::model::ansi=debug")
+      expect(enabled.PATH, id).toMatch(/warp-stderr\.log$/)
+      expect(enabled.PATH.startsWith(outDir), id).toBe(false)
+      expect(existsSync(enabled.PATH), id).toBe(false)
+      expect(existsSync(enabled.DIR), id).toBe(false)
+    }
 
     // A run that stops before it collected still fails, and leaves no raw log either.
     const stopped = runSetup("warp", JSON.stringify(["extensions.osc133-c"]), "exit 0", 1)

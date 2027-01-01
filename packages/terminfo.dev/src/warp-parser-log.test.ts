@@ -137,17 +137,20 @@ const DECIDABLE_NO_PROBES = [
   "extensions.osc-633-vscode",
   "extensions.osc440-audio",
   "extensions.osc555-flash",
+  "extensions.osc5522-clipboard",
 ] as const
 
 const PROMPT_MARKER_OPEN_PROBES = ["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-p"] as const
 
 describe("Warp ANSI debug-log parsing and privacy", () => {
-  test("WARP_DEBUG_LOG_PROBES covers the 12 No rows + 3 prompt-marker rows and excludes OSC 7", () => {
-    expect(WARP_DEBUG_LOG_PROBES).toHaveLength(15)
+  test("WARP_DEBUG_LOG_PROBES covers the 13 No rows + 3 prompt-marker rows and excludes OSC 7", () => {
+    expect(WARP_DEBUG_LOG_PROBES).toHaveLength(16)
     for (const id of [...DECIDABLE_NO_PROBES, ...PROMPT_MARKER_OPEN_PROBES]) {
       expect(WARP_DEBUG_LOG_PROBES).toContain(id)
     }
     expect(WARP_DEBUG_LOG_PROBES).not.toContain("extensions.osc7-cwd")
+    // OSC 5522 sends only the MIME-list query (base64 "."), never a write or clipboard payload.
+    expect(TRACED_COMMANDS["extensions.osc5522-clipboard"]).toEqual(["5522;type=read;Lg=="])
   })
 
   test("parseWarpUnhandledParams parses exact bracketed parameter lists and rejects malformed text", () => {
@@ -295,7 +298,7 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
   }
 
   test.each(["stderr-color", "file-release", "file-debug-target"] as const)(
-    "grades all 12 No rows unsupported and keeps 133 A/B/P open with recorded log markers (%s)",
+    "grades all 13 No rows unsupported and keeps 133 A/B/P open with recorded log markers (%s)",
     async (style) => {
       const look = await runSimulatedLook(ALL_WARP_TARGETS, {
         style,
@@ -308,6 +311,10 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
         const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
         if (text.includes("\x1b[6n")) {
           queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;1R")))
+        } else if (text.includes("\x1b[?2026$p\x1b[c")) {
+          queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[?2026;2$y\x1b[?62c")))
+        } else if (text.includes("\x1b[c")) {
+          queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[?62c")))
         }
         return true
       }) as typeof process.stdout.write
@@ -380,6 +387,15 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
       const graded = gradeParserTrace(reading)
       expect(graded.observation?.outcome ?? "open", label).toBe("open")
       expect(graded.notTested, label).toBeDefined()
+    }
+
+    for (const ending of ["BEL", "ST"] as const) {
+      const look = await runSimulatedLook(["5522;type=read;Lg=="], {
+        dropPredicate: (b, t) => b === "5522;type=read;Lg==" && t === ending,
+      })
+      const graded = gradeParserTrace(warpParserTraceReading(look, ["5522;type=read;Lg=="], { nonce: "nonce-grade-1" }))
+      expect(graded.observation?.outcome ?? "open", `5522 missing ${ending}`).toBe("open")
+      expect(graded.notTested, `5522 missing ${ending}`).toBeDefined()
     }
   })
 
