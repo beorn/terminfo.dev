@@ -140,6 +140,8 @@ export type EvidenceFacts =
       fromBytes?: true
       /** Screen 5.0.3 alt-scroll: no second screen as delivered, so the wheel was tried on the one screen it has. */
       singleScreen?: true
+      /** Screen 5.0.3 color-scheme reporting: CSI ? 996 n was silent, no CSI ? 997 report came, and mode 2031 did not reach the outer terminal. */
+      schemeSilent?: true
     }
   | {
       kind: "app-state"
@@ -1179,6 +1181,7 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   "extensions.osc5522-clipboard": [outerLog("The OSC 5522 command")],
   "editing.decrqcra": [outerLog("The checksum request")],
   "modes.alt-scroll-1007": [outerLog("The command that turns the mode on")],
+  "modes.color-scheme-reporting": [outerLog("The command that turns color scheme reporting on")],
   "modes.decsclm": [outerLog("The command that turns the mode on")],
   "modes.focus-tracking": [outerLog("The command that turns the mode on")],
   "modes.synchronized-output": [outerLog("The command that turns synchronized output on")],
@@ -2287,6 +2290,49 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
       sent: false,
       controlArrived: true,
+    }
+  }
+  // GNU Screen modes.color-scheme-reporting (#34529 Piece 112 / Piece 113): Kitty outer log + direct Kitty control + silent CSI ? 996 n + zero CSI ? 997 + CPR fence.
+  if (stored.featureId === "modes.color-scheme-reporting") {
+    const nonce = at(stored.callback, "outerCommands.detail.nonce")
+    const lines = at(stored.callback, "outerCommands.detail.unknown.lines")
+    const controls = at(stored.callback, "outerCommands.detail.commands.control")
+    const passedOn = at(stored.callback, "outerCommands.passedOn")
+    const fenceRow = at(stored.callback, "seen.fence.row")
+    const fenceCol = at(stored.callback, "seen.fence.col")
+    const controlArrived =
+      (typeof controls === "number" && Number.isSafeInteger(controls) && controls >= 0) ||
+      (typeof nonce === "string" &&
+        Array.isArray(lines) &&
+        wroteIt(nonce, stored) &&
+        lines.some((line) => typeof line === "string" && line.includes(nonce)))
+    if (
+      stored.status !== "unsupported" ||
+      sent !== false ||
+      (passedOn !== "title" && passedOn !== "title-by-setting") ||
+      at(stored.callback, "outerCommands.findings.directKittyControlVerified") !== true ||
+      at(stored.callback, "outerCommands.detail.directControl.commandPresent") !== true ||
+      !Number.isSafeInteger(fenceRow) ||
+      !Number.isSafeInteger(fenceCol) ||
+      at(stored.callback, "seen.schemeSilent") !== true ||
+      at(stored.callback, "seen.noReport997") !== true ||
+      !controlArrived
+    ) {
+      fail(
+        stored,
+        "app-state",
+        "a color-scheme outer-log reading without silent query, zero 997 reports, direct control, title, or cursor fence",
+      )
+    }
+    return {
+      kind: "app-state",
+      read: "outer-log",
+      command: read.command,
+      control: "the text and the title sent after it",
+      ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
+      sent: false,
+      controlArrived: true,
+      schemeSilent: true,
     }
   }
   // Screen single-screen modes.alt-scroll-1007 (#34529 Piece 43 / Piece 91): all 3 pictures match, wheel sends arrows off/on/off, mode 1007 absent from outer log.
@@ -4843,6 +4889,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         return [
           `Read the log of the terminal around the multiplexer to see which commands it got: ${facts.command.toLowerCase()} did not reach it, while ${facts.control} did.`,
           "Screen has no second screen as delivered, so the wheel was tried on the one it has; it sent arrow keys whether mode 1007 was on or off.",
+        ]
+      }
+      if (facts.schemeSilent) {
+        return [
+          `Read the log of the terminal around the multiplexer to see which commands it got: ${facts.command.toLowerCase()} did not reach it, while ${facts.control} did${facts.titleSetting ? `, with the multiplexer's ${facts.titleSetting} setting on` : ""}.`,
+          "The multiplexer did not answer the light-or-dark question and sent no color-scheme report.",
         ]
       }
       return [

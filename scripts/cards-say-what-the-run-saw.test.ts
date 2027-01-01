@@ -4221,6 +4221,188 @@ describe("Piece 91: Screen modes.synchronized-output outer-log & SGR 59 reset (#
   })
 })
 
+describe("Piece 113: Screen modes.color-scheme-reporting outer-log (#34529)", () => {
+  it("renders Screen color-scheme outer-log No, refuses missing checks, and keeps Screen OSC 3008 and DECSCLM", () => {
+    const nonce = "tdv-title-scheme1"
+    const graded = {
+      outerCommands: {
+        status: "measured",
+        outer: { app: "kitty", version: "0.51.1" },
+        target: "DEC mode 2031 (color scheme reporting)",
+        targetSent: false,
+        findings: { directKittyControlVerified: true },
+        passedOn: "title",
+        trace: { lines: 2, sha256: "b".repeat(64) },
+        detail: {
+          nonce,
+          commands: { control: 0, title: 40 },
+          unknown: { lines: [] },
+          directControl: { commandPresent: true, controlRunId: "31300000000000000000000000000313" },
+        },
+      },
+      seen: {
+        screenColorSchemeLog: true,
+        command: "\x1b[?2031h",
+        schemeQuery: "\x1b[?996n",
+        schemeRaw: "\x1b[?62;c",
+        schemeSilent: true,
+        noReport997: true,
+        postModeRaw: "\x1b[1;1R\x1b[?62;c",
+        fence: { row: 1, col: 1 },
+      },
+    }
+    const writes = [
+      "\x1b[?996n",
+      "\x1b[?2031h",
+      "\x1b[?2031l",
+      `\x1b[1;1H\x1b[2K\x1b[38;5;34m${nonce}\x1b[0m`,
+      `\x1b]2;${nonce}\x1b\\`,
+    ]
+    const queries = [
+      { sequence: "\x1b[?996n", match: null, reason: "sentinel" },
+      { sequence: "\x1b[6n", match: ["\x1b[1;1R"], reason: "match" },
+    ]
+    const events = [
+      { kind: "query" as const, sequence: "\x1b[?996n", match: null },
+      { kind: "write" as const, sequence: "\x1b[?2031h" },
+      { kind: "write" as const, sequence: "\x1b[?2031l" },
+      { kind: "query" as const, sequence: "\x1b[6n", match: ["\x1b[1;1R"] },
+      { kind: "write" as const, sequence: `\x1b[1;1H\x1b[2K\x1b[38;5;34m${nonce}\x1b[0m` },
+      { kind: "write" as const, sequence: `\x1b]2;${nonce}\x1b\\` },
+    ]
+    const mkScheme = (callback: unknown, status: "supported" | "unsupported" = "unsupported") =>
+      ({
+        runId: "piece113-scheme",
+        featureId: "modes.color-scheme-reporting",
+        subjectKind: "mux",
+        os: "linux",
+        status,
+        assertionType: "buffer_state",
+        writes,
+        queries,
+        frameKinds: [],
+        exchangeExtra: {},
+        callback,
+        assertions: [
+          {
+            kind: "negative",
+            expected:
+              "the outer terminal's command record shows the text printed right after it and the window title, passed on the same way, and no DEC mode 2031 (color scheme reporting) line",
+            observed: JSON.stringify(callback),
+          },
+        ],
+      }) as unknown as StoredEvidence
+
+    const stored = mkScheme(graded)
+    const ev = evidenceSentences("modes.color-scheme-reporting", evidenceFacts(stored))
+    expect(ev).toEqual([
+      "Read the log of the terminal around the multiplexer to see which commands it got: the command that turns color scheme reporting on did not reach it, while the text and the title sent after it did.",
+      "The multiplexer did not answer the light-or-dark question and sent no color-scheme report.",
+    ])
+    const m = buildCardModel({
+      status: "unsupported",
+      featureId: "modes.color-scheme-reporting",
+      featureName: "Color scheme reporting",
+      shortSubjectName: "Screen",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "ESC [ ? 2031 h",
+      expectedSentence: "",
+      traceEvidence: ev,
+      exchange: { status: "unsupported", evidence: ev, writes, events, assertions: stored.assertions },
+    } as never)
+    expect(m.expected?.words).toBe("The program learns whether the terminal is light or dark")
+    expect(m.received?.words).toBe(
+      "The multiplexer doesn't say whether it's light or dark, and doesn't pass the request on to the terminal around it",
+    )
+    expect(m.verdict?.tone).toBe("no")
+    expect(m.verdict?.text).toBe(
+      "The multiplexer doesn't say whether it's light or dark, and doesn't pass the request on to the terminal around it.",
+    )
+    expect(m.steps.find((s) => s.result === "fail")?.code).toBe("ESC [ ?2031 h")
+
+    // Any missing or wrong required proof field must stop the build.
+    for (const bad of [
+      mkScheme({ ...graded, seen: { ...graded.seen, schemeSilent: false } }),
+      mkScheme({ ...graded, seen: { ...graded.seen, schemeSilent: undefined } }),
+      mkScheme({ ...graded, seen: { ...graded.seen, noReport997: false } }),
+      mkScheme({ ...graded, seen: { ...graded.seen, noReport997: undefined } }),
+      mkScheme({ ...graded, seen: { ...graded.seen, fence: null } }),
+      mkScheme({
+        ...graded,
+        outerCommands: { ...graded.outerCommands, findings: { directKittyControlVerified: false } },
+      }),
+      mkScheme({
+        ...graded,
+        outerCommands: {
+          ...graded.outerCommands,
+          detail: { ...graded.outerCommands.detail, directControl: { commandPresent: false } },
+        },
+      }),
+      mkScheme({ ...graded, outerCommands: { ...graded.outerCommands, targetSent: true } }),
+      mkScheme({ ...graded, outerCommands: { ...graded.outerCommands, passedOn: "nothing" } }),
+      mkScheme(graded, "supported"),
+    ]) {
+      expect(() => evidenceFacts(bad)).toThrow(/color-scheme outer-log reading/)
+    }
+
+    // Screen's two other new answers (OSC 3008 & DECSCLM via Kitty outer log) already have card sentences and readers.
+    const osc3008Callback = {
+      outerCommands: {
+        status: "measured",
+        outer: { app: "kitty", version: "0.51.1" },
+        target: "OSC 3008",
+        targetSent: false,
+        passedOn: "title",
+        trace: { lines: 2, sha256: "c".repeat(64) },
+        detail: { nonce: "tdv-osc3008-1", commands: { control: 0, title: 12 }, unknown: { lines: [] } },
+      },
+    }
+    const osc3008Stored = {
+      runId: "piece113-osc3008",
+      featureId: "extensions.osc3008-context",
+      subjectKind: "mux",
+      os: "linux",
+      status: "unsupported",
+      assertionType: "buffer_state",
+      writes: ["\x1b]3008;start=1;type=command\x1b\\", "tdv-osc3008-1", "\x1b]2;tdv-osc3008-1\x1b\\"],
+      queries: [],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback: osc3008Callback,
+      assertions: [
+        {
+          kind: "negative",
+          expected:
+            "the outer terminal's command record shows the text printed right after it and the window title, passed on the same way, and no OSC 3008 line",
+          observed: JSON.stringify(osc3008Callback),
+        },
+      ],
+    } as unknown as StoredEvidence
+    const osc3008Ev = evidenceSentences("extensions.osc3008-context", evidenceFacts(osc3008Stored))
+    const m3008 = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc3008-context",
+      featureName: "OSC 3008 context",
+      shortSubjectName: "Screen",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "ESC ] 3008 ; ... ST",
+      expectedSentence: "",
+      traceEvidence: osc3008Ev,
+      exchange: {
+        status: "unsupported",
+        evidence: osc3008Ev,
+        writes: osc3008Stored.writes,
+        events: osc3008Stored.writes.map((sequence) => ({ kind: "write" as const, sequence })),
+        assertions: osc3008Stored.assertions,
+      },
+    } as never)
+    expect(m3008.expected?.words).toBe("The multiplexer passes the command on")
+    expect(m3008.received?.words).toBe("The multiplexer doesn’t pass the command on")
+  })
+})
+
 describe("Piece 91: multiplexer outer-title log rows (OSC 0/1/2, XTWINOPS 22/23) (#34529)", () => {
   const titleWrites = (code: 0 | 1 | 2) => [
     "\x1b]2;tdv-first-111111111111111111111111\x1b\\",
