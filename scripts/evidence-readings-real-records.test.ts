@@ -367,5 +367,16 @@ describe("every evidence reading is backed by a real stored Git record (#34529 P
     expect(() => storedRow(samplePath, "no.such.feature")).toThrow(/has no result for no\.such\.feature/)
     const cell = storedRow(samplePath, sampleFeature).traceCell()
     expect(cell.evidence?.length).toBeGreaterThanOrEqual(1)
+
+    // Externalized >256 KB raw-replies/<sha256>.txt JSON string literal unwraps identically to resolveRawReplyArtifacts.
+    const kitty133p = storedRow(
+      "content/probes-apps/kitty-0.51.1-linux-cf97aa77de8011cddd0b7204fa493e75.json",
+      "extensions.osc133-p",
+    )
+    expect(readingKeyOf(kitty133p.facts)).toBe("app-state:state")
+    expect(kitty133p.sentences).toEqual([
+      "Read the app's own record of the command before and after it.",
+      "It did not change, though a known command did change it.",
+    ])
   })
 })

@@ -117,8 +117,14 @@ for (const [, , oid, , path] of files) {
       if (key !== r.featureId && !key.startsWith(`${r.featureId}.`)) continue
       if (val && typeof val === "object" && "artifact" in val && typeof (val as { artifact?: unknown }).artifact === "string") {
         const aOid = rawReplyOids.get((val as { artifact: string }).artifact)
-        if (aOid) rawReplies[key] = git(["cat-file", "blob", aOid])
-        else failures.push(`NO_ARTIFACT\t${path}\t${key}`)
+        if (aOid) {
+          const literal = git(["cat-file", "blob", aOid])
+          if (!literal.startsWith('"') || !literal.endsWith('"')) {
+            failures.push(`BAD_ARTIFACT\t${path}\t${key}`)
+          } else {
+            rawReplies[key] = JSON.parse(literal) as string
+          }
+        } else failures.push(`NO_ARTIFACT\t${path}\t${key}`)
       }
     }
     checkedRows++

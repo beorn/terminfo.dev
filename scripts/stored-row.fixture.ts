@@ -130,7 +130,11 @@ export function preloadStoredRuns(entries: ReadonlyArray<readonly [gitPath: stri
   if (artifactOids.length > 0) {
     const resolved = catFileBatch(artifactOids)
     for (const { cached, replyKey, oid } of pending) {
-      ;(cached.raw.rawReplies as Record<string, unknown>)[replyKey] = resolved.get(oid)!
+      const literal = resolved.get(oid)!
+      if (!literal.startsWith('"') || !literal.endsWith('"')) {
+        throw new Error(`raw-reply artifact ${oid} (${replyKey}) is not a JSON string literal`)
+      }
+      ;(cached.raw.rawReplies as Record<string, unknown>)[replyKey] = JSON.parse(literal) as string
       cached.resolvedArtifacts.add(replyKey)
     }
   }
