@@ -455,7 +455,7 @@ describe("Terminal.app 2.15 on macOS reviewed no-way declarations (Piece 45 poin
   })
 })
 
-// @failure cmux 0.65.2 OSC 176/666/633-e/3008 reviewed declarations stay open, close osc440-audio prematurely, or leak to other versions.
+// @failure cmux 0.65.2 OSC 176/440/666/633-e/3008 reviewed declarations stay open, close another row, or leak to other versions.
 // @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
 describe("cmux 0.65.2 on macOS drops OSC 176, 666, 633 E and 3008 silently (Piece 45 point 4, Piece 66 point 1)", () => {
   const cmux = {
@@ -469,15 +469,18 @@ describe("cmux 0.65.2 on macOS drops OSC 176, 666, 633 E and 3008 silently (Piec
     "extensions.osc666-termprop",
     "extensions.osc633-e",
     "extensions.osc3008-context",
+    "extensions.osc440-audio",
   ] as const
 
-  it("selects only 176, 666, 633-e and 3008 for cmux 0.65.2 on macOS and leaves 440 live-tested", () => {
+  it("selects only 176, 440, 666, 633-e and 3008 for cmux 0.65.2 on macOS and leaves the progress row live-tested", () => {
     const selected = appSemanticDeclarations(cmux)
     expect(Object.keys(selected).sort()).toEqual([...reviewedIds].sort())
-    expect(selected["extensions.osc440-audio"]).toBeUndefined()
+    expect(selected["extensions.osc9-progress"]).toBeUndefined()
     for (const id of reviewedIds) {
       expect(selected[id]).toContain("cmux 0.65.2")
-      if (id === "extensions.osc3008-context") {
+      if (id === "extensions.osc440-audio") {
+        expect(selected[id]).toContain("src/terminal/osc.zig:320-365")
+      } else if (id === "extensions.osc3008-context") {
         expect(selected[id]).toContain("src/terminal/stream.zig:2408-2410")
         expect(selected[id]).toContain("src/main_c.zig:32")
         expect(selected[id]).toContain("src/main_ghostty.zig:179-182")
@@ -489,7 +492,7 @@ describe("cmux 0.65.2 on macOS drops OSC 176, 666, 633 E and 3008 silently (Piec
     expect(appSemanticDeclarations({ ...cmux, os: "linux" })).toEqual({})
   })
 
-  it.each(reviewedIds)("records %s as untestable through runProbeBatch and leaves osc440-audio open without driver", async (id) => {
+  it.each(reviewedIds)("records %s as untestable through runProbeBatch and leaves the progress row open without driver", async (id) => {
     verifiedBatchFixture()
     const origWrite = process.stdout.write
     process.stdout.write = ((chunk: string | Uint8Array) => {
@@ -498,7 +501,7 @@ describe("cmux 0.65.2 on macOS drops OSC 176, 666, 633 E and 3008 silently (Piec
     }) as typeof process.stdout.write
     try {
       const batch = await runProbeBatch({
-        ids: [id, "extensions.osc440-audio"],
+        ids: [id, "extensions.osc9-progress"],
         subject: cmux,
         appDeclarations: appSemanticDeclarations(cmux),
         ownedTerminal: geometryOwner(measured(30, 100)),
@@ -507,7 +510,7 @@ describe("cmux 0.65.2 on macOS drops OSC 176, 666, 633 E and 3008 silently (Piec
         status: "untestable",
         reason: appSemanticDeclarations(cmux)[id],
       })
-      expect(batch.results.find((result) => result.featureId === "extensions.osc440-audio")?.status).toBe("probe-todo")
+      expect(batch.results.find((result) => result.featureId === "extensions.osc9-progress")?.status).toBe("probe-todo")
     } finally {
       process.stdout.write = origWrite
     }
