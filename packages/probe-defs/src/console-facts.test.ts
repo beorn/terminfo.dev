@@ -265,4 +265,26 @@ describe("Piece 93 #1: withConsoleFacts keeps our Open reason and stored answer 
     expect(result.observation?.note).toBe(result.note)
     expect(JSON.parse(result.response!)).toEqual(ownAnswer)
   })
+
+  test("falls back to the trace answer when our own Open result carries no stored response", async () => {
+    const ownOpen: ProbeCallbackResult = {
+      pass: false,
+      note: "OSC 133;A was not cleanly consumed",
+      tests: [{ id: "criterion", status: "probe-todo", reason: "OSC 133;A was not cleanly consumed" }],
+    }
+    const reading: Read = {
+      source: "Warp",
+      known: { body: "133;A & 2", bel: "OK", st: "OK", effect: true },
+      unknown: { body: "133;Z & 7999", bel: "FAIL", st: "FAIL" },
+      commands: [{ body: "133;A", bel: "OK", st: "OK" }],
+    }
+    const row = { id: "extensions.osc133-a", term: async () => ownOpen } as unknown as ProbeDefinition
+    const result = await withConsoleFacts(row).term!({
+      readParserTrace: async () => reading,
+    } as unknown as TermProbeSource)
+
+    expect(result.note).toContain("OSC 133;A was not cleanly consumed.")
+    expect(result.note).toContain("Warp handles OSC 133;A")
+    expect(JSON.parse(result.response!)).toMatchObject({ source: "Warp", commands: [{ body: "133;A", bel: "OK", st: "OK" }] })
+  })
 })

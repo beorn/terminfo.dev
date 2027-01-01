@@ -37,6 +37,8 @@ export const TRACED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   "extensions.osc1-icon": ["1;terminfo-icon-name"],
   "extensions.osc22-pointer": ["22;pointer"],
   "extensions.osc52-read": ["52;c;?"],
+  // Kitty OSC 5522 MIME-list query (base64 "."): asks only for available MIME types, writes nothing to the clipboard.
+  "extensions.osc5522-clipboard": ["5522;type=read;Lg=="],
   "extensions.osc111-reset-bg": ["111"],
   "extensions.osc176-app-id": ["176;terminfo-test"],
   "extensions.osc440-audio": ["440;bell.wav"],
@@ -97,6 +99,7 @@ export const WARP_DEBUG_LOG_PROBES: readonly string[] = [
   "extensions.osc-633-vscode",
   "extensions.osc440-audio",
   "extensions.osc555-flash",
+  "extensions.osc5522-clipboard",
 ]
 
 /**
@@ -200,6 +203,7 @@ function keepOwnOpenWithTrace(own: ProbeCallbackResult, traced: ProbeCallbackRes
   const note = `${sentence(ownReason)} ${sentence(traceReason)}`
   return {
     ...own,
+    ...(own.response === undefined && traced.response !== undefined && { response: traced.response }),
     note,
     ...(own.tests && {
       tests: own.tests.map((test) => (test.status === "probe-todo" ? { ...test, reason: note } : test)),

@@ -461,4 +461,39 @@ describe("the result box finds its step", () => {
     const shown = steps.filter((step) => step.code).map((step) => step.words)
     expect(steps[effectStepIndex(featureId, steps, judgedStepIndex(steps))]?.words).toBe(shown[at])
   })
+
+  // Piece 95 (#34529): Warp's own debug log decides OSC 5522 as unhandled; the card must speak of OSC 5522
+  // rather than misreading the sibling DECRPM mode 2026 reply as "mode 5522 is off".
+  it("says Warp doesn’t handle OSC 5522 when Warp's debug log decides the row", () => {
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc5522-clipboard",
+      featureName: "OSC 5522 Clipboard",
+      shortSubjectName: "Warp",
+      subjectKind: "term",
+      assertionType: "buffer_state",
+      reason: "Warp's own debug log (RUST_LOG=warp_terminal::model::ansi=debug) lists the command as unhandled.",
+      exchange: {
+        status: "unsupported",
+        evidence: [],
+        events: [
+          { kind: "query", sequence: "\x1b[?5522$p\x1b[c", raw: "\x1b[?62c" },
+          { kind: "query", sequence: "\x1b[?2026$p\x1b[c", raw: "\x1b[?2026;2$y\x1b[?62c", match: ["\x1b[?2026;2$y"] },
+        ],
+        assertions: [
+          {
+            kind: "negative",
+            expected: "Warp's own log does not list the command as unknown",
+            observed: '{"source":"Warp","commands":[{"body":"5522;type=read;Lg==","bel":"FAIL","st":"FAIL"}]}',
+          },
+        ],
+      },
+    } as never)
+    expect(model.expected).toEqual({
+      words: "Warp handles OSC 5522",
+      codeNote: "Its log doesn’t call the command unhandled",
+    })
+    expect(model.received?.words).toBe("Warp doesn’t handle OSC 5522")
+    expect(model.verdict).toEqual({ tone: "no", text: "Warp doesn’t handle OSC 5522." })
+  })
 })
