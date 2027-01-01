@@ -363,6 +363,11 @@ export function decidingTry(steps: readonly CardStepRow[], featureId: string, ma
       step.code.startsWith(failed) && !(featureId === "device.xtgetxres" && step.words.includes("made-up")) ? [i] : [],
     )
   }
+  if (featureId === "input.button-event-mouse" || featureId === "modes.mouse-all") {
+    const back = steps.findIndex((step) => /\?1049 l$/.test(step.code))
+    const gesture = back >= 0 ? steps.findIndex((step, i) => i > back && step.code === "") : -1
+    return gesture >= 0 ? [gesture] : []
+  }
   if (featureId !== "modes.deccolm") return []
   const allowed = steps.findIndex((step) => /\?40 h$/.test(step.code))
   const on = steps.findIndex((step, i) => allowed >= 0 && i > allowed && /\?3 h$/.test(step.code))

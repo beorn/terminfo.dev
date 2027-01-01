@@ -965,6 +965,7 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   }
   if (r.includes("no mode query in this run got a decrpm reply")) return "no-decrqm-baseline"
   if (r.includes("macos asks the person before an app may show notifications")) return "macos-asks-first"
+  if (r.includes("warp reads this mark only in the shell's own prompt")) return "warp-prompt-mark-shell-only"
   if (r.includes("left the window, tab bar, title bar and dock icon unchanged")) return "progress-nowhere"
   if (r.includes("command-end mark") && r.includes("whole window with its title bar stayed unchanged")) {
     return "command-end-nowhere"

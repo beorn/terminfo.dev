@@ -341,6 +341,8 @@ const WAITS_FOR_PLACEMENT: Readonly<Record<string, string>> = {
   "app-state:conhost-osc52-read": "next Windows console extensions.osc52-read run (conhost-osc52-read)",
   "app-state:win-osc8-link": "next Windows console extensions.osc8 run (windows-osc8-link.ts)",
   "app-state:win-sync-output": "next Windows console mode 2026 run (from 1bae72a50b)",
+  "app-state:dual-screen-mouse": "Warp macOS input.button-event-mouse and modes.mouse-all run 53090325628 (Piece 99)",
+  "app-state:taskbar-progress": "next Windows console extensions.osc9-progress taskbar run (from 2018ff9f0b)",
   "reply-failure": "stored run with ReplyFailureEvidence on an assertion",
 }
 
