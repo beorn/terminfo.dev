@@ -1681,9 +1681,9 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
 
     const card = fullCard("modes.synchronized-output", "unsupported", graded53055755607, expected, writes)
     expect(card.evidence.join(" ")).not.toMatch(/\b(marker|round|rounds|stream)\b/i)
-    expect(card.evidence[1]).toBe("The text appears at once, although the program asked the terminal to hold it back.")
+    expect(card.evidence[1]).toBe("The output appears at once, although the program asked the terminal to hold it back.")
     expect(card.model.received?.words).toBe(
-      "The text appears at once, although the program asked the terminal to hold it back",
+      "The output appears at once, although the program asked the terminal to hold it back",
     )
     expect(card.model.expected?.codeNote).toBe("Watched three times, with the mode on and off")
     expect(card.model.steps.find((s) => s.result === "fail")?.code).toBe("ESC [ ?2026 h")

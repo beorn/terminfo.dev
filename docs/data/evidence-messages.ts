@@ -3999,7 +3999,7 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
           ? facts.selfReleaseMs !== undefined
             ? `The block stayed hidden while the mode was on and appeared once it was turned off, all three times; left open, the app lets go by itself after about ${facts.selfReleaseMs} ms.`
             : "The block stayed hidden while the mode was on and appeared once it was turned off, all three times."
-          : "The text appears at once, although the program asked the terminal to hold it back.",
+          : "The output appears at once, although the program asked the terminal to hold it back.",
       ]
     }
     if (facts.read === "mac-sound") {
