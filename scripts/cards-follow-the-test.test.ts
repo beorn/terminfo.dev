@@ -254,7 +254,7 @@ describe("a card claims what its run compared", () => {
       "modes.synchronized-output",
       "unsupported",
       "The new paint stays hidden until release",
-      "The text appears before synchronized output is turned off",
+      "The output appears before synchronized output is turned off",
     ],
     [
       "extensions.kitty-keyboard.report-text",

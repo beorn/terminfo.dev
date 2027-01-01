@@ -1553,7 +1553,84 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     )
     expect(no.evidence.join(" ")).not.toMatch(forbidden)
     expect(no.evidence.join(" ")).not.toMatch(/\bms\b/)
-    expect(no.model.received?.words).toBe("The text appears before synchronized output is turned off")
+    expect(no.model.received?.words).toBe("The output appears before synchronized output is turned off")
+
+    // Piece 82 Point 2: measureSeries (helpers.ts:2915-3115, 899102ad23) takes two frames per phase
+    // (control, control cleared, released) and accepts either frame (.some), while keeping held frames strict.
+    const box = { x: 1, y: 1, w: 8, h: 16 }
+    const seriesReads = (heldLocated: readonly (typeof box | null)[], releasedLocated: readonly (typeof box | null)[]) => [
+      { phase: "baseline", ref: "r0", requestedMs: 0, capturedMs: 10, returnedMs: 15, located: null },
+      { phase: "control", ref: "r1", requestedMs: 20, capturedMs: 25, returnedMs: 40, located: null },
+      { phase: "control", ref: "r2", requestedMs: 30, capturedMs: 45, returnedMs: 55, located: box },
+      { phase: "control cleared", ref: "r3", requestedMs: 60, capturedMs: 65, returnedMs: 75, located: box },
+      { phase: "control cleared", ref: "r4", requestedMs: 70, capturedMs: 80, returnedMs: 90, located: null },
+      ...heldLocated.map((located, i) => ({
+        phase: "held",
+        ref: `h${i}`,
+        requestedMs: 100 + i * 30,
+        capturedMs: 110 + i * 30,
+        returnedMs: 120 + i * 30,
+        located,
+      })),
+      ...releasedLocated.map((located, i) => ({
+        phase: "released",
+        ref: `rel${i}`,
+        requestedMs: 160 + i * 10,
+        capturedMs: 165 + i * 20,
+        returnedMs: 175 + i * 20,
+        located,
+      })),
+    ]
+    const seriesBase = {
+      snapshot: 2,
+      cell: { row: 1, col: 1 },
+      rgb: [255, 0, 0],
+      form: "basic",
+      controlLatencyMs: 25,
+      controlLatencyBasis: "capturedAt",
+      afterRestore: 2,
+      writes: [{ phase: "held", atMs: 100, bytes: "\x1b[?2026hX" }],
+    }
+    const seriesYes = fullCard(
+      "modes.synchronized-output",
+      "supported",
+      { ...seriesBase, reads: seriesReads([null, null], [null, box]) },
+      "a no-set paint shows, the same paint after DECSET 2026 stays off every frame for longer than the control took, and DECRST 2026 shows it with the control's footprint",
+      ["\x1b[?2026h", "\x1b[?2026l"],
+    )
+    expect(seriesYes.model.expected?.words).toBe("Output stays hidden until synchronized output is turned off")
+    expect(seriesYes.model.received?.words).toBe("Output stays hidden until synchronized output is turned off")
+    expect(seriesYes.evidence).toEqual([
+      "Drew a colored cell without synchronized output and again with synchronized output turned on.",
+      "The cell stayed hidden while the mode was on and appeared once it was turned off.",
+    ])
+
+    const seriesNo = fullCard(
+      "modes.synchronized-output",
+      "unsupported",
+      { ...seriesBase, reads: seriesReads([box, box], [null, box]) },
+      "The new paint stays hidden until release",
+      ["\x1b[?2026h", "\x1b[?2026l"],
+    )
+    expect(seriesNo.model.received?.words).toBe("The output appears before synchronized output is turned off")
+
+    // Refusals: held shows paint on a Yes, or neither released/control frame shows the sentinel.
+    expect(() =>
+      evidenceFacts(
+        storedFor("modes.synchronized-output", "supported", {
+          ...seriesBase,
+          reads: seriesReads([box, box], [null, box]),
+        }),
+      ),
+    ).toThrow(/basic synchronized-output reads/)
+    expect(() =>
+      evidenceFacts(
+        storedFor("modes.synchronized-output", "supported", {
+          ...seriesBase,
+          reads: seriesReads([null, null], [null, null]),
+        }),
+      ),
+    ).toThrow(/basic synchronized-output reads/)
 
     expect(() =>
       evidenceFacts(

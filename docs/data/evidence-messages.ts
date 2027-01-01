@@ -2505,15 +2505,12 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
     const setupOk =
       baselines.length > 0 &&
       baselines.every((r) => at(r, "located") === null) &&
-      controls.length > 0 &&
-      controls.every((r) => isRecord(at(r, "located"))) &&
-      cleared.length > 0 &&
-      cleared.every((r) => at(r, "located") === null) &&
+      controls.some((r) => isRecord(at(r, "located"))) &&
+      cleared.some((r) => at(r, "located") === null) &&
       heldReads.length > 0
     const verdictOk = passed
       ? heldReads.every((r) => at(r, "located") === null) &&
-        released.length > 0 &&
-        released.every((r) => isRecord(at(r, "located")))
+        released.some((r) => isRecord(at(r, "located")))
       : heldReads.some((r) => isRecord(at(r, "located")))
     // An app that let go by itself in one round and held in the next is told by neither sentence.
     if (

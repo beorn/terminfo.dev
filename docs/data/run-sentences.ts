@@ -1440,7 +1440,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expectedCode: null,
     expectedNote: "Watched in three rounds, with the mode on and off",
     yes: "Output stays hidden until synchronized output is turned off",
-    no: "The text appears before synchronized output is turned off",
+    no: "The output appears before synchronized output is turned off",
     step: /^ESC \[ \?2026 h/,
     value: false,
     modeValue: false,
@@ -1450,7 +1450,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     check: /^The new paint stays hidden until release/,
     on: "no",
     expected: "Output stays hidden until synchronized output is turned off",
-    no: "The text appears before synchronized output is turned off",
+    no: "The output appears before synchronized output is turned off",
   },
   {
     test: "modes.synchronized-output",
