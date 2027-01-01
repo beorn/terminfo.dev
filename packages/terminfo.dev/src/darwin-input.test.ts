@@ -507,11 +507,12 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     },
   )
 
-  it.each([null, [1, 1]] as const)("clicks nothing on a second screen that gives %j as its size", async (altSize) => {
+  it.each([{ altSize: null }, { altSize: [1, 1] as const }])("clicks nothing on a second screen: %j", async ({ altSize }) => {
     const mac = await hosted({ appName: "warp", drag: "whole", altSize })
     const fact = await mac.prove()
     expect(fact).toContain("moves refused:")
     expect(fact).toContain("drags refused:")
+    expect(fact).toContain(altSize ? "the measured text grid of 1x1 cells" : "didn't say how large it is")
     expect(mac.altClicks()).toBe(0)
     expect(mac.screens).toEqual(["enter", "exit"])
   })
