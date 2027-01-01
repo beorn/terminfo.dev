@@ -3,8 +3,8 @@
 // CPR after each send, or after a new macOS window appears (#34529 Piece 80 point 4).
 // @consumer serve.ts -> runProbeBatch -> extensions.ts -> editorOsc9NotificationResult.
 import { createHash } from "node:crypto"
-import { resolve } from "node:path"
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { fileURLToPath } from "node:url"
+import { afterEach, describe, expect, test, vi } from "vitest"
 import {
   EDITOR_OSC9_NOTIFICATION_APPS,
   OTHER_WINDOW_OPENED,
@@ -19,7 +19,7 @@ import { derivedSuiteManifest, probeSuiteSnapshot } from "../../admin/versions.t
 import * as terminalOwnership from "./owned-terminal.ts"
 import { runProbeBatch } from "./probes/unified.ts"
 
-const ROOT = resolve(import.meta.dir, "../../..")
+const ROOT = fileURLToPath(new URL("../../..", import.meta.url))
 
 const digest = (seed: string) => `sha256:${createHash("sha256").update(seed).digest("hex")}`
 
@@ -59,7 +59,7 @@ interface EditorSimOptions {
 }
 
 async function runEditorOsc9(opts: EditorSimOptions = {}) {
-  spies.push(spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true))
+  spies.push(vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true))
   const appId = opts.appId ?? "com.microsoft.VSCode"
   const openControlShows = opts.openControlShows ?? true
   const openControlAppearDelayMs = opts.openControlAppearDelayMs ?? 250

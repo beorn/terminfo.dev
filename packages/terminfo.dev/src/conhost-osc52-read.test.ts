@@ -2,8 +2,8 @@
 // asking twice (BEL and ESC \) with CPR after each, confirming the clipboard still holds that text,
 // confirming no new window appeared, and never reading or storing pre-existing clipboard contents (#34529 Piece 80 point 5).
 // @consumer serve.ts -> runProbeBatch -> extensions.ts -> liveClipboardProbe (conhostOsc52ReadWindowCheck).
-import { resolve } from "node:path"
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { fileURLToPath } from "node:url"
+import { afterEach, describe, expect, test, vi } from "vitest"
 import { parseObservation, validateCurrentAssertions } from "../../run-parser/src/observations.ts"
 import { parseRun } from "@terminfo/run-parser"
 import { derivedSuiteManifest, probeSuiteSnapshot } from "../../admin/versions.ts"
@@ -11,7 +11,7 @@ import * as terminalOwnership from "./owned-terminal.ts"
 import { runProbeBatch } from "./probes/unified.ts"
 import { windowsClipboard, type OwnedConsole, type Win32ClipboardOs } from "./windows-clipboard.ts"
 
-const ROOT = resolve(import.meta.dir, "../../..")
+const ROOT = fileURLToPath(new URL("../../..", import.meta.url))
 
 const OWNED_TERMINAL = {
   geometrySource: "GetConsoleScreenBufferInfo on test console",
@@ -36,7 +36,7 @@ interface ConhostOsc52SimOpts {
 }
 
 async function runConhostOsc52Read(opts: ConhostOsc52SimOpts = {}) {
-  spies.push(spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true))
+  spies.push(vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true))
   const subjectId = opts.subjectId ?? "conhost"
   const belReply = opts.belReply ?? "cpr-only"
   const stReply = opts.stReply ?? "cpr-only"
@@ -283,7 +283,7 @@ describe("Classic Windows conhost OSC 52 read (#34529 Piece 80 point 5)", () => 
       step: async (act) => act(),
     }
     const clipboard = windowsClipboard(() => ownConsole)
-    spies.push(spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true))
+    spies.push(vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true))
     await expect(
       runProbeBatch({
         ids: ["extensions.osc52-read"],
