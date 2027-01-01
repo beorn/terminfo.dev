@@ -100,8 +100,8 @@ export function writeSiteRebuildMarker(
   const path = siteRebuildMarkerPath(env)
   if (path === undefined) return undefined
   // The state root is not guaranteed to exist: a unit's first start writes the marker BEFORE the first build, and
-  // nothing else creates /hh/var/terminfo-site. Without this the first run throws ENOENT in the write below — before
-  // any build — and the unit restart-loops (@cto 0dc097ac, measured: the directory did not exist).
+  // nothing else creates the configured output directory. Without this the first run throws ENOENT in the write below —
+  // before any build — and the unit restart-loops.
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(
     path,

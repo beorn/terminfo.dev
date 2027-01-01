@@ -239,10 +239,9 @@ test("a return still decides Supported at phase-locked capture times", () => {
   expect(verdict.kind).toBe("supported")
 })
 
-// Achieved capture times of the seven retained Linux runs (draft records named in
-// /hh/var/@cto/do-20261114T1623/blink34549-independent-2123.json and 34549-bound-retained-proof-1108.json),
-// as gaps. Every one covers the declared class, so every one decides, whatever its largest gap; under the
-// former 545 ms ceiling only the run whose largest gap is 545 ms did, and the rest stayed capture too slow.
+// Achieved capture times of the seven retained Linux runs (#34549), as gaps. Every one covers the declared class,
+// so every one decides, whatever its largest gap; under the former 545 ms ceiling only the run whose largest gap is
+// 545 ms did, and the rest stayed capture too slow.
 const RETAINED_GAPS = [
   {
     run: "alacritty 2026-11-17T12-06",

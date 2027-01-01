@@ -366,8 +366,8 @@ describe("loadReopenedCells", () => {
   // iTerm2's row stays: its same-night run is open/capture-too-slow and decides nothing.
   // #38772 (@cto 31a78f3f) adds nine remeasured rows: the Unsupported grades the pre-455b028f1 DECRQSS decider gave an
   // attribute its reply left out, on Ghostty 1.3.1 (eight features) and iTerm2 3.6.11 on macOS 26.6.2 (sgr.bg.bright).
-  // #38772 (@cto 94288a3f) adds sixteen more remeasured rows for 19 cells: an Unsupported graded by a method since ruled
-  // invalid, or one a later run of the same app version and OS disagrees with (/hh/var/@dev2/38772-stale-proposed.tsv).
+  // #38772 adds sixteen more remeasured rows for 19 cells: an Unsupported graded by a method since ruled
+  // invalid, or one a later run of the same app version and OS disagrees with.
   // 28 rows reopen every cell-size grade whose own stored query was the bare `ESC ]776 BEL`, which rxvt-unicode
   // reads as a set, never a query; the probe now sends `ESC ]776;? BEL`. vterm graded the same bare query Supported
   // in every released-version run, so its one row carries a Supported grade: reopening withdraws a Supported grade

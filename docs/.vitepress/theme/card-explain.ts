@@ -1,8 +1,7 @@
 /**
  * Plain-English card presenter for terminfo.dev 2.7.4 result cards (#38269, mock v12).
  *
- * Implements the operator-approved v12 card layout (/hh/var/@cpo/term/operator-feedback/card-mock-v12.html)
- * and @cpo/term's product calls (e61c3c04):
+ * Implements the approved v12 card layout and product decisions:
  *   - Top row: feature title (+ optional vendor extension tag, Item 8) + verdict pill top right.
  *   - Who line: terminal version (or spelled-out "X library (no window)") · OS · date (no kernel version).
  *   - Steps (single surface, no inner background): numbered rows with left-aligned bytes in col 2 and

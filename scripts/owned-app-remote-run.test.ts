@@ -175,7 +175,7 @@ function fixture(): void {
       // but the command it started does not, so a re-attach is proven against a probe still running.
       'if [ "${SHIM_SSH_LEAVE_REMOTE:-}" = 1 ]; then case "$command" in *probe*) /bin/sh -c "$command" & wait $!; exit $? ;; esac; fi',
       // #41594: ssh hands the command string to the host's LOGIN shell. SHIM_SSH_LOGIN_SHELL stands in for one that is
-      // not POSIX sh, as codimac's zsh is (nomatch on: an unmatched glob is an error, not the pattern itself).
+      // not POSIX sh, as a macOS host's zsh is (nomatch on: an unmatched glob is an error, not the pattern itself).
       'if [ -n "${SHIM_SSH_LOGIN_SHELL:-}" ]; then HOME="${SHIM_SSH_HOME:-$HOME}" exec "$SHIM_SSH_LOGIN_SHELL" -f -o nomatch -c "$command"; fi',
       'HOME="${SHIM_SSH_HOME:-$HOME}" exec /bin/sh -c "$command"',
     ].join("\n"),
@@ -415,7 +415,7 @@ describe("owned-app ssh transport", () => {
   }, 60_000)
 
   // #30723: the Mac input helper is signed with the certificate this names; the remote probe sees only
-  // what the command line carries, so a codimac run without it refused input on every collection.
+  // what the command line carries, so an owned macOS run without it refused input on every collection.
   it("carries the Mac input signing identity on the remote probe line, and refuses a malformed one", () => {
     const fingerprint = "31ECEF5BDECA0261F29C6A85FF25D994E50E0B84"
     const signed = run({ TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY: fingerprint })
@@ -1753,13 +1753,13 @@ describe("run identity on the output path, per-call rsync counters, phase interv
  * @level   l1 — exercises the real driver cleanup mode against owned temporary stage trees and ssh shims.
  */
 describe("remove a stage or runs created by an earlier run (#34303)", () => {
-  /** @failure #41594: codimac's login shell is zsh, so a POSIX script ssh hands it as a command string fails there:
+  /** @failure #41594: a macOS host's login shell is zsh, so a POSIX script ssh hands it as a command string fails there:
    *   the listing's `..?*` matched nothing and zsh refused it ("no matches found"), and the un-standalone stage that
    *   blocked every checkout could not be removed by its own removal mode. Every other test's host shell is /bin/sh.
    */
   it("removes an un-standalone stage through a zsh login shell, running its script under /bin/sh (#41594)", () => {
     const zsh = spawnSync("/bin/sh", ["-c", "command -v zsh"], { encoding: "utf8" }).stdout.trim()
-    if (zsh === "") throw new Error("this test needs zsh on PATH: it stands in for codimac's login shell (#41594)")
+    if (zsh === "") throw new Error("this test needs zsh on PATH: it stands in for a macOS host's login shell (#41594)")
     mkdirSync(stage, { recursive: true })
     writeFileSync(join(stage, ".owned-app-transport-stage"), "owned-app-transport stage v1\n")
     for (const file of ["bun.lock", "package.json", "tsconfig.json"]) writeFileSync(join(stage, file), "{}\n")

@@ -269,7 +269,7 @@ for (const [name, pkg] of [
 
 /**
  * @failure 13:04Z library run (34537): the vterm and termless checkouts' origins became local paths,
- *   identity recorded "/hh/dev/vendor/vterm" as the repository, and exact-identity declarations
+ *   identity recorded "/home/alice/dev/vendor/vterm" as the repository, and exact-identity declarations
  *   silently stopped matching (32 cells to PROBE TODO). A borrowed local origin is unmeasured identity.
  * @level l2
  * @consumer packages/probes/headless-identity.ts sourceIntegrity (34537)
@@ -277,8 +277,8 @@ for (const [name, pkg] of [
  * @testonly none
  */
 test.each([
-  { origin: "/hh/dev/vendor/vterm", hosted: false },
-  { origin: "file:///hh/dev/vendor/vterm", hosted: false },
+  { origin: "/home/alice/dev/vendor/vterm", hosted: false },
+  { origin: "file:///home/alice/dev/vendor/vterm", hosted: false },
   { origin: "git@github.com:beorn/vterm.git", hosted: true },
   { origin: "https://github.com/beorn/vterm.git", hosted: true },
   // git-clone's scp-like form takes an optional user and an absolute remote path (34557, @cto 4c84d8db).
@@ -722,7 +722,7 @@ function linkAdapterEngine(target: string) {
 }
 
 test("a seat's git config that rewrites the origin URL leaves the recorded repository as configured", () => {
-  // Every hab1 seat's GIT_CONFIG_GLOBAL rewrites GitHub URLs to a refusing scheme; `remote get-url` applies it.
+  // A host's GIT_CONFIG_GLOBAL can rewrite GitHub URLs to a refusing scheme; `remote get-url` applies it.
   const config = join(fixture.root, "seat-gitconfig")
   writeFileSync(config, '[url "github-refused-use-yrd-or-hallo-app://"]\n\tinsteadOf = https://example.invalid/\n')
   const result = identityWith({ GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: "1" })

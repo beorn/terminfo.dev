@@ -34,7 +34,7 @@ test("hosted Darwin pasteboard saves, writes, and restores through the owned tra
   expect(pasteboard).toBe("baseline")
 })
 
-// @cto 2026-11-13: codimac's pasteboard is the fleet's one global pasteboard. Its pre-existing
+// An owned macOS host's pasteboard is shared across the machine. Its pre-existing
 // contents are never read - not for a baseline, not to restore them - because reading is what would
 // put them in an artifact. The run writes its own sentinel first and leaves the pasteboard empty.
 test("an owned-host pasteboard is never read: the run writes its own sentinel first and empties it at dispose", async () => {

@@ -28,7 +28,7 @@ vi.mock("node:fs", () => ({
 }))
 
 const executablePath = "/Applications/iTerm.app/Contents/MacOS/iTerm2"
-const homeDir = "/Users/codi"
+const homeDir = "/Users/alice"
 const suiteDomain = "dev.terminfo.iterm2.0123456789abcdef0123456789abcdef"
 const marker = { flag: "-suite", value: suiteDomain }
 const targets = {

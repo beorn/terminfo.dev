@@ -698,8 +698,8 @@ describe("a public card never reads an undecided test's reason (#37341)", () => 
   })
 })
 
-// #38699 (@dev/15 review): the three OSC 7577 / OSC 88 rows, read from the callbacks a real Ghostty 1.4.0 Linux
-// capture stored (/hh/var/@dev16/38699-runs/set-c1c070a1b). The committed corpus holds no run with these rows
+// #38699: the three OSC 7577 / OSC 88 rows, read from the callbacks a real Ghostty 1.4.0 Linux
+// capture stored. The committed corpus holds no run with these rows
 // until placement, so each record is built from those stored values; the token record never holds a value.
 describe("OSC 7577 and OSC 88 rows from a real Ghostty capture (#38699)", () => {
   const RUN = "e8221a05f29086c82a14f5a95d06a71a"

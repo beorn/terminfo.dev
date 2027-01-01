@@ -762,7 +762,7 @@ test.each([
   // committed content/ tree publishes no account, while the placement custody join still proves the same owner.
   const homeOwner = fault === "home-relative"
   const executablePath = homeOwner
-    ? "/Users/codi/Applications/kitty.app/Contents/MacOS/kitty"
+    ? "/Users/alice/Applications/kitty.app/Contents/MacOS/kitty"
     : "/Applications/kitty.app/Contents/MacOS/kitty"
   const bootId = "A1B2C3D4-1111-2222-3333-444455556666"
   const outerTerminal = { pid: 55770, startedAtEpochSeconds: 1792678806 }
@@ -774,17 +774,17 @@ test.each([
     bootId,
     marker: {
       flag: "--config",
-      value: homeOwner ? `/Users/codi/Library/kitty-${launchRunId}.conf` : `/tmp/kitty-${launchRunId}.conf`,
+      value: homeOwner ? `/Users/alice/Library/kitty-${launchRunId}.conf` : `/tmp/kitty-${launchRunId}.conf`,
     },
     identityFile: {
-      path: homeOwner ? "/Users/codi/Library/run/owner-tty.txt" : "/tmp/run/owner-tty.txt",
+      path: homeOwner ? "/Users/alice/Library/run/owner-tty.txt" : "/tmp/run/owner-tty.txt",
       sha256: digest("owner tty"),
     },
     runFileSha256: digest("run config"),
     autoUpdate: {
       key: "SUEnableAutomaticChecks",
       value: "0",
-      plistPath: homeOwner ? "/Users/codi/Library/Preferences/kitty.plist" : "/tmp/run/preferences.plist",
+      plistPath: homeOwner ? "/Users/alice/Library/Preferences/kitty.plist" : "/tmp/run/preferences.plist",
       plistSha256: digest("preferences"),
     },
   })
@@ -809,7 +809,7 @@ test.each([
     collector: { pid: 55803, startedAtEpochSeconds: 1792678808, ttyRdev: 268435459 },
     attachedClient: { pid: 55802, startedAtEpochSeconds: 1792678808, ttyRdev: 268435456 },
     chain: [
-      hop(55803, 55800, 501, 1792678808, "/Users/codi/.bun/bin/bun", 268435459),
+      hop(55803, 55800, 501, 1792678808, "/Users/alice/.bun/bin/bun", 268435459),
       hop(55800, 55772, 501, 1792678808, "/usr/local/bin/tmux", 268435456),
       hop(55772, 55771, 501, 1792678807, "/bin/bash", 268435456),
       hop(55771, 55770, 0, 1792678807, "/usr/bin/login", 268435456),
@@ -833,7 +833,7 @@ test.each([
       outerTerminal: { pid: 55770, startedAtEpochSeconds: 1792678808 },
       attachedClient: { pid: 55802, startedAtEpochSeconds: 1792678808, ttyRdev: 268435456 },
       chain: [
-        kernelHop(55803, 55804, 501, "/Users/codi/.bun/bin/bun", 268435459),
+        kernelHop(55803, 55804, 501, "/Users/alice/.bun/bin/bun", 268435459),
         kernelHop(55804, 55800, 0, "login", 268435459, "/usr/bin/login"),
         kernelHop(55800, 55802, 501, "/usr/bin/SCREEN", null, "/usr/bin/screen"),
         kernelHop(55802, 55772, 501, "/usr/bin/screen", 268435456),
@@ -917,7 +917,7 @@ test.each([
     expect(placed).toEqual(readFileSync(f.source))
     if (homeOwner) {
       // Retained as `~`, so the committed record names no account and the same text joins the custody proof.
-      expect(placed.toString("utf8")).not.toMatch(/\/Users\/codi/)
+      expect(placed.toString("utf8")).not.toMatch(/\/Users\/alice/)
       expect(placed.toString("utf8")).toContain("~/Applications/kitty.app/Contents/MacOS/kitty")
     }
   } else {
