@@ -2418,7 +2418,7 @@ function untestableCauseExplanation(
       return "DECSACE changes how DECCARA works, and DECCARA doesn’t work here."
     case "prereq-kitty-transmit-absent":
       if (subjectKind === "lib" && featureId === "extensions.kitty-graphics.display" && kittyTransmitSetting) {
-        return `The library takes no Kitty images as delivered, so there was none to show. Its setting ${kittyTransmitSetting} turns them on.`
+        return `The library takes no Kitty images as delivered, so there was nothing to show. Its setting ${kittyTransmitSetting} turns them on.`
       }
       return `The ${subjectKind === "lib" ? "library" : "terminal"} didn’t confirm our test image, so we couldn’t test showing or animating it.`
     case "prereq-color-setup-absent":
@@ -10316,7 +10316,7 @@ function utf8MouseNamesItsWidening(
   if (widths.length < 2) return model
   const from = widths[0]!
   const to = widths[widths.length - 1]!
-  if (from === to) return model
+  if (to <= from) return model
   const sizeStep = model.steps.findIndex((step) => step.code === "ESC [ 18 t")
   if (sizeStep < 0) return model
   const steps = [...model.steps]

@@ -5620,10 +5620,10 @@ describe("Piece 102: library 133;P, Kitty display off-by-default closing, and mo
       [LIB_ALACRITTY, "extensions.kitty-graphics.display"],
     ])
     expect(buildRealCard(LIB_WEZTERM, "extensions.kitty-graphics.display").closing).toBe(
-      "The library takes no Kitty images as delivered, so there was none to show. Its setting enable_kitty_graphics() = true turns them on.",
+      "The library takes no Kitty images as delivered, so there was nothing to show. Its setting enable_kitty_graphics() = true turns them on.",
     )
     expect(buildRealCard(LIB_VTERM, "extensions.kitty-graphics.display").closing).toBe(
-      "The library takes no Kitty images as delivered, so there was none to show. Its setting kittyGraphicsImages: true turns them on.",
+      "The library takes no Kitty images as delivered, so there was nothing to show. Its setting kittyGraphicsImages: true turns them on.",
     )
     // Negative guards: Alacritty has no off-by-default transmit entry; a non-default run must not claim default delivery.
     const fallback = "The library didn’t confirm our test image, so we couldn’t test showing or animating it."
