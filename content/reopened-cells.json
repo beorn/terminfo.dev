@@ -2066,43 +2066,6 @@
       ]
     },
     {
-      "kind": "lib",
-      "id": "wezterm",
-      "os": "linux",
-      "featureId": "reset.method",
-      "graded": "supported",
-      "reason": "This library has no reset function of its own. Our own code sent the reset command, ESC c, in its place",
-      "reopenedOn": "2026-12-30",
-      "ruling": "@cto 2026-12-30 08:27 PST (ec4d8bf0-ef23-46e3-b093-e0852e0b1fe1), issue 34529; requested by @cpo/term (5f26eea7-ed15-4d0f-ad94-1186ea056666)",
-      "evidence": "tattoy-wezterm-term 0.1.0-fork.5 has no public reset; Termless packages/wezterm/native/src/lib.rs 710 sends ESC c",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["7d22c8ab616d", "9da5eafbde2d", "d51e84f09228", "d8263c417943", "7c14a210ba78"]
-      },
-      "witnesses": [
-        {
-          "runId": "e7471e34-c444-4375-a455-d70a69109596",
-          "assertionIndex": 231
-        },
-        {
-          "runId": "1c695478-8857-4c98-bdb3-97fe2eadc556",
-          "assertionIndex": 229
-        },
-        {
-          "runId": "59405a2f-08b0-4132-a5dd-5650bb9d56d8",
-          "assertionIndex": 223
-        },
-        {
-          "runId": "5602b03f-535a-45f4-becf-91a0961cff52",
-          "assertionIndex": 223
-        },
-        {
-          "runId": "13d0ae95-3484-4ade-b9a0-045583a8941b",
-          "assertionIndex": 221
-        }
-      ]
-    },
-    {
       "kind": "term",
       "id": "wezterm",
       "os": "linux",

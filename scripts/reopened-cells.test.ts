@@ -405,13 +405,13 @@ describe("loadReopenedCells", () => {
   // tmux's 132 columns and iTerm2's OSC 5522 rested on "always off" alone.
   // Warp’s drag row: only the first drag of a run ever reports its movement, so silence proves nothing.
   // 94 = 3 multiplexer + 91 remeasured.
-  it("the committed file holds the remaining multiplexer row and 87 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  it("the committed file holds the remaining multiplexer row and 86 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const all = loadReopenedCells(content, loadFeatures(content))
     const byRun = (row: ReopenedCell) => row.witnesses.every(({ assertionIndex }) => assertionIndex === undefined)
     const [rows, unmeasured] = [all.filter((row) => !byRun(row)), all.filter(byRun)]
-    expect(rows).toHaveLength(88)
+    expect(rows).toHaveLength(87)
     // #34529 (2026-12-30): 223 Untestable results no test decided: notes from the programs' source, or a test that couldn't see the effect.
     expect(new Set(unmeasured.map((row) => `${row.graded}/${row.exit.kind}`))).toEqual(
       new Set(["untestable/remeasured"]),
@@ -505,7 +505,6 @@ describe("loadReopenedCells", () => {
       "term/com.microsoft.VSCode/macos/sgr.underline.double",
       "lib/kitty/linux/extensions.osc52-read",
       "lib/kitty/linux/extensions.osc52-clipboard",
-      "lib/wezterm/linux/reset.method",
       "term/wezterm/linux/extensions.reflow",
       "mux/tmux/linux/modes.decsclm",
       "term/alacritty/linux/modes.decsclm",
@@ -600,7 +599,6 @@ describe("loadReopenedCells", () => {
       "com.microsoft.VSCode/sgr.underline.double",
       "kitty/extensions.osc52-read",
       "kitty/extensions.osc52-clipboard",
-      "wezterm/reset.method",
       "wezterm/extensions.reflow",
       "tmux/modes.decsclm",
       "alacritty/modes.decsclm",
