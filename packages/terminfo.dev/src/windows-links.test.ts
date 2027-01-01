@@ -7,6 +7,7 @@ import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { CapturePixelGeometry, ObservationFrame, WindowsOsc8VisibleWindow } from "@terminfo/probe-defs"
+import { WINDOWS_OSC8_CLICK_WAIT_MS, WINDOWS_OSC8_DIRECT_OPEN_TIMEOUT_MS } from "@terminfo/probe-defs"
 import { parseObservation, validateCurrentAssertions } from "../../run-parser/src/observations.ts"
 import { parseRun } from "@terminfo/run-parser"
 import { derivedSuiteManifest, probeSuiteSnapshot } from "../../admin/versions.ts"
@@ -66,6 +67,8 @@ interface Osc8SimOptions {
   lists?: "both-empty" | "last-empty"
   directOpenPromptBlocks?: boolean
   waitAfterCtrlClickMs?: number
+  /** How long the machine takes to open a link directly. */
+  directOpenTakesMs?: number
   lateOsc8HitDuringDirectOpen?: boolean
   conhostLowercaseMotion?: boolean
   /** A link that something before this test opened and never closed; this console underlines every linked word. */
@@ -243,7 +246,7 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
     },
     settleAfterWriteMs: 10,
     waitAfterCtrlClickMs: opts.waitAfterCtrlClickMs ?? 3000,
-    directOpenTimeoutMs: 1000,
+    directOpenTimeoutMs: opts.directOpenTakesMs === undefined ? 1000 : WINDOWS_OSC8_DIRECT_OPEN_TIMEOUT_MS,
     pollMs: 25,
     openUrl: async (url: string) => {
       eventOrder.push(`openDirect:${new URL(url).pathname}`)
@@ -254,6 +257,7 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
           atMs: fakeClockMs + 10,
         })
       }
+      fakeClockMs += opts.directOpenTakesMs ?? 0
       if (!opts.directOpenPromptBlocks) {
         serverHits.push({
           url,
@@ -576,6 +580,16 @@ describe("Hosted Windows OSC 8 probe (#34529 Piece 80 point 6)", () => {
     expect(row.status).toBe("supported")
     // Direct open wasn't needed because Ctrl+click already proved the catcher with the unguessable hidden URL.
     expect(eventOrder.some((e) => e.startsWith("openDirect:"))).toBe(false)
+  })
+
+  // @failure Run 53077125924: everything was silent, but opening a link took 10.7 s there and the click had only got 30 s.
+  test("the delivered wait after the click is long enough for the slowest direct opening we accept", async () => {
+    const slow = { directOpenTakesMs: 10_662 }
+    expect((await runWindowsOsc8Sim({ ...slow, waitAfterCtrlClickMs: 30_000 })).row.status).toBe("probe-todo")
+    expect((await runWindowsOsc8Sim({ ...slow, waitAfterCtrlClickMs: WINDOWS_OSC8_CLICK_WAIT_MS })).row.status).toBe(
+      "unsupported",
+    )
+    expect(WINDOWS_OSC8_CLICK_WAIT_MS).toBeGreaterThanOrEqual(3 * WINDOWS_OSC8_DIRECT_OPEN_TIMEOUT_MS)
   })
 
   test("stays Open (probe-todo) on Edge first-start prompt, new window, hover/print pixel change, bad pointer cell, missing underline control, or late OSC 8 hit", async () => {

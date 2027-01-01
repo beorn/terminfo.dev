@@ -30,10 +30,13 @@ import { frameDigests, type ObservationFrame, type ProbeCallbackResult, type Ter
 
 export const WINDOWS_OSC8_WORD = "link-word"
 export const WINDOWS_OSC8_SETTLE_MS = 300
-/** Long, because the browser's own first start is only measured afterwards, by the direct opening. */
-export const WINDOWS_OSC8_CLICK_WAIT_MS = 30_000
 export const WINDOWS_OSC8_MIN_CLICK_WAIT_MS = 2_000
 export const WINDOWS_OSC8_DIRECT_OPEN_TIMEOUT_MS = 30_000
+/**
+ * A No needs three times as long as opening a link directly takes, and that is only measured afterwards. So this waits
+ * three times the longest direct opening we accept (run 53077125924 took 10,662 ms and had waited 30,025).
+ */
+export const WINDOWS_OSC8_CLICK_WAIT_MS = 3 * WINDOWS_OSC8_DIRECT_OPEN_TIMEOUT_MS
 
 export interface WindowsOsc8VisibleWindow {
   readonly className: string
