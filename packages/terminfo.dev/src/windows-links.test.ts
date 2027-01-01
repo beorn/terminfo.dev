@@ -391,6 +391,42 @@ describe("Generic Windows URL opener, loopback link catcher, and Ctrl+click inpu
     }
   })
 
+  test("openDirect counts a hit only when its own timestamp is within timeoutMs (30,000 ms vs 30,001 ms)", async () => {
+    let clock = 1_000_000
+    const hits: Array<{ url: string; pathname: string; atMs: number }> = []
+    const catcher = createWindowsLinkCatcher({
+      createServer: () => ({
+        baseUrl: "http://127.0.0.1:49152",
+        hits: () => [...hits],
+        close: () => {},
+      }),
+      now: () => clock,
+      sleepMs: async (ms) => {
+        clock += ms
+      },
+      openUrl: async (url) => {
+        const pathname = new URL(url).pathname
+        const started = clock
+        clock += 30_050
+        hits.push({
+          url,
+          pathname,
+          atMs: started + (pathname === "/at-limit" ? 30_000 : 30_001),
+        })
+      },
+    })
+    try {
+      await catcher.startCatcher()
+      const atLimit = await catcher.openDirect("/at-limit", 30_000)
+      expect(atLimit).toEqual({ arrived: true, elapsedMs: 30_000 })
+
+      const pastLimit = await catcher.openDirect("/past-limit", 30_000)
+      expect(pastLimit).toEqual({ arrived: false, elapsedMs: 30_001 })
+    } finally {
+      await catcher.closeCatcher()
+    }
+  })
+
   test("conhostInputSelection selects pointer for extensions.osc8 and createWindowsInputMechanism.ctrlClick posts atomic Ctrl+click with release guard", async () => {
     expect(conhostInputSelection(["extensions.osc8"])).toBe("pointer")
 
@@ -590,6 +626,19 @@ describe("Hosted Windows OSC 8 probe (#34529 Piece 80 point 6)", () => {
       "unsupported",
     )
     expect(WINDOWS_OSC8_CLICK_WAIT_MS).toBeGreaterThanOrEqual(3 * WINDOWS_OSC8_DIRECT_OPEN_TIMEOUT_MS)
+
+    // Boundary through the real caller: 30,000 ms arrives and grades No; 30,001 ms times out direct open.
+    const atLimit = await runWindowsOsc8Sim({
+      directOpenTakesMs: WINDOWS_OSC8_DIRECT_OPEN_TIMEOUT_MS - 40,
+      waitAfterCtrlClickMs: WINDOWS_OSC8_CLICK_WAIT_MS,
+    })
+    expect(atLimit.row.status).toBe("unsupported")
+    const pastLimit = await runWindowsOsc8Sim({
+      directOpenTakesMs: WINDOWS_OSC8_DIRECT_OPEN_TIMEOUT_MS - 39,
+      waitAfterCtrlClickMs: WINDOWS_OSC8_CLICK_WAIT_MS,
+    })
+    expect(pastLimit.row.status).toBe("probe-todo")
+    expect(pastLimit.row.tests[0]?.reason).toMatch(/prompted on first start.*nothing pressed/i)
   })
 
   test("stays Open (probe-todo) on Edge first-start prompt, new window, hover/print pixel change, bad pointer cell, missing underline control, or late OSC 8 hit", async () => {

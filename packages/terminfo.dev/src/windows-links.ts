@@ -89,7 +89,11 @@ export function createWindowsLinkCatcher(options: WindowsLinkCatcherOptions = {}
       for (;;) {
         const match = server.hits().find((hit) => hit.pathname === normalizedPath)
         if (match) {
-          return { arrived: true, elapsedMs: Math.max(1, match.atMs - startedAt) }
+          const hitElapsed = match.atMs - startedAt
+          if (hitElapsed <= timeoutMs) {
+            return { arrived: true, elapsedMs: Math.max(1, hitElapsed) }
+          }
+          return { arrived: false, elapsedMs: Math.max(0, hitElapsed) }
         }
         const elapsed = Math.max(0, now() - startedAt)
         if (elapsed >= timeoutMs) {
