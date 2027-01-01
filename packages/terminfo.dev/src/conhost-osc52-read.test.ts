@@ -38,6 +38,8 @@ interface ConhostOsc52SimOpts {
   stReply?: "cpr-only" | "osc52-nonce" | "extra-bytes" | "timeout"
   corruptClipboardAfterRead?: boolean
   newWindowAppears?: boolean
+  /** Window appears this many ms after the second OSC 52 query is answered (real timer). */
+  lateWindowDelayMs?: number
   lists?: "both-empty" | "last-empty" | "last-without-console"
 }
 
@@ -90,6 +92,8 @@ async function runConhostOsc52Read(opts: ConhostOsc52SimOpts = {}) {
   const writes: string[] = []
   let queryCount = 0
   let windowCheckCalls = 0
+  let lateWindowVisible = false
+  let lateWindowTimer: ReturnType<typeof setTimeout> | undefined
   const origWrite = process.stdout.write.bind(process.stdout)
   process.stdout.write = ((chunk: string | Uint8Array) => {
     const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
@@ -116,6 +120,11 @@ async function runConhostOsc52Read(opts: ConhostOsc52SimOpts = {}) {
         queueMicrotask(() => process.stdin.emit("data", Buffer.from(`\x1b]52;c;${b64}\x1b\\\x1b[1;1R`)))
       } else if (stReply === "extra-bytes") {
         queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b]52;c;\x1b[1;1R")))
+      }
+      if (opts.lateWindowDelayMs !== undefined) {
+        lateWindowTimer = setTimeout(() => {
+          lateWindowVisible = true
+        }, opts.lateWindowDelayMs)
       }
     } else if (text.includes("\x1b[6n")) {
       queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;1R")))
@@ -149,6 +158,9 @@ async function runConhostOsc52Read(opts: ConhostOsc52SimOpts = {}) {
           windowCheckCalls += 1
           if (opts.lists === "both-empty") return []
           if (opts.lists && windowCheckCalls > 1) return opts.lists === "last-empty" ? [] : [popupWin]
+          if (opts.lateWindowDelayMs !== undefined) {
+            return lateWindowVisible ? [baselineWin, popupWin] : [baselineWin]
+          }
           return opts.newWindowAppears && windowCheckCalls > 1 ? [baselineWin, popupWin] : [baselineWin]
         },
       },
@@ -161,6 +173,7 @@ async function runConhostOsc52Read(opts: ConhostOsc52SimOpts = {}) {
       clipState,
     }
   } finally {
+    if (lateWindowTimer !== undefined) clearTimeout(lateWindowTimer)
     process.stdout.write = origWrite
     await clipboard.dispose()
   }
@@ -271,7 +284,7 @@ describe("Classic Windows conhost OSC 52 read (#34529 Piece 80 point 5)", () => 
     }
     const noise = await runConhostOsc52Read({ belReply: "extra-bytes" })
     expect(JSON.stringify([noise.row, noise.batch.observations])).not.toContain("noise")
-  })
+  }, 15_000)
 
   test("a list of windows that is empty or lacks our own console is never a No", async () => {
     for (const lists of ["both-empty", "last-empty", "last-without-console"] as const) {
@@ -279,7 +292,7 @@ describe("Classic Windows conhost OSC 52 read (#34529 Piece 80 point 5)", () => 
       expect(row.status, lists).toBe("probe-todo")
       expect(row.tests[0]?.reason).toContain("lacks our own console window")
     }
-  })
+  }, 15_000)
 
   test("stays Open (probe-todo) if CPR fails, extra bytes arrive, clipboard changes, or a new window appears", async () => {
     expect((await runConhostOsc52Read({ belReply: "extra-bytes" })).row.status).toBe("probe-todo")
@@ -290,7 +303,14 @@ describe("Classic Windows conhost OSC 52 read (#34529 Piece 80 point 5)", () => 
     expect(newWin.row.status).toBe("probe-todo")
     expect(newWin.row.tests[0]?.reason).toContain("#32770")
     expect(newWin.row.tests[0]?.reason).toContain("0xdeadbeef")
-  })
+  }, 20_000)
+
+  test("leaves the row Open (probe-todo) when a window appears 500 ms after the last answer", async () => {
+    const lateWin = await runConhostOsc52Read({ lateWindowDelayMs: 500 })
+    expect(lateWin.row.status).toBe("probe-todo")
+    expect(lateWin.row.tests[0]?.reason).toContain("#32770")
+    expect(lateWin.row.tests[0]?.reason).toContain("0xdeadbeef")
+  }, 10_000)
 
   test("refuses immediately without reading or storing pre-existing clipboard text", async () => {
     const secret = "SECRET-PREEXISTING-CLIPBOARD-DO-NOT-READ"
