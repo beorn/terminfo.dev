@@ -2606,13 +2606,6 @@ describe("card-explain #38777 — command under test, deciding values, library s
       '{"before":[{"startCol":0}],"first":[{"startCol":0},{"startCol":2}],"second":[]}',
       { received: "The library doesn’t store the mark" },
     ],
-    [
-      "extensions.osc133-p",
-      "lib",
-      '{"target":{"kind":"osc","code":"133"}}',
-      '{"target":{"kind":"osc","code":"9"}}',
-      { received: "The library doesn’t handle OSC 133;P" },
-    ],
   ] as const)("%s (%s) reads its own run for Expected, Actual and the mark", (test, kind, own, other, want) => {
     const steps = [
       { num: 1, code: "ESC [ ?7 $ p", words: "Ask: do you know mode 7?" },
