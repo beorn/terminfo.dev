@@ -132,7 +132,6 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/identity-guard.ts",
   "packages/run-parser/src/index.ts",
   "packages/run-parser/src/app-launch.ts",
-  "packages/run-parser/src/deciding-calls.ts",
   "packages/run-parser/src/json.ts",
   "packages/run-parser/src/observations.ts",
   "scripts/checkout-alias.ts",
