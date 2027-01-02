@@ -370,6 +370,7 @@ test(
           return true
         }) as typeof process.stdout.write
 
+        let semanticReaderCalls = 0
         const batch = await runProbeBatch({
           ids: ["extensions.osc633-e"],
           subject: {
@@ -390,6 +391,16 @@ test(
               cols: 80,
               source: "stty size on test PTY",
             }),
+            // Real Linux container runs always wire readAppSemanticState (owned-terminal.ts:3681).
+            // Without the Piece 123 bypass in withAppSemanticObservation, this intercepts osc633-e
+            // and reproduces Run 201's "No reviewed App semantic reader for tmux 3.8a extensions.osc633-e".
+            readAppSemanticState: async (featureId) => {
+              semanticReaderCalls += 1
+              return {
+                status: "unavailable" as const,
+                reason: `No reviewed App semantic reader for tmux 3.8a ${featureId}`,
+              }
+            },
             dispose: async () => {},
             muxAttachmentProof: {
               platform: "linux",
@@ -407,6 +418,7 @@ test(
             } satisfies LinuxMuxAttachmentProof,
           },
         })
+        expect(semanticReaderCalls).toBe(0)
         return batch
       } finally {
         process.stdout.write = origWrite
