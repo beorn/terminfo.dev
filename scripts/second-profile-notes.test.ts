@@ -12,9 +12,12 @@
  */
 import { describe, expect, test, vi } from "vitest"
 import { loadFeatures } from "@terminfo/catalog"
+import { MUX_OUTER_LOG_ROWS, MUX_OUTER_ROWS } from "@terminfo/probe-defs"
 import type { LoadedRun } from "@terminfo/run-parser"
 import { CONTENT_DIR, loadStoredRuns } from "../packages/admin/corpus-placement.ts"
 import { probeHash } from "../packages/admin/versions.ts"
+import { ZELLIJ_CLIPBOARD_READ_CONFIG } from "../packages/terminfo.dev/src/disposable-receipt.ts"
+import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
 import {
   ALTSCREEN_TRUECOLOR_ON,
   LINUX_SUPPLEMENTS,
@@ -58,8 +61,19 @@ const ALACRITTY_READ_ALLOWED = "0a4fa5564e98528d2a1c99d27dab8077"
 // sets nothing, because WezTerm has no setting for clipboard reading.
 const WEZTERM_DEFAULT = "30f926e989e85cde2fdc922b0f277480"
 const WEZTERM_READ_ALLOWED = "855b26751a6137293f07a64f066bb129"
+// Placed Zellij 0.46.1 & Herdr 0.9.5 default launches (Dec 30): osc52-write Supported, osc52-read & osc52-clipboard open.
+const ZELLIJ_DEFAULT = "dd5ed6f9769e2162205bf4e4541c7a0d"
+const HERDR_DEFAULT = "407808d66fc9972350475b4b50371c3e"
 const PROFILE_RUN = "44175000000000000000000000000008"
 const TITLES_RUN = "44175000000000000000000000000015"
+const HIDDEN_NEWER_RUN = "34529000000000000000000000000116"
+const HIDDEN_OLDER_RUN = "34529000000000000000000000000117"
+const HIDDEN_SKIPPED_RUN = "34529000000000000000000000000118"
+const KERNEL_48_DEFAULT_RUN = "34529000000000000000000000000148"
+const KERNEL_48_SUP_RUN = "34529000000000000000000000000149"
+const ZELLIJ_ALLOW_RUN = "34529000000000000000000000000119"
+const HERDR_ALLOW_RUN = "34529000000000000000000000000121"
+const ZELLIJ_CLIP_CFG_RUN = "34529000000000000000000000000123"
 
 const COLOUR = ["sgr.fg.truecolor", "sgr.bg.truecolor", "extensions.truecolor"]
 const EXIT = "modes.alt-screen.exit"
@@ -93,6 +107,8 @@ const fixtureIds = new Set([
   ALACRITTY_READ_ALLOWED,
   WEZTERM_DEFAULT,
   WEZTERM_READ_ALLOWED,
+  ZELLIJ_DEFAULT,
+  HERDR_DEFAULT,
 ])
 const placed = loadStoredRuns(CONTENT_DIR, catalog, (run) => (fixtureIds.has(run.runId) ? run : null))
 
@@ -305,8 +321,17 @@ test("tmux's set-titles profile also decides the five results read from the oute
   expect(tmux.cells[DECIDED]?.origin).toEqual({ runId: TMUX_DEFAULT, resultId: DECIDED })
   expect(tmux.cells[DECIDED]?.featureResult?.status).toBe("supported")
   expect(tmux.cells[DECIDED]?.supplement).toMatchObject({ runId: TITLES_RUN, filled: false, noted: "unsupported" })
-  // The profile's rows by name: the pointer row, the checksum row and these five, no other.
-  expect([...SET_TITLES_ON.featureIds].sort()).toEqual([POINTER, "editing.decrqcra", ...OUTER].sort())
+  // The profile's rows by name: pointer, checksum, OSC 633 E, DECSCLM, and both outer-record lists, no other (#34529 Piece 116).
+  expect([...SET_TITLES_ON.featureIds].sort()).toEqual(
+    [
+      POINTER,
+      "editing.decrqcra",
+      "extensions.osc633-e",
+      "modes.decsclm",
+      ...Object.keys(MUX_OUTER_ROWS),
+      ...Object.keys(MUX_OUTER_LOG_ROWS),
+    ].sort(),
+  )
 }, 60_000)
 
 test("a default launch that was refused the clipboard read keeps its no, with the allow launch's yes beside it", () => {
@@ -476,4 +501,301 @@ describe("a second launch finds the setup it was started like", () => {
       expect(isSameLaunchBut(launch(other), launch(allowed)), other).toBe(false)
     }
   })
+})
+
+describe("no silent drop of hidden supplement answers and mux clipboard supplements (#34529 Piece 116)", () => {
+  const ALLOWED_PERMS = "clipboard: read=allow,write=allow"
+  const READ = "extensions.osc52-read"
+  const CLIP = "extensions.osc52-clipboard"
+  // A row outside SET_TITLES_ON.featureIds that tmux default leaves open or untestable.
+  const UNLISTED_ROW = "extensions.osc8"
+
+  test("a newer supplement run holding a decided row outside its featureIds stops the build by name", () => {
+    const base = placedRun(TMUX_DEFAULT)
+    const titles = placedRun(TMUX_SET_TITLES)
+    const no = titles.results?.find((entry) => entry.featureId === POINTER)
+    expect(no?.status).toBe("unsupported")
+    const notTried = placedRun(TMUX_NOT_TRIED).results?.find((entry) => entry.featureId === "extensions.osc701-locale")
+    expect(notTried?.status).toBe("probe-todo")
+    const defaultOpen: LoadedRun = {
+      ...base,
+      results: base.results?.map((entry) =>
+        entry.featureId === UNLISTED_ROW ? { ...notTried!, featureId: UNLISTED_ROW } : entry,
+      ),
+    }
+    const newerHidden: LoadedRun = {
+      ...titles,
+      runId: HIDDEN_NEWER_RUN,
+      measuredAt: new Date(Date.parse(base.measuredAt) + 60_000).toISOString(),
+      results: titles.results?.map((entry) =>
+        entry.featureId === UNLISTED_ROW ? { ...no!, featureId: UNLISTED_ROW } : entry,
+      ),
+    }
+    expect(() => compatibilitySubjects(project([defaultOpen, newerHidden]), CONTENT_DIR)).toThrow(
+      new RegExp(`${HIDDEN_NEWER_RUN}.*${UNLISTED_ROW}|${UNLISTED_ROW}.*${HIDDEN_NEWER_RUN}`),
+    )
+  }, 60_000)
+
+  test("an older supplement run holding an unlisted decided row does not stop the build", () => {
+    const base = placedRun(TMUX_DEFAULT)
+    const titles = placedRun(TMUX_SET_TITLES)
+    const no = titles.results?.find((entry) => entry.featureId === POINTER)
+    const untestable = base.results?.find((entry) => entry.featureId === POINTER)
+    expect(untestable?.status).toBe("untestable")
+    // Default tried UNLISTED_ROW later than the supplement run (and even left it untestable).
+    const defaultLater: LoadedRun = {
+      ...base,
+      results: base.results?.map((entry) =>
+        entry.featureId === UNLISTED_ROW ? { ...untestable!, featureId: UNLISTED_ROW } : entry,
+      ),
+    }
+    const olderHidden: LoadedRun = {
+      ...titles,
+      runId: HIDDEN_OLDER_RUN,
+      measuredAt: new Date(Date.parse(base.measuredAt) - 60_000).toISOString(),
+      results: titles.results?.map((entry) =>
+        entry.featureId === UNLISTED_ROW ? { ...no!, featureId: UNLISTED_ROW } : entry,
+      ),
+    }
+    expect(() => compatibilitySubjects(project([defaultLater, olderHidden]), CONTENT_DIR)).not.toThrow()
+  }, 60_000)
+
+  test("a newer default run that skipped the row (attempt scope none) does not hide an older supplement answer", () => {
+    const base = placedRun(TMUX_DEFAULT)
+    const titles = placedRun(TMUX_SET_TITLES)
+    const no = titles.results?.find((entry) => entry.featureId === POINTER)
+    const notTried = placedRun(TMUX_NOT_TRIED).results?.find((entry) => entry.featureId === "extensions.osc701-locale")
+    expect(notTried?.status).toBe("probe-todo")
+    expect(notTried?.attempt.scope).toBe("none")
+    // Default run is NEWER than the supplement run, but never tried UNLISTED_ROW (scope: "none").
+    const defaultNewerSkipped: LoadedRun = {
+      ...base,
+      results: base.results?.map((entry) =>
+        entry.featureId === UNLISTED_ROW ? { ...notTried!, featureId: UNLISTED_ROW } : entry,
+      ),
+    }
+    const olderSupplementOnlyAnswer: LoadedRun = {
+      ...titles,
+      runId: HIDDEN_SKIPPED_RUN,
+      measuredAt: new Date(Date.parse(base.measuredAt) - 60_000).toISOString(),
+      results: titles.results?.map((entry) =>
+        entry.featureId === UNLISTED_ROW ? { ...no!, featureId: UNLISTED_ROW } : entry,
+      ),
+    }
+    expect(() => compatibilitySubjects(project([defaultNewerSkipped, olderSupplementOnlyAnswer]), CONTENT_DIR)).toThrow(
+      new RegExp(`${HIDDEN_SKIPPED_RUN}.*${UNLISTED_ROW}|${UNLISTED_ROW}.*${HIDDEN_SKIPPED_RUN}`),
+    )
+  }, 60_000)
+
+  test("two contexts (kernels 43 and 48): hidden answer only in the unpicked older kernel does not stop; in the picked kernel it stops, and publicResults omits hiddenSupplementAnswers", () => {
+    const base = placedRun(TMUX_DEFAULT)
+    const titles = placedRun(TMUX_SET_TITLES)
+    const no = titles.results?.find((entry) => entry.featureId === POINTER)!
+    const notTried = placedRun(TMUX_NOT_TRIED).results?.find((entry) => entry.featureId === "extensions.osc701-locale")!
+
+    const HIDDEN_ROW = "extensions.osc2-title"
+    const osc2 = base.results?.find((entry) => entry.featureId === HIDDEN_ROW)!
+    expect(osc2.status).toBe("supported")
+    const def43: LoadedRun = {
+      ...base,
+      subject: { ...base.subject, osVersion: "7.0.0-43-generic" },
+      results: base.results?.map((entry) =>
+        entry.featureId === HIDDEN_ROW ? { ...notTried, featureId: HIDDEN_ROW } : entry,
+      ),
+    }
+    const sup43Hidden: LoadedRun = {
+      ...base,
+      runId: HIDDEN_NEWER_RUN,
+      sha256: HIDDEN_NEWER_RUN.repeat(2),
+      measuredAt: new Date(Date.parse(base.measuredAt) + 60_000).toISOString(),
+      subject: { ...titles.subject, osVersion: "7.0.0-43-generic" },
+      results: base.results?.map((entry) =>
+        entry.featureId === HIDDEN_ROW
+          ? osc2
+          : { ...notTried, featureId: entry.featureId },
+      ),
+    }
+    const laterRev = placedRun(TMUX_NOT_TRIED).sourceRevision
+    const def48: LoadedRun = {
+      ...base,
+      runId: KERNEL_48_DEFAULT_RUN,
+      sha256: KERNEL_48_DEFAULT_RUN.repeat(2),
+      sourceRevision: laterRev,
+      measuredAt: new Date(Date.parse(base.measuredAt) + 86_400_000).toISOString(),
+      subject: { ...base.subject, osVersion: "7.0.0-48-generic" },
+      results: base.results?.map((entry) =>
+        entry.featureId === HIDDEN_ROW ? { ...notTried, featureId: HIDDEN_ROW } : entry,
+      ),
+    }
+    // Hidden answer is ONLY in the older 7.0.0-43-generic context (not picked): compatibilitySubjects passes!
+    const projOldOnly = project([def43, sup43Hidden, def48])
+    const subjectsOldOnly = compatibilitySubjects(projOldOnly, CONTENT_DIR)
+    expect(subjectsOldOnly.get("tmux")?.selected.subject?.osVersion).toBe("7.0.0-48-generic")
+    // Verify the unpicked 43 context holds hiddenSupplementAnswers internally, and publicResults omits it everywhere.
+    const raw43 = Object.values(projOldOnly.contexts).find((c) => c.subject?.osVersion === "7.0.0-43-generic")
+    expect(raw43?.hiddenSupplementAnswers?.length).toBe(1)
+    const pub = publicResults(projOldOnly, subjectsOldOnly, joinedAppCells(projOldOnly, subjectsOldOnly, CONTENT_DIR))
+    for (const ctx of Object.values(pub.projection.contexts)) {
+      expect("hiddenSupplementAnswers" in ctx).toBe(false)
+    }
+
+    // Same hidden answer in the picked 7.0.0-48-generic context: compatibilitySubjects stops by name!
+    const sup48Hidden: LoadedRun = {
+      ...sup43Hidden,
+      runId: KERNEL_48_SUP_RUN,
+      sha256: KERNEL_48_SUP_RUN.repeat(2),
+      sourceRevision: laterRev,
+      measuredAt: new Date(Date.parse(def48.measuredAt) + 60_000).toISOString(),
+      subject: { ...titles.subject, osVersion: "7.0.0-48-generic" },
+    }
+    const projPicked = project([def43, sup43Hidden, def48, sup48Hidden])
+    expect(() => compatibilitySubjects(projPicked, CONTENT_DIR)).toThrow(
+      new RegExp(`${KERNEL_48_SUP_RUN}.*${HIDDEN_ROW}|${HIDDEN_ROW}.*${KERNEL_48_SUP_RUN}`),
+    )
+  }, 60_000)
+
+  test("Zellij 119 and Herdr 121 (outer Kitty allow, default mux config) fill osc52-read and osc52-clipboard with Piece 91 card wording", () => {
+    const makeMuxAllowRun = (base: LoadedRun, runId: string, readStatus: "supported" | "unsupported"): LoadedRun => {
+      const writeRes = base.results?.find((entry) => entry.featureId === "extensions.osc52-write")
+      expect(writeRes?.status).toBe("supported")
+      const readRes =
+        readStatus === "supported"
+          ? {
+              ...writeRes!,
+              featureId: READ,
+              status: "supported" as const,
+              assertionType: "query_reply" as const,
+              reason: "allow: kitty -o clipboard_control=write-clipboard read-clipboard",
+            }
+          : {
+              ...writeRes!,
+              featureId: READ,
+              status: "unsupported" as const,
+              assertionType: "buffer_state" as const,
+              reason:
+                "Unsupported: the multiplexer lets a program write to the clipboard, but doesn't answer when it asks to read it.",
+            }
+      return {
+        ...base,
+        runId,
+        measuredAt: new Date(Date.parse(base.measuredAt) + 60_000).toISOString(),
+        // Exact subject shape scripts/linux-container-run.sh:2449-2454 writes for --mux <mux> --clipboard-profile allow.
+        subject: { ...base.subject, config: MUX_DEFAULT_CONFIG, permissions: ALLOWED_PERMS },
+        outerApp: base.outerApp
+          ? { ...base.outerApp, subject: { ...base.outerApp.subject, permissions: ALLOWED_PERMS } }
+          : undefined,
+        results: base.results?.map((entry) =>
+          entry.featureId === READ
+            ? readRes
+            : entry.featureId === CLIP
+              ? { ...readRes, featureId: CLIP }
+              : { ...entry, status: "probe-todo" as const, attempt: { scope: "none" as const }, tests: [] },
+        ),
+      }
+    }
+
+    const zDefault = placedRun(ZELLIJ_DEFAULT)
+    const run119 = makeMuxAllowRun(zDefault, ZELLIJ_ALLOW_RUN, "unsupported")
+    expect(supplementOf(run119.subject)?.featureIds).toEqual(expect.arrayContaining([READ, CLIP]))
+    const zellij = contextOf([zDefault, run119], "zellij")
+    expect(zellij.cells[READ]?.origin).toEqual({ runId: ZELLIJ_ALLOW_RUN, resultId: READ })
+    expect(zellij.cells[READ]?.featureResult?.status).toBe("unsupported")
+    expect(zellij.cells[READ]?.supplement?.filled).toBe(true)
+    expect(zellij.cells[CLIP]?.featureResult?.status).toBe("unsupported")
+    // Mux itself is as delivered: no false "Tested with <mux setting>." sentence.
+    expect(testedWithSentence(zellij.cells[READ]?.featureResult?.status, zellij.cells[READ]?.supplement)).toBeUndefined()
+
+    const hDefault = placedRun(HERDR_DEFAULT)
+    const run121 = makeMuxAllowRun(hDefault, HERDR_ALLOW_RUN, "supported")
+    const herdr = contextOf([hDefault, run121], "herdr")
+    expect(herdr.cells[READ]?.origin).toEqual({ runId: HERDR_ALLOW_RUN, resultId: READ })
+    expect(herdr.cells[READ]?.featureResult?.status).toBe("supported")
+    expect(herdr.cells[CLIP]?.featureResult?.status).toBe("supported")
+    // Piece 91 card wording says the terminal around it has to allow reading.
+    const cardYes = buildCardModel({
+      status: "supported",
+      featureId: READ,
+      featureName: "Clipboard read (OSC 52)",
+      shortSubjectName: "Herdr",
+      subjectKind: "mux",
+      assertionType: "query_reply",
+      reason: herdr.cells[READ]?.result.reason ?? "",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: ["The terminal sent back terminfo-osc52-1."],
+      exchange: {
+        status: "supported",
+        evidence: ["The terminal sent back terminfo-osc52-1."],
+        writes: [],
+        events: [],
+        assertions: [{ kind: "positive", expected: "OSC 52 c returns the independently written nonce", observed: "ok" }],
+      },
+    } as never)
+    expect(cardYes.received?.words).toBe(
+      "The multiplexer passes the question on, and the terminal around it has to allow reading",
+    )
+  }, 60_000)
+
+  test("Zellij 123 (clipboard-read config + outer Kitty allow): config wins over permission, never fills an open row, notes beside 119", () => {
+    const zDefault = placedRun(ZELLIJ_DEFAULT)
+    const writeRes = zDefault.results?.find((entry) => entry.featureId === "extensions.osc52-write")!
+    const run123: LoadedRun = {
+      ...zDefault,
+      runId: ZELLIJ_CLIP_CFG_RUN,
+      measuredAt: new Date(Date.parse(zDefault.measuredAt) + 120_000).toISOString(),
+      // Exact subject shape scripts/linux-container-run.sh:2449-2454 writes for --mux zellij --mux-profile clipboard-read --clipboard-profile allow.
+      subject: { ...zDefault.subject, config: ZELLIJ_CLIPBOARD_READ_CONFIG, permissions: ALLOWED_PERMS },
+      outerApp: zDefault.outerApp
+        ? { ...zDefault.outerApp, subject: { ...zDefault.outerApp.subject, permissions: ALLOWED_PERMS } }
+        : undefined,
+      results: zDefault.results?.map((entry) =>
+        entry.featureId === READ
+          ? {
+              ...writeRes,
+              featureId: READ,
+              status: "supported" as const,
+              assertionType: "query_reply" as const,
+              reason: "allow: kitty -o clipboard_control=write-clipboard read-clipboard",
+            }
+          : { ...entry, status: "probe-todo" as const, attempt: { scope: "none" as const }, tests: [] },
+      ),
+    }
+
+    // Config must win over permission when looking up the supplement.
+    const sup123 = supplementOf(run123.subject)
+    expect(sup123?.config?.zellij).toBe(ZELLIJ_CLIPBOARD_READ_CONFIG)
+    expect(sup123?.notesOnly).toContain(READ)
+
+    // With default open and only 123 present, osc52-read stays open (never filled).
+    const only123 = contextOf([zDefault, run123], "zellij")
+    expect(only123.cells[READ]?.result.status).toBe("probe-todo")
+    expect(only123.cells[READ]?.supplement).toBeUndefined()
+
+    // With 119 (earlier) filling osc52-read as unsupported and 123 (newer) passing, 119 fills and 123 notes beside it.
+    const run119: LoadedRun = {
+      ...zDefault,
+      runId: ZELLIJ_ALLOW_RUN,
+      measuredAt: new Date(Date.parse(zDefault.measuredAt) + 60_000).toISOString(),
+      subject: { ...zDefault.subject, config: MUX_DEFAULT_CONFIG, permissions: ALLOWED_PERMS },
+      outerApp: zDefault.outerApp
+        ? { ...zDefault.outerApp, subject: { ...zDefault.outerApp.subject, permissions: ALLOWED_PERMS } }
+        : undefined,
+      results: zDefault.results?.map((entry) =>
+        entry.featureId === READ
+          ? { ...writeRes, featureId: READ, status: "unsupported" as const, assertionType: "buffer_state" as const }
+          : { ...entry, status: "probe-todo" as const, attempt: { scope: "none" as const }, tests: [] },
+      ),
+    }
+    const both = contextOf([zDefault, run119, run123], "zellij")
+    expect(both.cells[READ]?.origin).toEqual({ runId: ZELLIJ_ALLOW_RUN, resultId: READ })
+    expect(both.cells[READ]?.featureResult?.status).toBe("unsupported")
+    expect(both.cells[READ]?.supplement).toMatchObject({
+      runId: ZELLIJ_CLIP_CFG_RUN,
+      filled: false,
+      noted: "supported",
+    })
+    expect(secondProfileNote(both.cells[READ]?.featureResult?.status, both.cells[READ]?.supplement)).toBe(
+      "off by default, passed with dangerously_enable_paste_buffer_read true",
+    )
+  }, 60_000)
 })

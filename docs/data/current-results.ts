@@ -309,6 +309,15 @@ export function compatibilitySubjects(
       const chosen = byKey.get(picked.run.key)
       if (!chosen) throw new Error(`Selected run ${picked.run.key} is not among ${subjectKey} current contexts`)
       if (!chosen.selected.subject) throw new Error(`Selected context ${picked.run.key} has no physical subject`)
+      if (chosen.selected.hiddenSupplementAnswers?.length) {
+        const lines = chosen.selected.hiddenSupplementAnswers.map(
+          (finding) =>
+            `supplement ${finding.supplement} run ${finding.runId} (${finding.measuredAt}) holds ` +
+            `${finding.status} for ${finding.featureId} on ${chosen.contextKey}, outside ` +
+            `${finding.supplement}.featureIds, newer than the newest default try while the site shows ${finding.shown}`,
+        )
+        throw new Error(`hidden-supplement-answer: ${lines.join("; ")}`)
+      }
       const key = index === 0 ? routeKey : `${routeKey}@${os}`
       if (bySubject.has(key)) throw new Error(`Ambiguous compatibility key ${key}: multiple catalog targets`)
       bySubject.set(key, chosen)

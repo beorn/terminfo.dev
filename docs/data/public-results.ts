@@ -688,7 +688,7 @@ export function publicResults(
           return [[id, noResultDetailOf(reason, cell.run.measuredAt)] as const]
         }),
       )
-      const { cells: _cells, ...metadata } = context
+      const { cells: _cells, hiddenSupplementAnswers: _hiddenSupplementAnswers, ...metadata } = context
       const standing = setups.standings.get(key)
       if (standing === undefined) {
         throw new Error(`Context ${key} has no setup standing; every published context is classified`)

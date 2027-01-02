@@ -10,7 +10,7 @@
  * `truecolor on`). A configuration is never recorded as a permission.
  */
 
-import { MUX_OUTER_ROWS, type ProbeSubject } from "@terminfo/probe-defs"
+import { MUX_OUTER_LOG_ROWS, MUX_OUTER_ROWS, type ProbeSubject } from "@terminfo/probe-defs"
 import type { LoadedRun } from "@terminfo/run-parser"
 import {
   CLIPBOARD_READ_ALLOWED_KEY,
@@ -26,6 +26,7 @@ import {
   SCREEN_ALTSCREEN_TRUECOLOR_CONFIG,
   SCREEN_TRUECOLOR_CONFIG,
   TMUX_SET_TITLES_CONFIG,
+  ZELLIJ_CLIPBOARD_READ_CONFIG,
 } from "../../packages/terminfo.dev/src/disposable-receipt.ts"
 
 export {
@@ -49,6 +50,8 @@ export { SCREEN_TRUECOLOR_CONFIG }
 export { SCREEN_ALTSCREEN_TRUECOLOR_CONFIG }
 /** The config a tmux `--mux-profile set-titles` run records; its one home is the receipt check that verifies it. */
 export { TMUX_SET_TITLES_CONFIG }
+/** The config a Zellij `--mux-profile clipboard-read` run records; same home. */
+export { ZELLIJ_CLIPBOARD_READ_CONFIG }
 
 export interface ContextSupplement {
   /** The supplement's name in the pass, its output directory and its cell marker. */
@@ -248,7 +251,14 @@ export const ALTSCREEN_TRUECOLOR_ON: ContextSupplement = {
 export const SET_TITLES_ON: ContextSupplement = {
   name: "set-titles-on",
   launcherArgs: ["--clipboard-profile", "default", "--mux-profile", "set-titles"],
-  featureIds: ["extensions.osc22-pointer", "editing.decrqcra", ...Object.keys(MUX_OUTER_ROWS)],
+  featureIds: [
+    "extensions.osc22-pointer",
+    "editing.decrqcra",
+    "extensions.osc633-e",
+    "modes.decsclm",
+    ...Object.keys(MUX_OUTER_ROWS),
+    ...Object.keys(MUX_OUTER_LOG_ROWS),
+  ],
   qualifier: "with set-titles on",
   config: { tmux: TMUX_SET_TITLES_CONFIG },
   notesDecided: true,
@@ -259,13 +269,50 @@ export const SET_TITLES_ON: ContextSupplement = {
 }
 
 /**
+ * Zellij and Herdr as delivered, running inside an outer Kitty launched with `--clipboard-profile allow` (#34529).
+ * Neither multiplexer changes any setting of its own (`declaredDefaults: {}`): the outer terminal allows reading so
+ * Kitty's ask-first prompt doesn't block the probe, and Piece 91's card wording states that the terminal around it
+ * has to allow reading.
+ */
+export const MUX_OUTER_READ_ALLOWED: ContextSupplement = {
+  name: "outer-read-allowed",
+  launcherArgs: ["--clipboard-profile", "allow"],
+  featureIds: ["extensions.osc52-read", "extensions.osc52-clipboard"],
+  qualifier: "with the outer terminal allowing clipboard reads",
+  permissions: {
+    zellij: allowed,
+    herdr: allowed,
+  },
+  silentIgnore: [],
+  notInForce: READ_ALLOWED_NOT_IN_FORCE,
+  declaredDefaults: {},
+}
+
+/**
+ * Zellij with its documented `dangerously_enable_paste_buffer_read true` option (#34529): off by default in 0.46.1.
+ * Note only beside a decided default cell; never fills an open row. Runs under Kitty allow record both this config
+ * and outer permissions, and `supplementOf` lets the mux's own config win over permissions.
+ */
+export const ZELLIJ_CLIPBOARD_READ_ON: ContextSupplement = {
+  name: "clipboard-read-on",
+  launcherArgs: ["--clipboard-profile", "allow", "--mux-profile", "clipboard-read"],
+  featureIds: ["extensions.osc52-read"],
+  qualifier: "with dangerously_enable_paste_buffer_read true",
+  config: { zellij: ZELLIJ_CLIPBOARD_READ_CONFIG },
+  notesOnly: ["extensions.osc52-read"],
+  silentIgnore: [],
+  notInForce: "dangerously_enable_paste_buffer_read true by config, not proved in force",
+  declaredDefaults: { zellij: "by default: dangerously_enable_paste_buffer_read false (zellij default, 0.46.1)" },
+}
+
+/**
  * Declared supplements the collection no longer runs, by context id: a stored run under one keeps its name and its
  * words. Per id, the newest paired run that attempted it speaks (applySupplements), so a newer run of the collected
  * profile takes the line over, also when its own answer is undecided and the line then goes.
  */
 const RETAINED_SUPPLEMENTS: Readonly<Record<string, readonly ContextSupplement[]>> = { screen: [TRUECOLOR_ON] }
 
-/** The supplements each Linux row runs after its default launch, by context id: Apps and the two mux rows. */
+/** The supplements each Linux row runs after its default launch, by context id: Apps and mux rows. */
 export const LINUX_SUPPLEMENTS: Readonly<Record<string, readonly ContextSupplement[]>> = {
   kitty: [READ_ALLOWED],
   ghostty: [READ_ALLOWED],
@@ -274,6 +321,8 @@ export const LINUX_SUPPLEMENTS: Readonly<Record<string, readonly ContextSuppleme
   wezterm: [READ_ALLOWED],
   screen: [ALTSCREEN_TRUECOLOR_ON],
   tmux: [SET_TITLES_ON],
+  zellij: [ZELLIJ_CLIPBOARD_READ_ON, MUX_OUTER_READ_ALLOWED],
+  herdr: [MUX_OUTER_READ_ALLOWED],
 }
 
 /** Each supplement is named by exactly one recorded field; both or neither is refused when this module loads. */
@@ -307,17 +356,29 @@ export function supplementOf(subject: {
   permissions: string | null
 }): ContextSupplement | undefined {
   if ((subject.kind !== "term" && subject.kind !== "mux") || subject.os !== "linux") return undefined
-  return [...(LINUX_SUPPLEMENTS[subject.id] ?? []), ...(RETAINED_SUPPLEMENTS[subject.id] ?? [])].find((supplement) =>
-    subject.kind === "term"
-      ? subject.permissions !== null && supplement.permissions?.[subject.id] === subject.permissions
-      : subject.config !== null &&
-        (supplement.config?.[subject.id] === subject.config ||
-          // Retained set-titles runs predate focus qualification; their original label still identifies
-          // the same OSC22 supplement. This does not claim focus-events was enabled in those runs.
-          (subject.id === "tmux" &&
-            supplement === SET_TITLES_ON &&
-            subject.config === 'tmux: set-titles on; set-titles-string "#T"')),
+  const declared = [...(LINUX_SUPPLEMENTS[subject.id] ?? []), ...(RETAINED_SUPPLEMENTS[subject.id] ?? [])]
+  if (subject.kind === "term") {
+    return declared.find(
+      (supplement) => subject.permissions !== null && supplement.permissions?.[subject.id] === subject.permissions,
+    )
+  }
+  // A mux's own non-default config wins over outer-terminal permissions when a run records both (e.g. Zellij
+  // clipboard-read under Kitty allow).
+  const byConfig = declared.find(
+    (supplement) =>
+      subject.config !== null &&
+      (supplement.config?.[subject.id] === subject.config ||
+        // Retained set-titles runs predate focus qualification; their original label still identifies
+        // the same OSC22 supplement. This does not claim focus-events was enabled in those runs.
+        (subject.id === "tmux" &&
+          supplement === SET_TITLES_ON &&
+          subject.config === 'tmux: set-titles on; set-titles-string "#T"')),
   )
+  if (byConfig) return byConfig
+  if (subject.config === MUX_DEFAULT_CONFIG && subject.permissions !== null) {
+    return declared.find((supplement) => supplement.permissions?.[subject.id] === subject.permissions)
+  }
+  return undefined
 }
 
 /**

@@ -610,6 +610,16 @@ export interface SelectedContextAttempt {
   noOutputIds: string[]
 }
 
+/** A decided row a supplement run holds outside its `featureIds` that is newer than any default try while hidden (#34529). */
+export interface HiddenSupplementAnswer {
+  readonly runId: string
+  readonly measuredAt: string
+  readonly supplement: string
+  readonly featureId: string
+  readonly status: ProbeStatus
+  readonly shown: FeatureResultStatus
+}
+
 export interface SelectedContextSummary {
   contextKey: string
   /** Shared physical context facts; absent for an unmeasured pre-start attempt. */
@@ -632,6 +642,8 @@ export interface SelectedContextSummary {
   complete: boolean
   /** Set only when a mux run's Unsupported input rows kept their reading: why, per run (#33665 condition 2). */
   outerAbsentRefusals?: string[]
+  /** Set only when supplement runs on this context hold decided rows outside their featureIds that the site hides (#34529). */
+  hiddenSupplementAnswers?: HiddenSupplementAnswer[]
 }
 
 export interface SelectedProjection {
@@ -1581,11 +1593,8 @@ function composeContextSummaries(
       }
     }
     attempts.sort(compareContextAttempts)
-    const supplementFilled = applySupplements(
-      cells,
-      supplements.filter((input) => input.contextKey === contextKey),
-      decided,
-    )
+    const contextSupplements = supplements.filter((input) => input.contextKey === contextKey)
+    const supplementFilled = applySupplements(cells, contextSupplements, decided)
     applyReopened(contextKey, cells, candidates[0]?.subject, reopened, reopenedApplied, reopenedStale, entryHashes)
     // #39007 (@cpo/term 2026-11-27): an attempt that ran the row and did not decide it supersedes a verdict graded
     // under a criterion this build has since tightened. Runs after reopening so a withdrawn grade is not superseded.
@@ -1610,6 +1619,7 @@ function composeContextSummaries(
     const derivedIds = applyDerived(contextKey, cells, derivedPairs)
     // Last: App only labels a library cell; it decides no other cell and stays out of the counts (#38772).
     const appOnlyIds = applyAppOnly(cells, candidates[0]?.subject, appOnlyRows, viewIds)
+    const hiddenSupplementAnswers = findHiddenSupplementAnswers(cells, candidates, contextSupplements, decided)
     const appOnlySet = new Set(appOnlyIds)
     for (const [featureId, cell] of Object.entries(cells)) {
       cell.sourceComparison = sourceComparisonOf(cell.run, featureId, currentManifest)
@@ -1662,6 +1672,7 @@ function composeContextSummaries(
       score: { supported: aggregate.supported, all: aggregate.denominator },
       complete: aggregate.complete,
       ...(outerAbsentRefusals.length > 0 && { outerAbsentRefusals }),
+      ...(hiddenSupplementAnswers.length > 0 && { hiddenSupplementAnswers }),
     }
   }
   if (reopenedStale.length > 0) {
@@ -1723,13 +1734,23 @@ function applySupplements(
     ) {
       continue
     }
-    const source = newestFirst.find(
-      ({ run, supplement }) =>
-        supplement.featureIds.includes(id) &&
-        (supplement.onlyOn?.[id]?.includes(run.subject.id) ?? true) &&
-        (prior === undefined || run.subject.version === prior.run.subject.version) &&
-        run.results?.some((result) => result.featureId === id && result.attempt.scope !== "none"),
-    )
+    const matchesRow = (input: SupplementInput): boolean =>
+      input.supplement.featureIds.includes(id) &&
+      (input.supplement.onlyOn?.[id]?.includes(input.run.subject.id) ?? true) &&
+      (prior === undefined || input.run.subject.version === prior.run.subject.version) &&
+      Boolean(input.run.results?.some((result) => result.featureId === id && result.attempt.scope !== "none"))
+    const canFill = !priorDecided || priorStatus === "untestable"
+    // When an open (or untestable) cell has both a filling supplement (e.g. Zellij under outer Kitty allow) and a
+    // newer notesOnly supplement (e.g. Zellij clipboard-read config), the filling supplement must not be shadowed.
+    const source =
+      (canFill
+        ? newestFirst.find(
+            (input) =>
+              matchesRow(input) &&
+              !input.supplement.notesOnly?.includes(id) &&
+              (!priorDecided || input.supplement.replacesUntestable === true),
+          )
+        : undefined) ?? newestFirst.find(matchesRow)
     const result = source?.run.results?.find((entry) => entry.featureId === id)
     if (!source || !result) continue
     const { run, supplement } = source
@@ -1739,13 +1760,19 @@ function applySupplements(
     if (!decided.has(result.status) && !(ignoresInSilence && result.status === "probe-invalid" && !priorDecided)) {
       continue
     }
-    const declaredDefault = supplement.declaredDefaults[run.subject.id]
-    const marker = {
-      name: supplement.name,
-      qualifier: supplement.rowQualifiers?.[id] ?? supplement.qualifiers?.[run.subject.id] ?? supplement.qualifier,
-      runId: run.runId,
-      ...(declaredDefault && { declaredDefault }),
+    const markerFor = (targetRun: ProjectionRun, targetSupplement: ContextSupplement) => {
+      const declaredDefault = targetSupplement.declaredDefaults[targetRun.subject.id]
+      return {
+        name: targetSupplement.name,
+        qualifier:
+          targetSupplement.rowQualifiers?.[id] ??
+          targetSupplement.qualifiers?.[targetRun.subject.id] ??
+          targetSupplement.qualifier,
+        runId: targetRun.runId,
+        ...(declaredDefault && { declaredDefault }),
+      }
     }
+    const marker = markerFor(run, supplement)
     if (priorDecided && !(prior && supplement.replacesUntestable && priorStatus === "untestable")) {
       // A decided default cell keeps its status, reason and tests: the supplement's decided status is a note only.
       if (prior && notes(supplement, id)) {
@@ -1783,17 +1810,80 @@ function applySupplements(
       [id],
     )[id]
     const history = reflowHistoryOf(run, result)
+    let cellSupplement: SelectedContextCell["supplement"] = { ...marker, filled: true }
+    // If a separate notesOnly/notesDecided supplement (e.g. Zellij clipboard-read config) also answered this id
+    // beside a non-Supported filled cell, attach its note while keeping the filling run as the cell's origin.
+    if (result.status !== "supported") {
+      const noting = newestFirst.find(
+        (input) =>
+          input.supplement !== supplement &&
+          matchesRow(input) &&
+          notes(input.supplement, id) &&
+          input.run.subject.version === run.subject.version,
+      )
+      const notedResult = noting?.run.results?.find((entry) => entry.featureId === id)
+      if (noting && notedResult && decided.has(notedResult.status)) {
+        cellSupplement = { ...markerFor(noting.run, noting.supplement), filled: false, noted: notedResult.status }
+      }
+    }
     cells[id] = {
       origin: { runId: run.runId, resultId: id },
       run,
       result,
       ...(featureResult && { featureResult }),
       ...(history && { history }),
-      supplement: { ...marker, filled: true },
+      supplement: cellSupplement,
     }
     if (!filled.includes(run.runId)) filled.push(run.runId)
   }
   return filled
+}
+
+/**
+ * No silent drop of a decided supplement answer (#34529 Piece 116, @cpo/term ff55ae5e, 47297721 & e467ba4a):
+ * collects every finding where a supplement run holds a Yes, No or Untestable for a row outside its supplement's
+ * `featureIds`, AND that supplement run is newer than the newest default run that really tried the row
+ * (`attempt.scope !== "none"`; none = always newer), AND the context shows no result or Untestable there.
+ * `compatibilitySubjects` stops the build only for the picked context that the site actually shows.
+ */
+function findHiddenSupplementAnswers(
+  cells: Readonly<Record<string, SelectedContextCell>>,
+  candidates: readonly ProjectionRun[],
+  contextSupplements: readonly SupplementInput[],
+  decided: ReadonlySet<string>,
+): HiddenSupplementAnswer[] {
+  if (contextSupplements.length === 0) return []
+  const newestTriedByRow = new Map<string, number>()
+  for (const run of candidates) {
+    const ms = Date.parse(run.measuredAt)
+    for (const result of run.results ?? []) {
+      if (result.attempt.scope === "none") continue
+      const prev = newestTriedByRow.get(result.featureId)
+      if (prev === undefined || ms > prev) newestTriedByRow.set(result.featureId, ms)
+    }
+  }
+  const findings: HiddenSupplementAnswer[] = []
+  for (const { run, supplement } of contextSupplements) {
+    const allowed = new Set(supplement.featureIds)
+    const supMs = Date.parse(run.measuredAt)
+    for (const result of run.results ?? []) {
+      if (!decided.has(result.status) || allowed.has(result.featureId)) continue
+      const newestTriedMs = newestTriedByRow.get(result.featureId)
+      if (newestTriedMs !== undefined && supMs <= newestTriedMs) continue
+      const shown =
+        cells[result.featureId]?.featureResult?.status ?? cells[result.featureId]?.result.status ?? "probe-todo"
+      if (decided.has(shown) && shown !== "untestable") continue
+      findings.push({
+        runId: run.runId,
+        measuredAt: run.measuredAt,
+        supplement: supplement.name,
+        featureId: result.featureId,
+        status: result.status,
+        shown,
+      })
+    }
+  }
+  return findings
 }
 
 export function statesFor(
