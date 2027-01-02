@@ -34,7 +34,7 @@ describe("Piece 126 untestable causes and app-supplies notes (Items 1, 2, 3, 5)"
         "extensions.osc99-kitty-notify",
         "Untestable: Kitty's app shows notifications; our adapter answers the capability question in its place and drops real notifications.",
         "lib-adapter-answers-notify",
-        /adapter answered the capability question in its place/i,
+        /^The app shows notifications, not the library\. Our test setup answered the question in its place\.$/,
       ],
       [
         "extensions.osc701-locale",

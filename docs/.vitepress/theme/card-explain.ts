@@ -2581,7 +2581,7 @@ function untestableCauseExplanation(
     case "lib-unused-keypad":
       return "The headless package sends no keys, and xterm.js’s own key handling never uses application keypad mode."
     case "lib-adapter-answers-notify":
-      return "The app shows notifications, not the library. Our adapter answered the capability question in its place and dropped real notifications."
+      return "The app shows notifications, not the library. Our test setup answered the question in its place."
     case "lib-private-echo-value":
       return "The library answers with an internal value that no app can read, and changing it has no effect."
     case "lib-no-default-color":
