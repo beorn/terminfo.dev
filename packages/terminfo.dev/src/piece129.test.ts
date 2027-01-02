@@ -346,7 +346,7 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
     expect(gradeAppSemanticState(rNoTarget).observation?.outcome).not.toBe("supported")
   })
 
-  test("Piece 139 B: unreadable Ghostty log, missing control, or silence stays Open (never untestable)", async () => {
+  test("Piece 139 B: unreadable Ghostty log or missing control stays Open, while readable log + good controls + silent target keeps untestable", async () => {
     // Reproduces run 53337217518 (macos-ghostty-53337217518-1/run.json): own probe returns declaredUntestableResult
     // ("Untestable (no setup): OSC 13/14/17/19 colour setup does not work on this app...").
     const baseProbe = {
@@ -412,7 +412,7 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
     expect(missingControl.tests?.[0]?.status).toBe("probe-todo")
     expect(missingControl.note).toContain("did not emit sentinel OSC 116")
 
-    // 3. Sentinel seen, target silent -> Open, never untestable.
+    // 3. Readable log + good controls + silent target -> keeps declared "can't be tested" (untestable).
     const noTarget = makeGhosttySim({ dropTarget: true })
     const silentTarget = await wrapped.term!({
       write: noTarget.write,
@@ -433,9 +433,8 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
           pollMs: 5,
         }),
     } as unknown as TermProbeSource)
-    expect(isDeclaredUntestable(silentTarget)).toBe(false)
-    expect(silentTarget.tests?.[0]?.status).toBe("probe-todo")
-    expect(silentTarget.note).toContain("silence does not decide support")
+    expect(isDeclaredUntestable(silentTarget)).toBe(true)
+    expect(silentTarget.tests?.[0]?.status).toBe("untestable")
   })
 })
 

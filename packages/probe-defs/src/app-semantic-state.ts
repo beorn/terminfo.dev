@@ -1,6 +1,6 @@
 import type { AppSemanticReading, ProbeCallbackResult, ProbeDefinition } from "./types.ts"
 import { decidedOn } from "./deciding-calls.ts"
-import { declaredUntestableResult, isDeclaredUntestable, parserStateResult, reportsDecidedOutcome } from "./helpers.ts"
+import { declaredUntestableResult, parserStateResult, reportsDecidedOutcome } from "./helpers.ts"
 
 /** Why OSC 0 reads Untestable when it set the title on a terminal that keeps no icon label (#38772, the probe's text). */
 const OSC0_NO_ICON_LABEL =
@@ -171,8 +171,7 @@ export function withAppSemanticObservation(definition: ProbeDefinition): ProbeDe
       const result = graded(reading)
       return result.observation?.outcome === "unsupported" ||
         reading.status === "invalid" ||
-        result.tests?.some((test) => test.status === "probe-invalid") ||
-        (reading.reader === "report" && isDeclaredUntestable(previous))
+        result.tests?.some((test) => test.status === "probe-invalid")
         ? result
         : previous
     },

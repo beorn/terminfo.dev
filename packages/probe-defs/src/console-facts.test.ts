@@ -8,6 +8,7 @@
 import { describe, expect, test } from "vitest"
 import {
   BACKGROUND_NOT_CALIBRATED,
+  BARE_NUMBER_IGNORED,
   EDITOR_LOG_NOT_HANDLED,
   gradeParserTrace,
   NOT_HANDLED,
@@ -15,7 +16,7 @@ import {
   TRACED_COMMANDS,
   withConsoleFacts,
 } from "./console-facts.ts"
-import { notTestedResult, parserStateResult } from "./helpers.ts"
+import { declaredUntestableResult, isDeclaredUntestable, notTestedResult, parserStateResult } from "./helpers.ts"
 import { ALL_PROBES } from "./index.ts"
 import type { ParserTraceReading, ProbeCallbackResult, ProbeDefinition, TermProbeSource } from "./types.ts"
 
@@ -309,5 +310,88 @@ describe("Piece 93 #1: withConsoleFacts keeps our Open reason and stored answer 
     expect(result.note).toContain("No query returns OSC 133;A prompt state; cursor sanity check passed.")
     expect(result.note).toContain("Warp handles OSC 133;A")
     expect(JSON.parse(result.response!)).toEqual({ ...reading, own: ownOpen.response })
+  })
+})
+
+describe("Piece 139: declared untestable stays untestable on handled logs, becomes Open on missing controls", () => {
+  const untestableOwn = declaredUntestableResult("Untestable (no setup): prerequisite missing", { setup: false })
+
+  test.each([
+    {
+      name: "VS Code",
+      featureId: "editing.decsace",
+      handled: {
+        source: "VS Code",
+        known: { body: "CSI 0 m", csi: "OK" as const, effect: true },
+        unknown: { body: "CSI 9999 * z", csi: "FAIL" as const },
+        commands: [{ body: "CSI 2 * x", csi: "OK" as const }],
+      },
+      missingControl: {
+        source: "VS Code",
+        known: { body: "CSI 0 m", csi: "OK" as const, effect: true },
+        unknown: { body: "CSI 9999 * z" },
+        commands: [{ body: "CSI 2 * x", csi: "FAIL" as const }],
+      },
+    },
+    {
+      name: "Warp",
+      featureId: "editing.decsace",
+      handled: {
+        source: "Warp",
+        known: { body: "CSI 0 m", csi: "OK" as const, effect: true },
+        unknown: { body: "CSI 9999 * z & CSI 9999 m", csi: "FAIL" as const },
+        commands: [{ body: "CSI 2 * x", csi: "OK" as const }],
+      },
+      missingControl: {
+        source: "Warp",
+        known: { body: "CSI 0 m", csi: "OK" as const, effect: true },
+        unknown: { body: "CSI 9999 * z & CSI 9999 m" },
+        commands: [{ body: "CSI 2 * x", csi: "FAIL" as const }],
+      },
+    },
+    {
+      name: "Alacritty",
+      featureId: "extensions.osc113-reset-pointer-fg",
+      handled: {
+        source: "Alacritty",
+        known: { body: "2", bel: "OK" as const, st: "OK" as const, effect: true },
+        unknown: { body: "7999", bel: "FAIL" as const, st: "FAIL" as const },
+        commands: [{ body: "113", bel: "OK" as const, st: "OK" as const }],
+      },
+      missingControl: {
+        source: "Alacritty",
+        known: { body: "2", bel: "OK" as const, st: "OK" as const, effect: true },
+        unknown: { body: "7999" },
+        commands: [{ body: "113", bel: "FAIL" as const, st: "FAIL" as const }],
+      },
+    },
+  ])("$name keeps untestable when handled, becomes Open when control is missing", async ({
+    featureId,
+    handled,
+    missingControl,
+  }) => {
+    const row = withConsoleFacts({ id: featureId, term: async () => untestableOwn } as unknown as ProbeDefinition)
+
+    const kept = await row.term!({ readParserTrace: async () => handled } as unknown as TermProbeSource)
+    expect(isDeclaredUntestable(kept)).toBe(true)
+    expect(kept.tests?.[0]?.status).toBe("untestable")
+
+    const opened = await row.term!({ readParserTrace: async () => missingControl } as unknown as TermProbeSource)
+    expect(isDeclaredUntestable(opened)).toBe(false)
+    expect(opened.notTested?.noObservable).toContain("made-up command")
+  })
+
+  test("conhost bare-number Unsupported uses BARE_NUMBER_IGNORED instead of NOT_HANDLED", () => {
+    const bareReading: Read = {
+      lost: 0,
+      bareControl: { body: "7779", trace: [{ handled: true, text: "\\" }] },
+      known: { body: "2;t", bel: "OK", st: "OK", effect: true },
+      unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+      commands: [{ body: "113", trace: [{ handled: true, text: "\\" }] }],
+    }
+    const graded = gradeParserTrace(bareReading)
+    expect(outcome(graded)).toBe("unsupported")
+    expect(graded.note).toBe(BARE_NUMBER_IGNORED)
+    expect(graded.note).not.toBe(NOT_HANDLED)
   })
 })

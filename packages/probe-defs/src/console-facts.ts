@@ -81,6 +81,7 @@ export const EDITOR_LOG_TRACED_PROBES: readonly string[] = [
 ]
 
 export const NOT_HANDLED = "The console itself reports this command as not handled."
+export const BARE_NUMBER_IGNORED = "The console ignores this command, exactly as it ignores a made-up number."
 export const EDITOR_LOG_NOT_HANDLED = "The editor's own log lists the command as unknown."
 export const ITERM2_LOG_NOT_HANDLED = "iTerm2's own debug log lists the command as not supported."
 export const WARP_LOG_SWITCH = "RUST_LOG=warp_terminal::model::ansi=debug"
@@ -178,6 +179,7 @@ export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResu
     return open(`${record} doesn't report a made-up command as not handled, so it can't decide this one`)
   }
   if (commands.length === 0) return open(`${subject} was sent no command of this row`)
+  let usedBareTrace = false
   for (const command of commands) {
     if (isCsi(command)) {
       if (!command.csi) return open(`${record} lacks ${command.body}`)
@@ -204,6 +206,7 @@ export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResu
           `${record} for OSC ${command.body} does not match the made-up bare-number control OSC ${bareControl.body}`,
         )
       }
+      usedBareTrace = true
       continue
     }
     const { body, bel, st } = command
@@ -213,8 +216,37 @@ export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResu
   }
   const expected = source
     ? `${source}'s own log does not list the command as unknown`
-    : "The console's parser reports the command as handled"
-  return parserStateResult(false, expected, reading, cardNote ?? NOT_HANDLED)
+    : usedBareTrace
+      ? "The console's parser handles the command differently from a made-up bare number"
+      : "The console's parser reports the command as handled"
+  const defaultNote = usedBareTrace ? BARE_NUMBER_IGNORED : NOT_HANDLED
+  return parserStateResult(false, expected, reading, cardNote ?? defaultNote)
+}
+
+/**
+ * True only when the log/trace was readable, its known and unknown controls both passed, every command of the row
+ * appeared in the trace, and at least one was reported as handled (`OK`). Used so a declared "can't be tested"
+ * stays "can't be tested" when the log simply says the command is handled, while an unreadable log, missing control,
+ * or missing command becomes Open (#34529 Piece 139).
+ */
+function traceShowedCommandHandled(reading: ParserTraceReading): boolean {
+  if ("unavailable" in reading) return false
+  const { known, unknown, commands } = reading
+  const isCsi = (command: (typeof commands)[number]) => command.body.startsWith("CSI ")
+  const matches = (command: (typeof commands)[number], verdict: "OK" | "FAIL") =>
+    isCsi(command) ? command.csi === verdict : command.bel === verdict && command.st === verdict
+  if (!matches(known, "OK") || !known.effect) return false
+  if (!matches(unknown, "FAIL")) return false
+  if (commands.length === 0) return false
+  let sawHandled = false
+  for (const command of commands) {
+    if (matches(command, "OK")) {
+      sawHandled = true
+    } else if (!matches(command, "FAIL")) {
+      return false
+    }
+  }
+  return sawHandled
 }
 
 const TITLE_A = "terminfo-title-a"
@@ -339,9 +371,10 @@ export function withConsoleFacts(definition: ProbeDefinition): ProbeDefinition {
       const { reading, traced, notHandled } = await trace()
       if (!notHandled) {
         if (supported) return own
-        // When the terminal has a parser trace / debug log for this row and it stayed Open,
-        // keep Open rather than falling back to "untestable" (#34529 Piece 139).
-        if (isDeclaredUntestable(own)) return traced
+        // Keep "can't be tested" when the log was readable, controls were good, and the command was
+        // shown as handled; become Open only when the log couldn't be read, a control is missing/failed,
+        // or the command itself is missing from the trace (#34529 Piece 139).
+        if (isDeclaredUntestable(own)) return traceShowedCommandHandled(reading) ? own : traced
         return "unavailable" in reading ? own : keepOwnOpenWithTrace(own, traced)
       }
       const reporter = "unavailable" in reading ? "the console" : (reading.source ?? "the console")

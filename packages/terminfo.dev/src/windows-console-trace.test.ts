@@ -8,7 +8,7 @@
 import { existsSync, writeFileSync } from "node:fs"
 import { expect, test } from "vitest"
 import type { ProbeDefinition, TermProbeSource } from "@terminfo/probe-defs"
-import { gradeParserTrace, withConsoleFacts } from "../../probe-defs/src/console-facts.ts"
+import { BARE_NUMBER_IGNORED, NOT_HANDLED, gradeParserTrace, withConsoleFacts } from "../../probe-defs/src/console-facts.ts"
 import { declaredUntestableResult, isDeclaredUntestable } from "../../probe-defs/src/helpers.ts"
 import { consoleSequences, lookAtConsoleTrace, parserTraceReading, type TraceTool } from "./windows-console-trace.ts"
 
@@ -327,6 +327,8 @@ test("Piece 139 C: real run 53335887097 conhost bare-number traces stay Open wit
     const reading = parserTraceReading(tracedLook, [body])
     const graded = gradeParserTrace(reading)
     expect(graded.observation?.outcome, body).toBe("unsupported")
+    expect(graded.note, body).toBe(BARE_NUMBER_IGNORED)
+    expect(graded.note, body).not.toBe(NOT_HANDLED)
   }
 
   // 3. Negative gates: lost > 0, lost missing, title not handled, or target trace differs from bare 7779 -> all Open.
