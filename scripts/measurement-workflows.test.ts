@@ -3887,3 +3887,129 @@ test("macos-measurement.yml gates Warp ANSI debug logging strictly and keeps its
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+// #34529 Piece 129: Alacritty's `-vv` + `ALACRITTY_EXTRA_LOG_TARGETS=vte` switch is gated strictly on Alacritty
+// macOS runs selecting an ALACRITTY_MACOS_DEBUG_LOG_PROBES row, redirects raw stdout outside $OUT, and removes it on EXIT.
+test("macos-measurement.yml gates Alacritty VTE debug logging strictly and keeps its raw stdout file outside $OUT", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-macos"].steps as { name?: string; run?: string }[]
+  const collect = steps.find(
+    (step) => step.name === "Launch, emit the receipt, and collect as the last mutating step",
+  )!.run!
+
+  const setupStart = collect.indexOf("# #34529 Piece 129: enable Alacritty's own VTE debug log")
+  const setupEnd = collect.indexOf('cat > "$COMMAND_PATH" <<SCRIPT', setupStart)
+  expect(setupStart).toBeGreaterThan(-1)
+  expect(setupEnd).toBeGreaterThan(setupStart)
+  const setupBlock = collect.slice(setupStart, setupEnd)
+  expect(collect.match(/^trap .*/gm)).toEqual(["trap '"])
+  const trapStart = collect.indexOf("trap '")
+  const trapBlock = collect.slice(trapStart, collect.indexOf("' EXIT", trapStart) + "' EXIT".length)
+
+  const dir = mkdtempSync(join(tmpdir(), "terminfo-alacritty-wf-test-"))
+  const outDir = join(dir, "out")
+  mkdirSync(outDir, { recursive: true })
+  try {
+    const runSetup = (appId: string, probeIds: string, ending = "collected=yes", exit = 0) => {
+      const script = [
+        "set -euo pipefail",
+        `cd ${JSON.stringify(root)}`,
+        `TMPDIR=${JSON.stringify(dir)}`,
+        `OUT=${JSON.stringify(outDir)}`,
+        trapBlock,
+        `APP_ID=${JSON.stringify(appId)}`,
+        `PROBE_IDS=${JSON.stringify(probeIds)}`,
+        setupBlock,
+        'printf "SWITCH=%s\\nDIR=%s\\nPATH=%s\\n" "$ALACRITTY_LOG_SWITCH" "$ALACRITTY_RAW_LOG_DIR" "$ALACRITTY_RAW_LOG_PATH"',
+        'if [ -n "$ALACRITTY_RAW_LOG_PATH" ]; then printf "secret-alacritty-raw-log\\n" > "$ALACRITTY_RAW_LOG_PATH"; fi',
+        ending,
+      ].join("\n")
+      const res = spawnSync("bash", ["-c", script], { encoding: "utf8" })
+      expect(res.status, res.stderr).toBe(exit)
+      expect(res.stdout + res.stderr).not.toContain("secret-alacritty-raw-log")
+      const fields = Object.fromEntries(
+        res.stdout
+          .trim()
+          .split("\n")
+          .map((line) => {
+            const idx = line.indexOf("=")
+            return [line.slice(0, idx), line.slice(idx + 1)]
+          }),
+      )
+      return { ...fields, stderr: res.stderr } as { SWITCH: string; DIR: string; PATH: string; stderr: string }
+    }
+
+    for (const id of [
+      "extensions.osc113-reset-pointer-fg",
+      "extensions.osc114-reset-pointer-bg",
+      "extensions.osc117-reset-highlight-bg",
+      "extensions.osc119-reset-highlight-fg",
+    ] as const) {
+      const enabled = runSetup("alacritty", JSON.stringify([id]))
+      expect(enabled.SWITCH, id).toBe("-vv ALACRITTY_EXTRA_LOG_TARGETS=vte")
+      expect(enabled.PATH, id).toMatch(/alacritty-stdout\.log$/)
+      expect(enabled.PATH.startsWith(outDir), id).toBe(false)
+      expect(existsSync(enabled.PATH), id).toBe(false)
+      expect(existsSync(enabled.DIR), id).toBe(false)
+    }
+
+    // Stopped run still fails and leaves no raw log.
+    const stopped = runSetup("alacritty", JSON.stringify(["extensions.osc113-reset-pointer-fg"]), "exit 0", 1)
+    expect(existsSync(stopped.PATH)).toBe(false)
+    expect(existsSync(stopped.DIR)).toBe(false)
+
+    // Left-behind file fails the step even after collection, without printing the path.
+    const left = runSetup(
+      "alacritty",
+      JSON.stringify(["extensions.osc113-reset-pointer-fg"]),
+      'touch "$ALACRITTY_RAW_LOG_DIR/other"; collected=yes',
+      1,
+    )
+    expect(left.stderr).toContain("The private debug log could not be removed")
+    expect(left.stderr).not.toContain(left.DIR)
+
+    // Setup failure stops with fixed words and no path/system text.
+    const nowhere = spawnSync(
+      "bash",
+      [
+        "-c",
+        [
+          "set -euo pipefail",
+          `cd ${JSON.stringify(root)}`,
+          `TMPDIR=${JSON.stringify(join(dir, "missing"))}`,
+          "APP_ID=alacritty",
+          `PROBE_IDS='["extensions.osc113-reset-pointer-fg"]'`,
+          setupBlock,
+          "echo went-on",
+        ].join("\n"),
+      ],
+      { encoding: "utf8" },
+    )
+    expect([nowhere.status, nowhere.stdout, nowhere.stderr.trim()]).toEqual([
+      1,
+      "",
+      "The private debug log could not be set up",
+    ])
+
+    // Disabled for unrelated Alacritty rows, full suite, and other apps.
+    for (const [appId, ids] of [
+      ["alacritty", JSON.stringify(["extensions.osc8"])],
+      ["alacritty", JSON.stringify(["extensions.osc104-reset-palette"])],
+      ["alacritty", "null"],
+      ["ghostty", JSON.stringify(["extensions.osc113-reset-pointer-fg"])],
+      ["warp", JSON.stringify(["extensions.osc113-reset-pointer-fg"])],
+    ] as const) {
+      const disabled = runSetup(appId, ids)
+      expect(disabled.SWITCH, `${appId} ${ids}`).toBe("")
+      expect(disabled.PATH, `${appId} ${ids}`).toBe("")
+    }
+
+    // Verify alacritty launch arm passes -vv + ALACRITTY_EXTRA_LOG_TARGETS=vte and redirects to raw log (not launcher.log).
+    expect(collect).toContain('APP_ARGV=("$APP_BUNDLE/Contents/MacOS/alacritty" -vv -o window.padding.x=1')
+    expect(collect).toContain(
+      'env ALACRITTY_EXTRA_LOG_TARGETS=vte "${TERM_FEATURES_LAUNCH_ENV[@]}" "${APP_ARGV[@]}" > "$ALACRITTY_RAW_LOG_PATH" 2>&1 &',
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

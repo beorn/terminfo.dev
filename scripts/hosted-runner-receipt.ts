@@ -799,11 +799,13 @@ async function main(): Promise<void> {
     }
     if (!Array.isArray(argv)) throw new Error(`Hosted receipt invocation handoff ${handoff} must contain an array`)
     // Describe the approved GUI override only when this recorded invocation actually carries it.
+    const alacrittyFlags =
+      os === "macOS" && appId === "alacritty" ? (argv[1] === "-vv" ? argv.slice(2) : argv.slice(1)) : []
     const paddedAlacritty =
       os === "macOS" &&
       appId === "alacritty" &&
       ["-o", "window.padding.x=1", "-o", "window.padding.y=1", "-e"].every(
-        (argument, index) => argv[index + 1] === argument,
+        (argument, index) => alacrittyFlags[index] === argument,
       )
     const noScrollbarGhostty = os === "macOS" && appId === "ghostty" && argv.slice(1).includes("--scrollbar=never")
     const launchDeviation = paddedAlacritty
