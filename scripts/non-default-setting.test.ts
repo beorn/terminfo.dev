@@ -13,6 +13,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { parseNonDefaultSetting } from "@terminfo/run-parser"
 import {
+  conditionCardNote,
   filledSupportNote,
   animationEffectsNote,
   hiddenScrollbarNote,
@@ -63,8 +64,72 @@ it("Kitty's mode 2031 run names the two theme files that lay in its config folde
   expect(nonDefaultSettingQualifier(themeSetting(both), "modes.color-scheme-reporting")).toBe(
     "only with a dark and a light theme file saved",
   )
+  expect(conditionCardNote("supported", themeSetting(both), "modes.color-scheme-reporting")).toBe(
+    "Only with a dark and a light theme file saved.",
+  )
   expect(nonDefaultSettingQualifier(themeSetting(both), "sgr.bold")).toBeUndefined()
   expect(() => themeSetting(["dark-theme.auto.conf"])).toThrow("does not apply")
+})
+
+/** Runs the launcher's Ghostty theme block over a selected_ids JSON array and returns argv + parsed nonDefaultSetting. */
+function ghosttyThemeLaunch(selectedIds: string, targetId = "ghostty", muxKind = "") {
+  const root = join(import.meta.dirname, "..")
+  const launcher = readFileSync(join(root, "scripts/linux-container-run.sh"), "utf8")
+  const block = /^ *if \[\[ "\$target_id" == ghostty && -z "\$\{TERMINFO_MUX_KIND:-\}" \]\][\s\S]*?^ *fi$/m.exec(
+    launcher,
+  )![0]
+  const declared = JSON.parse(readFileSync(join(root, "packages/admin/src/non-default-settings.json"), "utf8"))
+  const out = execFileSync(
+    "bash",
+    [
+      "-euc",
+      [
+        `target_id=${JSON.stringify(targetId)}`,
+        `TERMINFO_MUX_KIND=${JSON.stringify(muxKind)}`,
+        `selected_ids=${JSON.stringify(selectedIds)}`,
+        `target_launch_args=(--window-decoration=none)`,
+        `target_render_pin=freetype-monochrome`,
+        block,
+        `jq -cn --arg pin "$target_render_pin" --arg setting "\${TERMINFO_NON_DEFAULT_SETTING:-}" --args '{args:$ARGS.positional, pin:$pin, setting:(if $setting == "" then null else ($setting | fromjson) end)}' -- "\${target_launch_args[@]}"`,
+      ].join("\n"),
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        TERMINFO_GHOSTTY_THEME_DECLARATION: JSON.stringify(declared["ghostty-theme"]),
+      },
+    },
+  )
+  return JSON.parse(out) as {
+    args: string[]
+    pin: string
+    setting: ReturnType<typeof parseNonDefaultSetting> | null
+  }
+}
+
+// @failure Ghostty's mode 2031 runs without its two-theme pair, applies the theme to another row, or omits the card note (#34529 Piece 123 pt 1).
+it("Ghostty's mode 2031 sets theme=light:Adwaita,dark:Adwaita Dark ONLY in a single-row Ghostty run and states why on the card", () => {
+  const single = ghosttyThemeLaunch('["modes.color-scheme-reporting"]')
+  expect(single.args).toContain("--theme=light:Adwaita,dark:Adwaita Dark")
+  expect(single.pin).toBe("freetype-monochrome,theme-light-dark")
+  const parsed = parseNonDefaultSetting(single.setting, "the run")
+  expect(nonDefaultSettingQualifier(parsed, "modes.color-scheme-reporting")).toBe(
+    "only with theme = light:Adwaita,dark:Adwaita Dark",
+  )
+  expect(conditionCardNote("supported", parsed, "modes.color-scheme-reporting")).toBe(
+    "Only with theme = light:Adwaita,dark:Adwaita Dark. Without two themes, Ghostty reports “light” after every switch.",
+  )
+  expect(nonDefaultSettingQualifier(parsed, "sgr.bold")).toBeUndefined()
+  expect(conditionCardNote("unsupported", parsed, "modes.color-scheme-reporting")).toBeUndefined()
+
+  // Any run holding another row, or running inside a mux, must NOT set --theme or export TERMINFO_NON_DEFAULT_SETTING.
+  const multi = ghosttyThemeLaunch('["modes.color-scheme-reporting","sgr.bold"]')
+  expect(multi.args).toEqual(["--window-decoration=none"])
+  expect(multi.setting).toBeNull()
+  const muxed = ghosttyThemeLaunch('["modes.color-scheme-reporting"]', "ghostty", "tmux")
+  expect(muxed.args).toEqual(["--window-decoration=none"])
+  expect(muxed.setting).toBeNull()
 })
 
 describe("non-default setting wording", () => {

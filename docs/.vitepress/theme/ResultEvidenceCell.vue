@@ -19,6 +19,7 @@ import {
 } from "../../data/step-table"
 import { contextLine } from "./context-label"
 import {
+  conditionCardNote,
   evenWithSettingNote,
   animationEffectsNote,
   hiddenScrollbarNote,
@@ -281,9 +282,11 @@ const settingThatWasOn = computed(() =>
 )
 // The row names the condition ("only with enable_kitty_keyboard = true"); the opened card left it out (#45888, Dec 28).
 const conditionNote = computed(() =>
-  effectiveStatus.value === "supported" && settingQualifier.value
-    ? `${capitalizeFirst(settingQualifier.value)}.`
-    : undefined,
+  conditionCardNote(
+    effectiveStatus.value,
+    sourceRun.value?.nonDefaultSetting,
+    sourceFeatureId.value ?? props.featureId,
+  ),
 )
 const ligatureFontOf = computed(() => {
   const ev = cellTrace.value?.cell.evidence as

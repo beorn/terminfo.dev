@@ -24,6 +24,25 @@ export function nonDefaultSettingQualifier(
 }
 
 /**
+ * The sentence under the name line of an opened Supported card when the run turned on an off-by-default setting
+ * (#45888, #34529 Piece 123 pt 1). Ghostty's mode 2031 adds one plain sentence explaining why two themes are needed.
+ */
+export function conditionCardNote(
+  status: string | undefined,
+  setting: Parameters<typeof nonDefaultSettingQualifier>[0],
+  featureId: string,
+): string | undefined {
+  if (status !== "supported") return undefined
+  const qualifier = nonDefaultSettingQualifier(setting, featureId)
+  if (!qualifier) return undefined
+  const base = `${qualifier[0]!.toUpperCase()}${qualifier.slice(1)}.`
+  if (featureId === "modes.color-scheme-reporting" && setting?.setting === "theme") {
+    return `${base} Without two themes, Ghostty reports “light” after every switch.`
+  }
+  return base
+}
+
+/**
  * Some runs start the app without its scrollbar, because the bar fades in and out and no two pictures were the same.
  * Then every card about the lines above the screen says so (#34529). It reads the run's own start command.
  */
