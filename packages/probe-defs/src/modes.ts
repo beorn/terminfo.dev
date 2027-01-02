@@ -36,6 +36,7 @@ import {
   noEffectRoute,
   decrpmPs,
   decrpmReplyPattern,
+  graphemeModeQualifier,
   sweepCellWidth,
   cellWidthTransition,
   type DecrpmPs,
@@ -3166,8 +3167,7 @@ const modeDefinitions: ProbeDefinition[] = [
                   resetMode,
                 })
                 if (withoutNumLock === "\x1bOk" || withoutNumLock === "\x1bOl") {
-                  const note =
-                    "Library key encoder emits application keypad code under DECKPAM after disabling mode 1035 (NumLock keypad override)"
+                  const note = graphemeModeQualifier.keypadNumLock
                   return {
                     pass: true,
                     response: numLockResponse,

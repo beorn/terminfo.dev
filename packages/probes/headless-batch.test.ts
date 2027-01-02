@@ -3942,12 +3942,14 @@ test("separates mode readback from headless OS-input review without fabricating 
     "input.modify-other-keys-3",
     "modes.alt-scroll-1007",
     "modes.application-keypad",
+    "modes.application-cursor",
   ]
   const declaredInputIds = new Set([
     "input.xtest-key",
     "extensions.clipboard-paste",
     "input.modify-other-keys",
     "input.modify-other-keys-3",
+    "modes.application-keypad",
   ])
   const definitions = ids.map((id) => {
     const found = ALL_PROBES.find((probe) => probe.id === id)
@@ -3957,15 +3959,15 @@ test("separates mode readback from headless OS-input review without fabricating 
   const batch = await collectBatch(async () => silentXterm(), "xtermjs", definitions)
   expect(batch.results).toHaveLength(ids.length)
   expect(batch.observations).toMatchObject([
-    { featureId: "modes.application-keypad", outcome: "supported", assertionType: "buffer_state" },
+    { featureId: "modes.application-cursor", outcome: "supported", assertionType: "query_reply" },
   ])
-  expect(batch.assertions).toMatchObject([{ featureId: "modes.application-keypad", kind: "positive" }])
+  expect(batch.assertions).toMatchObject([{ featureId: "modes.application-cursor", kind: "positive" }])
   expect(batch.ungradedDiagnostics).toEqual({})
   for (const result of batch.results) {
-    if (result.featureId === "modes.alt-scroll-1007" || result.featureId === "modes.application-keypad") {
+    if (result.featureId === "modes.alt-scroll-1007" || result.featureId === "modes.application-cursor") {
       const altScroll = result.featureId === "modes.alt-scroll-1007"
       expect(result.status).toBe(altScroll ? "probe-todo" : "supported")
-      expect(result.assertionType).toBe(altScroll ? undefined : "buffer_state")
+      expect(result.assertionType).toBe(altScroll ? undefined : "query_reply")
       expect(batch.notTested.some((row) => row.featureId === result.featureId)).toBe(altScroll)
       continue
     }
