@@ -49,20 +49,20 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.osc-633-vscode": "the properties sent with <code>P</code>; they have their own page.",
   "extensions.osc0-icon-title":
     "in an app, the icon name on macOS and Windows (neither has one apart from the title); on Linux, whether the icon name is exactly the text we sent, since we only check that it changes.",
-  "extensions.osc10-fg-color": "whether the color is the right one; we check the form of the answer.",
+  "extensions.osc10-fg-color": "whether the color it names is exactly the one on screen.",
   "extensions.osc104-reset-palette": "the form without a number.",
-  "extensions.osc11-bg-color": "whether the color is the right one; we check the form of the answer.",
+  "extensions.osc11-bg-color": "whether the color it names is exactly the one on screen.",
   "extensions.osc12-cursor-color":
-    "whether the color is the right one, what the cursor looks like and, where the first question is answered, whether a new color is taken.",
+    "whether the color it names is exactly the one on screen, or what the cursor looks like where we have no pictures.",
   "extensions.osc133-p": "<code>k=s</code> and <code>k=r</code>; we send <code>P</code> alone.",
   "extensions.osc1337-cellsize": "whether the numbers are right; we check the form of the answer.",
   "extensions.osc17-highlight-bg": "whether a new color is taken; the test for OSC 117 checks that.",
   "extensions.osc19-highlight-fg": "whether a new color is taken; the test for OSC 119 checks that.",
-  "extensions.osc21-kitty-color": "in an app, whether a new color is taken.",
+  "extensions.osc21-kitty-color": "keys other than foreground, and whether a new color is taken where we have no pictures.",
   "extensions.osc30001-color-stack-push": "colors other than the default text color.",
   "extensions.osc30101-color-stack-pop": "colors other than the default text color.",
   "extensions.osc4-palette":
-    "colors other than number 0 and, where the first question is answered, whether a new color is taken; the test for OSC 104 checks that.",
+    "colors other than number 0 and 240, and without pictures where the first question is answered, whether a new color is taken.",
   "extensions.osc5-special-color":
     "the styles other than bold and, where the question is answered, whether a new color is taken or shown.",
   "extensions.osc5522-clipboard": "several formats at once.",
@@ -95,15 +95,15 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "modes.altscreen-1047": "the cursor.",
   "modes.altscreen-1048": "which screen is shown.",
   "modes.altscreen-47": "the cursor.",
+  "modes.alt-scroll-1007": MODE_IN_A_LIBRARY,
   "modes.application-cursor": MODE_IN_A_LIBRARY,
   "modes.application-keypad":
     "key encoding in libraries without a key encoder; there we only check that the library stores the setting.",
   "modes.auto-wrap": "in a library, auto-wrap turned off.",
   "modes.bracketed-paste": MODE_IN_A_LIBRARY,
   "modes.color-scheme-reporting":
-    "the reports themselves in libraries and on Linux or Windows; on macOS we switch the system between light and dark and watch for them.",
+    "the reports themselves in libraries and on Windows; on macOS and Linux we switch between light and dark and watch for them.",
   "modes.deccolm": "whether the screen is cleared.",
-  "modes.decsclm": "whether text really scrolls smoothly in a library; there we only check that it knows the mode.",
   "modes.focus-tracking": MODE_IN_A_LIBRARY,
   "modes.mouse-all": MODE_IN_A_LIBRARY,
   "modes.mouse-sgr": `columns above 223, and ${MODE_IN_A_LIBRARY}`,
@@ -129,8 +129,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "scrollback.reverse-index": "the plain move up, and a scroll region.",
   "scrollback.scroll-down": NO_REGION,
   "scrollback.set-region": "the rows below the scroll region.",
-  "scrollback.total-lines":
-    "the total size of the history, and in Warp whether all 10 extra lines are kept (the mouse wheel read back 3 lines without reaching the top).",
+  "scrollback.total-lines": "the total size of the history.",
   "sgr.bg.256": "in an app, the exact shade on the screen.",
   "sgr.bg.bright": "the exact color; it has to differ from plain text and from a second color.",
   "sgr.bg.standard": "the exact color; it has to differ from plain text and from a second color.",

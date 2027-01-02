@@ -10876,7 +10876,13 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         ? "The image is on the screen"
         : input.featureId === "extensions.osc12-cursor-color"
           ? "The cursor changes color"
-          : undefined
+          : input.featureId === "extensions.osc4-palette"
+            ? "The palette color changes on screen"
+            : input.featureId === "extensions.osc10-fg-color" || input.featureId === "extensions.osc21-kitty-color"
+              ? "The text color changes on screen"
+              : input.featureId === "extensions.osc11-bg-color"
+                ? "The background color changes on screen"
+                : undefined
     if (!words) return judged
     return {
       ...judged,

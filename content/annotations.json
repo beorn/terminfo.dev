@@ -635,7 +635,7 @@
     "note": "OSC 5 special color query requires a real display — headless backends have no color palette to query"
   },
   "ghostty-native:extensions.osc12-cursor-color": {
-    "note": "OSC 12 cursor color query requires a real display — headless backends have no color palette to query"
+    "note": "Starts with no cursor color set; once a program sets one, libghostty-vt answers the query itself and resets it back to unset."
   },
   "ghostty-native:extensions.osc104-reset-palette": {
     "note": "OSC 104 color reset requires a real display — headless backends have no color palette to reset"

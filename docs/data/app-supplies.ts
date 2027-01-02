@@ -42,9 +42,6 @@ const OWN_WORDS: Readonly<Record<string, string>> = {
   "the keys": "the app sends the keys",
   // vterm.js 0.17.1, src/screen.ts 2966 and 4365: constants, not the package's version.
   "a fixed version": "the version in the answer is a fixed text",
-  // vterm.js 0.17.1, src/screen.ts 1757-1762: start values; a program can set another, the app that uses it can't.
-  "a fixed font size": "starts with a fixed size, 12; it doesn’t know the real font",
-  "a fixed language": "starts with a fixed language, en_US.UTF-8; it doesn’t know the real one",
   // libghostty-vt 1.1.0, stream_terminal.zig Effects (#48916, @cto ee7eb947): the library asks and sends, our app answers.
   "the device's values": "the app supplies the values; ours gave the library’s defaults",
   "light or dark": "the app says light or dark; ours said dark",
@@ -78,8 +75,6 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
   ],
   vterm: [
     { value: "a fixed version", ids: ["device.xtversion", "extensions.osc702-version"] },
-    { value: "a fixed font size", ids: ["extensions.osc7770-font-size", "extensions.osc7777-font-window-size"] },
-    { value: "a fixed language", ids: ["extensions.osc701-locale"] },
     { value: "the clicks", ids: MOUSE_MODES },
     { value: "the keys", ids: ["modes.application-keypad"] },
     {

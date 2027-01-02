@@ -1520,8 +1520,8 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "Some old tab stops are still there",
   },
   "erase.ed-scroll-region": {
-    expected: "The text at the cursor is erased, the text above it stays",
-    yes: "The text at the cursor was erased.",
+    expected: "The text at the cursor and below the scroll region is erased, the text above it stays",
+    yes: "The text at the cursor and below the scroll region was erased.",
   },
   "erase.line.all": { expected: "The test text is gone from the whole line", yes: "The line was erased." },
   "erase.line.left": {
