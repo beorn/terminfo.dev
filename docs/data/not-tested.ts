@@ -95,6 +95,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "modes.altscreen-1047": "the cursor.",
   "modes.altscreen-1048": "which screen is shown.",
   "modes.altscreen-47": "the cursor.",
+  "modes.alt-scroll-1007": MODE_IN_A_LIBRARY,
   "modes.application-cursor": MODE_IN_A_LIBRARY,
   "modes.application-keypad":
     "key encoding in libraries without a key encoder; there we only check that the library stores the setting.",
