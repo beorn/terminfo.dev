@@ -405,13 +405,14 @@ describe("loadReopenedCells", () => {
   // tmux's 132 columns and iTerm2's OSC 5522 rested on "always off" alone.
   // Warp’s drag row: only the first drag of a run ever reports its movement, so silence proves nothing.
   // 94 = 3 multiplexer + 91 remeasured.
-  it("the committed file holds the remaining multiplexer row and 86 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // #34529 Piece 125 (2027-01-02): three older-version false positives withdrawn (Screen 5.0.2 underline color & curly underline, vt100-rust 0.16.2 tab stop).
+  it("the committed file holds the remaining multiplexer row and 89 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const all = loadReopenedCells(content, loadFeatures(content))
     const byRun = (row: ReopenedCell) => row.witnesses.every(({ assertionIndex }) => assertionIndex === undefined)
     const [rows, unmeasured] = [all.filter((row) => !byRun(row)), all.filter(byRun)]
-    expect(rows).toHaveLength(87)
+    expect(rows).toHaveLength(90)
     // #34529 (2026-12-30): 223 Untestable results no test decided: notes from the programs' source, or a test that couldn't see the effect.
     expect(new Set(unmeasured.map((row) => `${row.graded}/${row.exit.kind}`))).toEqual(
       new Set(["untestable/remeasured"]),
@@ -526,6 +527,9 @@ describe("loadReopenedCells", () => {
       "lib/libvterm/linux/extensions.osc52-clipboard",
       "mux/tmux/linux/modes.deccolm",
       "term/iterm2/macos/extensions.osc5522-clipboard",
+      "mux/screen/linux/sgr.underline.color",
+      "mux/screen/linux/sgr.underline.curly",
+      "lib/vt100-rust/linux/text.tab",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(1)
@@ -620,6 +624,9 @@ describe("loadReopenedCells", () => {
       "libvterm/extensions.osc52-clipboard",
       "tmux/modes.deccolm",
       "iterm2/extensions.osc5522-clipboard",
+      "screen/sgr.underline.color",
+      "screen/sgr.underline.curly",
+      "vt100-rust/text.tab",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)

@@ -96,6 +96,8 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "modes.altscreen-1048": "which screen is shown.",
   "modes.altscreen-47": "the cursor.",
   "modes.application-cursor": MODE_IN_A_LIBRARY,
+  "modes.application-keypad":
+    "key encoding in libraries without a key encoder; there we only check that the library stores the setting.",
   "modes.auto-wrap": "in a library, auto-wrap turned off.",
   "modes.bracketed-paste": MODE_IN_A_LIBRARY,
   "modes.color-scheme-reporting":
@@ -148,4 +150,25 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "text.tbc": "<code>CSI 0 g</code>.",
   "unicode.tab-stops": "the default stops.",
   "unicode.wrap-boundary": "what stands in the last column afterwards.",
+}
+
+/**
+ * Feature-page "Not tested: …" text for one feature (#34529 Piece 126 item 10): where counts depend on how current
+ * runs were measured (e.g. `extensions.kitty-graphics.display` OK-only vs screenshot), compute them from the published
+ * data instead of writing numbers in by hand.
+ */
+export function featureNotTested(
+  featureId: string,
+  supportedAssertionTypes: readonly (string | undefined)[] = [],
+): string {
+  const base = NOT_TESTED[featureId] ?? ""
+  if (featureId !== "extensions.kitty-graphics.display") return base
+  const total = supportedAssertionTypes.length
+  const replyOnly = supportedAssertionTypes.filter((type) => type === "query_reply").length
+  if (total === 0 || replyOnly === 0) return base
+  const pictureNote =
+    replyOnly === total
+      ? `whether the picture actually appears on screen (all ${total} Supported results checked only the OK reply, not a picture)`
+      : `whether the picture actually appears on screen for ${replyOnly} of the ${total} Supported results (those checked only the OK reply, not a picture)`
+  return base ? `${pictureNote}; also ${base}` : `${pictureNote}.`
 }

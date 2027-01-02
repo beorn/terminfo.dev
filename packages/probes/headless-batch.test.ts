@@ -306,8 +306,9 @@ test.skipIf(!OWNED_LAYOUT || !isGhosttyNativeAvailable()).each(["real", "other c
       "device.dsr-996-color-scheme",
       "extensions.osc7501-query",
     ]
-    const own = "extensions.osc5522-clipboard"
-    const definitions = registryDefinitions([...silent, own]).map((definition) => ({
+    const own = "extensions.osc633-a"
+    const osc5522 = "extensions.osc5522-clipboard"
+    const definitions = registryDefinitions([...silent, own, osc5522]).map((definition) => ({
       ...definition,
       lib(ctx: LibProbeSource) {
         const result = definition.lib!(ctx)
@@ -342,6 +343,7 @@ test.skipIf(!OWNED_LAYOUT || !isGhosttyNativeAvailable()).each(["real", "other c
       }
     }
     expect(row(own).status).toBe("unsupported")
+    expect(row(osc5522).status).toBe("untestable")
   },
 )
 
@@ -791,20 +793,18 @@ for (const scenario of [
         },
       )
       const expected = scenario.ids.map((featureId) => {
-        const slot =
-          featureId === "extensions.osc10-fg-color" ? 10 : featureId === "extensions.osc11-bg-color" ? 11 : 12
-        const nativeDeclaration = scenario.name === "ghostty-native"
-        const colour = slot === 10 ? "foreground" : "background"
-        const status = nativeDeclaration ? "untestable" : scenario.name === "alacritty" ? "supported" : "probe-todo"
+        const ghosttyColor =
+          scenario.name === "ghostty-native" &&
+          (featureId === "extensions.osc10-fg-color" ||
+            featureId === "extensions.osc11-bg-color" ||
+            featureId === "extensions.osc12-cursor-color")
+        const nativeDeclaration = scenario.name === "ghostty-native" && !ghosttyColor
+        const status = nativeDeclaration ? "untestable" : "supported"
         const reason = nativeDeclaration
-          ? featureId === "extensions.osc0-icon-title"
-            ? "Untestable (no way): libghostty-vt 1.1.0 sends OSC 0 to window-title handling. The bridge exposes the title and has no icon label to read."
-            : slot === 12
-              ? "Untestable (app): the headless libghostty-vt 1.1.0 cursor and fallback foreground start unset. A later configured cursor reply does not reveal the app's default."
-              : `Untestable (app): the headless libghostty-vt 1.1.0 ${colour} starts unset. A later set-and-query succeeds and does not reveal the app's default.`
-          : scenario.name === "alacritty"
-            ? "The library held X until release. This checks its grid only."
-            : "Open: asking for the icon name (CSI 20 t, a short window name) got no answer within our wait, and no reply control worked in this test. With these readings, our test cannot tell whether OSC 0 set both names."
+          ? "Untestable (no way): libghostty-vt 1.1.0 sends OSC 0 to window-title handling. The bridge exposes the title and has no icon label to read."
+          : ghosttyColor
+            ? "Answers once a color is set; the library writes the reply itself and resets it to unset"
+            : "The library held X until release. This checks its grid only."
         return {
           featureId,
           status,
@@ -878,10 +878,12 @@ test.runIf(OWNED_LAYOUT)("xterm.js as shipped leaves its color, size and clipboa
     adapterType: "js",
     adapterPath: fileURLToPath(import.meta.resolve("@termless/xtermjs")),
   })
+  // #34529 Piece 124 item 4: xterm.js logs OSC 52 as unknown itself (XTERM_LOGGED + stands "all but silence"),
+  // so extensions.osc52-read grades unsupported while color and pixel-size questions stay untestable.
   expect(batch.results.map(({ featureId, status }) => ({ featureId, status }))).toEqual(
     ids.map((featureId) => ({
       featureId,
-      status: "untestable",
+      status: featureId === "extensions.osc52-read" ? "unsupported" : "untestable",
     })),
   )
   const manifest = {
@@ -1080,7 +1082,7 @@ test("libvterm input.xtest-key is graded through its native key encoder", async 
 
 test("xterm key-encoder absence survives actual adapter collection", async () => {
   const ids = ["input.modify-other-keys", "input.modify-other-keys-3", "input.xtest-key"]
-  const batch = await collectBatch(backend, "xtermjs", registryDefinitions(ids))
+  const batch = await collectBatch(async () => silentXterm(), "xtermjs", registryDefinitions(ids))
   expect(batch.ungradedDiagnostics).toEqual({})
   expect(batch.results.map(({ featureId, status }) => ({ featureId, status }))).toEqual(
     ids.map((featureId) => ({ featureId, status: "untestable" })),
@@ -2472,28 +2474,22 @@ test.skipIf(!isKittyAvailable())(
       feed("\x1b]2;original-window\x07")
       expect(value.getTitle()).toBe("original-window")
       const source = createLibProbeSource(value, undefined, undefined, undefined)
+      // #34529 Piece 124 (@cpo/term b793c1f2): Kitty's Window.icon_changed is `pass` (bridge.py stores icon_label in
+      // its place), so both extensions.osc1-icon and extensions.osc0-icon-title are Untestable via library-app-rows.ts.
       for (const id of ["extensions.osc1-icon", "extensions.osc0-icon-title"]) {
-        const result = registryDefinitions([id])[0]!.lib!(source)
-        expect(result.observation, id).toMatchObject({ outcome: "supported", assertionType: "buffer_state" })
+        const res = registryDefinitions([id])[0]!.lib!(source)
+        expect(isDeclaredUntestable(res), id).toBe(true)
         expect(value.getTitle(), id).toBe("original-window")
       }
       feed("\x1b]1;previous-icon\x07")
       value.reset()
       const result = registryDefinitions(["extensions.osc1-icon"])[0]!.lib!(source)
-      expect(result.observation).toMatchObject({ outcome: "supported" })
-      const observed = JSON.parse(result.response!) as {
-        requested: string
-        control: string
-        after: { icon: string; title: string }
-      }
-      expect(observed.after).toEqual({ icon: observed.requested, title: observed.control })
-      expect(observed.after.icon).not.toBe("previous-icon")
+      expect(isDeclaredUntestable(result)).toBe(true)
       value.init({ cols: 80, rows: 24 })
       const fresh = registryDefinitions(["extensions.osc1-icon"])[0]!.lib!(
         createLibProbeSource(value, undefined, undefined, undefined),
       )
-      expect(JSON.parse(fresh.response!)).toMatchObject({ before: { icon: "", title: "" } })
-      expect(fresh.observation).toMatchObject({ outcome: "supported" })
+      expect(isDeclaredUntestable(fresh)).toBe(true)
     } finally {
       value.destroy()
     }
@@ -2963,14 +2959,15 @@ test.each([
   const observation = batch.observations.find((entry) => entry.featureId === id)
   const result = batch.results.find((entry) => entry.featureId === id)
   if (fault === "none") {
-    // Control: the audited state route is the one reached, so the fault rows below are not vacuous.
+    // #34529 Piece 124 (@cpo/term b793c1f2): OSC 0 changes the title but xterm.js never exposes the icon name,
+    // so library-app-rows.ts folds OSC 0 to Untestable after the probe restores the saved labels.
     expect(effectFed).toBe(true)
-    expect(observation).toMatchObject({ outcome: "supported", assertionType: "buffer_state" })
-    expect(batch.assertions.filter((entry) => entry.featureId === id).map(({ kind }) => kind)).toContain("positive")
+    expect(result).toMatchObject({ status: "untestable", reason: expect.stringContaining("icon name") })
+    expect(observation).toBeUndefined()
     return
   }
   expect(effectFed).toBe(fault.endsWith("-readback"))
-  expect(result).toMatchObject({ status: fault.endsWith("-control") ? "probe-todo" : "probe-invalid" })
+  expect(result).toMatchObject({ status: fault.endsWith("-control") ? "untestable" : "probe-invalid" })
   expect(observation?.outcome).not.toBe("supported")
   expect(observation?.outcome).not.toBe("unsupported")
   expect(batch.assertions.filter((entry) => entry.featureId === id)).toEqual([])
@@ -2978,8 +2975,8 @@ test.each([
     expect(batch.ungradedDiagnostics).toEqual({})
     expect(result!.tests).toMatchObject([
       {
-        status: "probe-todo",
-        reason: expect.stringContaining("OSC 0 independent icon/title controls were not both read back"),
+        status: "untestable",
+        reason: expect.stringContaining("icon name"),
       },
     ])
   } else {
@@ -3945,30 +3942,32 @@ test("separates mode readback from headless OS-input review without fabricating 
     "input.modify-other-keys-3",
     "modes.alt-scroll-1007",
     "modes.application-keypad",
+    "modes.application-cursor",
   ]
   const declaredInputIds = new Set([
     "input.xtest-key",
     "extensions.clipboard-paste",
     "input.modify-other-keys",
     "input.modify-other-keys-3",
+    "modes.application-keypad",
   ])
   const definitions = ids.map((id) => {
     const found = ALL_PROBES.find((probe) => probe.id === id)
     if (!found) throw new Error(`Missing registry definition ${id}`)
     return found
   })
-  const batch = await collectBatch(backend, "xtermjs", definitions)
+  const batch = await collectBatch(async () => silentXterm(), "xtermjs", definitions)
   expect(batch.results).toHaveLength(ids.length)
   expect(batch.observations).toMatchObject([
-    { featureId: "modes.application-keypad", outcome: "supported", assertionType: "buffer_state" },
+    { featureId: "modes.application-cursor", outcome: "supported", assertionType: "query_reply" },
   ])
-  expect(batch.assertions).toMatchObject([{ featureId: "modes.application-keypad", kind: "positive" }])
+  expect(batch.assertions).toMatchObject([{ featureId: "modes.application-cursor", kind: "positive" }])
   expect(batch.ungradedDiagnostics).toEqual({})
   for (const result of batch.results) {
-    if (result.featureId === "modes.alt-scroll-1007" || result.featureId === "modes.application-keypad") {
+    if (result.featureId === "modes.alt-scroll-1007" || result.featureId === "modes.application-cursor") {
       const altScroll = result.featureId === "modes.alt-scroll-1007"
       expect(result.status).toBe(altScroll ? "probe-todo" : "supported")
-      expect(result.assertionType).toBe(altScroll ? undefined : "buffer_state")
+      expect(result.assertionType).toBe(altScroll ? undefined : "query_reply")
       expect(batch.notTested.some((row) => row.featureId === result.featureId)).toBe(altScroll)
       continue
     }
@@ -5503,7 +5502,7 @@ test.each([
 })
 
 test("real qualified OSC callbacks survive pending and unit-reviewed sealed reader journeys", async () => {
-  const ids = ["extensions.osc0-icon-title", "extensions.osc52-clipboard", "extensions.osc52-write"]
+  const ids = ["extensions.osc2-title", "extensions.osc52-clipboard", "extensions.osc52-write"]
   const manifest = {
     schemaVersion: 4 as const,
     probeHash: "qualified-class-set-fixture",
@@ -5525,7 +5524,7 @@ test("real qualified OSC callbacks survive pending and unit-reviewed sealed read
   }
   identityBackend.destroy()
   vi.spyOn(headlessIdentity, "headlessRuntimeIdentity").mockResolvedValue(identity)
-  const batch = await collectBatch(backend, "xtermjs", registryDefinitions(ids), draft, undefined, {
+  const batch = await collectBatch(async () => silentXterm(), "xtermjs", registryDefinitions(ids), draft, undefined, {
     identity,
     adapterPath: Bun.resolveSync("@termless/xtermjs", fileURLToPath(import.meta.url)),
     adapterPackage: "@termless/xtermjs",

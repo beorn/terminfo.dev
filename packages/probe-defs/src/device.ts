@@ -348,44 +348,161 @@ function exactXtgetxresReply(raw: string, frame: string): boolean {
 }
 
 /**
- * XTGETXRES's positive control (#39012, @cpo/term 2026-11-27) and all-not-set negative (#34529 Piece 65):
- * - Library arm keeps the `saveLines` -> `termName` fallback so libraries such as vterm (which answers
- *   `termName` with a value) keep their standing Yes.
- * - Live terminal arm asks `saveLines` first (keeping 1-query Yes for xterm and 1-query fenced-silence No
- *   for terminals that ignore DCS + Q). When `saveLines` returns a clean well-formed status-0 "not set",
- *   the run asks four more names xterm 414 answers (`background`, `foreground`, `cursorColor`, `scrollBar`)
- *   plus one made-up name, requiring a cursor position reply (`CSI 6 n`) after each of the six questions.
- *   Any real name answering status 1 with a well-formed value grades Yes; all six answering clean status 0
- *   with a cursor position reply after each grades No; any missing answer, malformed reply, missing cursor
- *   position, or value for the made-up name stays Open.
+ * XTGETXRES's positive control (#39012, @cpo/term 2026-11-27) and all-not-set negative (#34529 Piece 65, Piece 126):
+ * Both libraries and live terminals ask `saveLines` first (keeping 1-query Yes for xterm and 1-query fenced-silence No
+ * for programs that ignore DCS + Q). When `saveLines` returns a clean well-formed status-0 "not set", the run asks four
+ * more names xterm 414 answers (`background`, `foreground`, `cursorColor`, `scrollBar`) plus one made-up name,
+ * requiring a cursor position reply (`CSI 6 n`) after each of the six questions. Any real name answering status 1 with
+ * a well-formed value grades Yes; all six answering clean status 0 with a cursor position reply after each grades No; any
+ * missing answer, malformed reply, missing cursor position, or value for the made-up name stays Open.
  */
 function xtgetxresProbe(saveLines: DeviceReply): ProbeDefinition {
-  const termName = deviceQuery({
-    id: saveLines.id,
-    // termName is a string resource: any complete status-1 value is well formed, whatever the terminal names itself.
-    query: "\x1bP+Q7465726d4e616d65\x1b\\",
-    valid: /\x1bP1\+R7465726d4e616d65=(?:[0-9a-f]{2})+\x1b\\/i,
-    refusal: /\x1bP0\+R7465726d4e616d65\x1b\\/i,
-    notSetReason: "Answered; resource not set",
-    malformed: /\x1bP[01]\+R/i,
-    expected: "XTGETXRES returns a complete status-1 termName resource value",
-  })
   const base = deviceQuery(saveLines)
   const decided = (result: ProbeCallbackResult): boolean =>
     result.observation?.outcome === "supported" || result.observation?.outcome === "unsupported"
-  const combined = (first: ProbeCallbackResult, second: ProbeCallbackResult): ProbeCallbackResult =>
-    decided(second) ? { ...second, response: JSON.stringify([first.response, second.response]) } : first
-  const { lib: baseLib } = base
-  const { lib: termNameLib } = termName
-  if (!baseLib || !termNameLib) {
-    throw new Error(`${saveLines.id} needs library callbacks for each query`)
-  }
   const saveLinesPattern = answerPattern(saveLines)
+  const cprPattern = /\x1b\[(\d+);(\d+)R/
+  const libQueryOutcome = (ctx: LibProbeSource, query: string, pattern: RegExp): TerminalQueryOutcome => {
+    if (ctx.queryWithSentinelOutcome) return ctx.queryWithSentinelOutcome(query, pattern)
+    const raw = ctx.feedCapture(query)
+    const match = raw.match(pattern)
+    return { reason: match ? "reply" : "sentinel", raw, rawBase64: "", match }
+  }
+  const libQueryCursorPosition = (ctx: LibProbeSource): { row: number; col: number } | null => {
+    const raw = ctx.queryWithSentinelOutcome
+      ? ctx.queryWithSentinelOutcome("\x1b[6n", cprPattern).raw
+      : ctx.feedCapture("\x1b[6n")
+    const match = cprPattern.exec(raw)
+    return match ? { row: Number(match[1]), col: Number(match[2]) } : null
+  }
   return {
     ...base,
     lib: (ctx) => {
-      const first = baseLib(ctx)
-      return decided(first) ? first : combined(first, termNameLib(ctx))
+      const firstOutcome = libQueryOutcome(ctx, saveLines.query, saveLinesPattern)
+      const firstResult = deviceOutcomeResult(saveLines, firstOutcome)
+      if (decided(firstResult)) return firstResult
+      const firstFrame = replyFrame(firstOutcome)
+      const cleanFirstNotSet =
+        firstFrame !== null &&
+        saveLines.refusal?.test(firstFrame) === true &&
+        exactXtgetxresReply(firstOutcome.raw, firstFrame)
+      if (!cleanFirstNotSet) return firstResult
+
+      const firstPos = libQueryCursorPosition(ctx)
+      const readings: Array<{
+        name: string
+        query: string
+        status: "not-set" | "value" | "open"
+        frame: string | null
+        raw: string
+        position: { row: number; col: number } | null
+      }> = [
+        {
+          name: "saveLines",
+          query: saveLines.query,
+          status: "not-set",
+          frame: firstFrame,
+          raw: firstOutcome.raw,
+          position: firstPos,
+        },
+      ]
+      if (!firstPos) {
+        return notTestedResult("XTGETXRES answered not set for saveLines, but no cursor position reply arrived after it", {
+          queries: readings,
+        })
+      }
+      const rawOutcomes: TerminalQueryOutcome[] = [firstOutcome]
+      const positions: Array<{ row: number; col: number }> = [firstPos]
+
+      for (const { name, real } of XTGETXRES_FOLLOWUP_RESOURCES) {
+        const hex = asciiToHex(name)
+        const query = `\x1bP+Q${hex}\x1b\\`
+        const valid = new RegExp(`\\x1bP1\\+R${hex}=(?:[0-9a-f]{2})+\\x1b\\\\`, "i")
+        const refusal = new RegExp(`\\x1bP0\\+R${hex}\\x1b\\\\`, "i")
+        const pattern = new RegExp(`${valid.source}|${refusal.source}`, "i")
+        const outcome = libQueryOutcome(ctx, query, pattern)
+        const pos = libQueryCursorPosition(ctx)
+        const frame = replyFrame(outcome)
+        const clean = frame !== null && exactXtgetxresReply(outcome.raw, frame)
+
+        if (clean && valid.test(frame)) {
+          readings.push({ name, query, status: "value", frame, raw: outcome.raw, position: pos })
+          if (!real) {
+            const detail = `XTGETXRES returned a status-1 value for the made-up resource name ${name}`
+            return {
+              pass: false,
+              response: JSON.stringify({ queries: readings }),
+              tests: [{ id: "criterion", status: "probe-invalid", reason: detail }],
+              observation: { outcome: "inconclusive", reason: "invalid-reply", assertionType: "query_reply", note: detail },
+            }
+          }
+          return decidedOn(
+            { read: outcome },
+            {
+              pass: true,
+              response: JSON.stringify({ queries: readings }),
+              observation: { outcome: "supported", assertionType: "query_reply" },
+              assertions: [
+                {
+                  assertionType: "query_reply",
+                  kind: "positive",
+                  expected: `XTGETXRES returns a complete status-1 ${name} resource value`,
+                  observed: frame,
+                },
+              ],
+            },
+          )
+        }
+
+        if (clean && refusal.test(frame)) {
+          readings.push({ name, query, status: "not-set", frame, raw: outcome.raw, position: pos })
+          if (!pos) {
+            return notTestedResult(
+              `XTGETXRES answered not set for ${name}, but no cursor position reply arrived after it`,
+              { queries: readings },
+            )
+          }
+          rawOutcomes.push(outcome)
+          positions.push(pos)
+          continue
+        }
+
+        readings.push({ name, query, status: "open", frame, raw: outcome.raw, position: pos })
+        const malformed = /\x1bP[01]\+R/i.test(outcome.raw)
+        if (malformed) {
+          const detail = `invalid-reply; expected a well-formed XTGETXRES reply for ${name}`
+          return {
+            pass: false,
+            response: JSON.stringify({ queries: readings }),
+            tests: [{ id: "criterion", status: "probe-invalid", reason: detail }],
+            observation: { outcome: "inconclusive", reason: "invalid-reply", assertionType: "query_reply", note: detail },
+          }
+        }
+        return notTestedResult(
+          `XTGETXRES answered not set for saveLines, but gave no well-formed reply for ${name}`,
+          { queries: readings },
+        )
+      }
+
+      const note = "The library answers the question, but says for every name that it isn't set."
+      return decidedOn(
+        { read: { outcomes: rawOutcomes, positions } },
+        {
+          pass: false,
+          response: JSON.stringify({ queries: readings }),
+          note,
+          observation: { outcome: "unsupported", assertionType: "query_reply", note },
+          assertions: [
+            {
+              assertionType: "query_reply",
+              kind: "negative",
+              expected:
+                "XTGETXRES returns a complete status-1 value for at least one of saveLines, background, foreground, cursorColor, or scrollBar",
+              observed: JSON.stringify(readings.map(({ name, frame, position }) => ({ name, frame, position }))),
+            },
+          ],
+        },
+      )
     },
     term: async (ctx) => {
       const firstOutcome = await ctx.queryWithSentinelOutcome(saveLines.query, saveLinesPattern)

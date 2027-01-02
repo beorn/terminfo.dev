@@ -4511,7 +4511,7 @@ describe("Piece 91: multiplexer outer-title log rows (OSC 0/1/2, XTWINOPS 22/23)
       "ESC ] 1 ; Pt BEL",
     )
     expect(osc1Replaces.ev[1]).toBe("The name we sent arrived as the window title, not as the icon name.")
-    expect(osc1Replaces.model.received?.words).toBe("The multiplexer changes the window title instead of the icon name")
+    expect(osc1Replaces.model.received?.words).toBe("The multiplexer turns an icon name into a new window title")
     expect(osc1Replaces.model.steps.find((s) => s.result === "fail")?.code).toMatch(/^ESC \]1;/)
 
     // OSC 1 changing both title and icon name says "changes the window title too".

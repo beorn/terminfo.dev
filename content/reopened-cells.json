@@ -2726,6 +2726,89 @@
           "assertionIndex": 21
         }
       ]
+    },
+    {
+      "kind": "mux",
+      "id": "screen",
+      "os": "linux",
+      "featureId": "sgr.underline.color",
+      "graded": "supported",
+      "reason": "The test had no plain-text control, so the zero inside SGR 58;2;255;0;128 reset the underline and passed as colored text",
+      "reopenedOn": "2027-01-02",
+      "ruling": "@cpo/term 2027-01-02, issue 34529 Piece 125 (e94e03ac): withdraw Screen 5.0.2 false positive proved by other-system comparison",
+      "evidence": "packages/probe-defs/src/region-readback.ts:233-239 names Screen 5.0.2 sgr.underline.color false positive; capture PNG 4baa502a7884f52990e0af3a6ff10bdad9148eecd47d47f53703ec8f2498eba3.png renders plain un-underlined AaBb; Screen 5.0.3 outer-Kitty log grades unsupported",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["6722b2437108"]
+      },
+      "witnesses": [
+        {
+          "runId": "0e8cba22ab70bee4199764afc304b87a",
+          "assertionIndex": 43
+        }
+      ]
+    },
+    {
+      "kind": "mux",
+      "id": "screen",
+      "os": "linux",
+      "featureId": "sgr.underline.curly",
+      "graded": "supported",
+      "reason": "The test had no italic-underline control, so parsing SGR 4:3m as italic plus single underline passed as a curly underline",
+      "reopenedOn": "2027-01-02",
+      "ruling": "@cpo/term 2027-01-02, issue 34529 Piece 125 (e94e03ac): withdraw Screen 5.0.2 and early 5.0.3 runs (d1dfc188ec70) false positives proved by other-system comparison",
+      "evidence": "packages/probe-defs/src/sgr.ts:1585-1589 names the 4:3-read-as-4;3 italic-underline control; capture PNG ad576ca87bfa145d3f2ed7c9f5102714e559b48a1eca5d61e3865fbbfbf9f0d3.png renders italic straight single underline identical to 5.0.3 unsupported",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["49a4149e52e5", "6722b2437108", "d1dfc188ec70"]
+      },
+      "witnesses": [
+        {
+          "runId": "0e8cba22ab70bee4199764afc304b87a",
+          "assertionIndex": 35
+        },
+        {
+          "runId": "e159c42598652ce4cefbebff6e88653c",
+          "assertionIndex": 40
+        },
+        {
+          "runId": "15c2a3928f393ea215e267d977beaf86",
+          "assertionIndex": 39
+        },
+        {
+          "runId": "f86d78caa41440d7bb2e9beda5c6b5c2",
+          "assertionIndex": 40
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "vt100-rust",
+      "os": "linux",
+      "featureId": "text.tab",
+      "graded": "supported",
+      "reason": "The test placed the stop at column 9, which is also the default tab stop, so ignoring tab-stop commands still passed",
+      "reopenedOn": "2027-01-02",
+      "ruling": "@cpo/term 2027-01-02, issue 34529 Piece 125 (e94e03ac): withdraw vt100 Rust 0.16.2 false positive proved by other-system comparison",
+      "evidence": "packages/probe-defs/src/text.ts:1110-1111 cites vt100 Rust 0.16.2 (#44175): column 9 is also the first default stop, so ignoring TBC and HTS passed while the same run graded text.hts and text.tbc unsupported",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["a6b4b500ba0d", "d8263c417943", "f0fca74e00c1"]
+      },
+      "witnesses": [
+        {
+          "runId": "abda7cb6-7eee-42be-a514-8af93e16c349",
+          "assertionIndex": 124
+        },
+        {
+          "runId": "326de383-7a88-4bd7-94e0-496880e60ef4",
+          "assertionIndex": 123
+        },
+        {
+          "runId": "e2efe487-c68b-40d4-9e24-5952f788e9a3",
+          "assertionIndex": 121
+        }
+      ]
     }
   ],
   "unmeasured": [

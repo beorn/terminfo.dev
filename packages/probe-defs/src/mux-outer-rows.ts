@@ -185,7 +185,9 @@ export const MUX_OUTER_UNDERLINE_COLOUR_ROWS: Readonly<Record<string, MuxOuterRo
   "sgr.underline-color-reset": {
     branch: "underline-color-reset-mux-outer-command",
     label: "SGR 59 (underline colour reset)",
-    write: "\u001b[4m\u001b[58:2::255:0:128m\u001b[59m",
+    // #34529 Piece 124 item 8: draw one character between SGR 58 and SGR 59 and one after so a cell-based
+    // multiplexer cannot legitimately coalesce both SGRs away before painting.
+    write: "\u001b[4m\u001b[58:2::255:0:128mX\u001b[59mY",
   },
 }
 
@@ -942,6 +944,194 @@ export function withScreenKittyLogRows(definition: ProbeDefinition): ProbeDefini
       })
     },
     ...(is633e || is5522 ? {} : { outerCommands: { branch: row.branch, grade: screenKittyLogGrade(definition.id) } }),
+  }
+}
+
+export type MuxControlledKittyLogRow = MuxOuterRow & {
+  /** Which multiplexers take this outer-Kitty-log arm; every other mux keeps its own probe. */
+  readonly muxes: readonly ("screen" | "tmux" | "zellij" | "herdr")[]
+  /** Plain-language finding when the command is absent from Kitty's log behind the controls and CPR fence. */
+  readonly dropped: string
+}
+
+/**
+ * Piece 127 (#34529) multiplexer rows read from outer Kitty 0.51.1's `--dump-commands` log.
+ * Every No requires ALL FOUR gates:
+ * 1. target command missing from Kitty's log (`targetSent === false`; present -> Open),
+ * 2. printed text and OSC 2 title present after it (`passedOn === "title" | "title-by-setting"`),
+ * 3. cursor-position answer behind the command (`seen.fence`),
+ * 4. verified direct Kitty control run confirming Kitty logs that exact command (`directKittyControlVerified === true`).
+ * Missing control -> Open (never No). Scoped per row: Screen-only for 104/110/30001/30101/kitty-graphics.transmit,
+ * Screen+Zellij for 112 (never tmux or Herdr), and all four muxes for 117/119.
+ */
+export const MUX_CONTROLLED_KITTY_LOG_ROWS: Readonly<Record<string, MuxControlledKittyLogRow>> = {
+  "extensions.osc104-reset-palette": {
+    branch: "osc104-mux-outer-command",
+    label: "OSC 104",
+    write: "\u001b]104;0\u0007",
+    muxes: ["screen"],
+    dropped: "Screen neither uses OSC 104 nor passes it on",
+  },
+  "extensions.osc110-reset-fg": {
+    branch: "osc110-mux-outer-command",
+    label: "OSC 110",
+    write: "\u001b]110\u0007",
+    muxes: ["screen"],
+    dropped: "Screen neither uses OSC 110 nor passes it on",
+  },
+  "extensions.osc112-reset-cursor": {
+    branch: "osc112-mux-outer-command",
+    label: "OSC 112",
+    write: "\u001b]112\u0007",
+    muxes: ["screen", "zellij"],
+    dropped: "The multiplexer neither uses OSC 112 nor passes it on",
+  },
+  "extensions.osc117-reset-highlight-bg": {
+    branch: "osc117-mux-outer-command",
+    label: "OSC 117",
+    write: "\u001b]117\u0007",
+    muxes: ["screen", "tmux", "zellij", "herdr"],
+    dropped: "The multiplexer neither uses OSC 117 nor passes it on",
+  },
+  "extensions.osc119-reset-highlight-fg": {
+    branch: "osc119-mux-outer-command",
+    label: "OSC 119",
+    write: "\u001b]119\u0007",
+    muxes: ["screen", "tmux", "zellij", "herdr"],
+    dropped: "The multiplexer neither uses OSC 119 nor passes it on",
+  },
+  "extensions.osc30001-color-stack-push": {
+    branch: "osc30001-mux-outer-command",
+    label: "OSC 30001",
+    write: "\u001b]30001\u0007",
+    muxes: ["screen"],
+    dropped: "Screen neither uses OSC 30001 nor passes it on",
+  },
+  "extensions.osc30101-color-stack-pop": {
+    branch: "osc30101-mux-outer-command",
+    label: "OSC 30101",
+    write: "\u001b]30101\u0007",
+    muxes: ["screen"],
+    dropped: "Screen neither uses OSC 30101 nor passes it on",
+  },
+  "extensions.kitty-graphics.transmit": {
+    branch: "kitty-graphics-transmit-mux-outer-command",
+    label: "Kitty graphics transmit",
+    write: "\u001b_Ga=t,f=24,s=1,v=1,t=d,I=31;AAAA\u001b\\",
+    muxes: ["screen", "tmux"],
+    dropped: "The multiplexer neither uses Kitty graphics transmit nor passes it on",
+  },
+}
+
+export function muxControlledKittyLogGrade(featureId: string) {
+  const row = MUX_CONTROLLED_KITTY_LOG_ROWS[featureId]
+  if (row === undefined) throw new Error(`No controlled Kitty-log row declared for ${featureId}`)
+  return (read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult => {
+    const seen: unknown = callback?.response ? JSON.parse(callback.response) : undefined
+    const detailObj =
+      read.status === "measured" && read.detail && typeof read.detail === "object"
+        ? (read.detail as {
+            directControl?: { controlRunId?: unknown; commandPresent?: unknown }
+            directControlError?: unknown
+          })
+        : undefined
+    const state = {
+      outerCommands: read,
+      ...(seen !== undefined && { seen }),
+    }
+    const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
+      pass: false,
+      response: JSON.stringify(state),
+      criterionBranch: row.branch,
+      tests: [{ id: "outer-command-record", status, reason }],
+    })
+    if (read.status !== "measured") {
+      if (read.noReader) return open("probe-todo", MUX_OUTER_NO_READER)
+      if (read.noPrintedControl) return open("probe-todo", read.reason)
+      return open("probe-invalid", `${MUX_OUTER_NO_RECORD} ${read.reason}`)
+    }
+    const outer = `${read.outer.app} ${read.outer.version}`
+    if (read.targetSent) {
+      return open(
+        "probe-todo",
+        `Open: the multiplexer passed ${row.label} on to ${outer}; whether ${outer} applied it was not read here.`,
+      )
+    }
+    const controlRunId = detailObj?.directControl?.controlRunId
+    if (
+      read.findings?.directKittyControlVerified !== true ||
+      detailObj?.directControl?.commandPresent !== true ||
+      typeof controlRunId !== "string" ||
+      controlRunId.length === 0
+    ) {
+      const detail =
+        typeof detailObj?.directControlError === "string" && detailObj.directControlError.length > 0
+          ? detailObj.directControlError
+          : `Direct ${outer} control run did not confirm ${row.label} in Kitty's log.`
+      return open("probe-todo", `Open: ${detail}`)
+    }
+    const trace = outerTrace(read)
+    if (trace === undefined) {
+      return open("probe-invalid", `${MUX_OUTER_NO_RECORD} The record carries no trace digest for this window.`)
+    }
+    if (read.passedOn !== "title" && read.passedOn !== "title-by-setting") {
+      return open(
+        "probe-todo",
+        `Open: the outer terminal's log did not show this run's OSC 2 title arriving (${read.passedOn ?? "none"}).`,
+      )
+    }
+    const fence = (seen as { fence?: { row?: unknown; col?: unknown } | null } | undefined)?.fence
+    if (!fence || typeof fence.row !== "number" || typeof fence.col !== "number") {
+      return open(
+        "probe-todo",
+        `Open: no cursor-position answer came back after ${row.label}, so the multiplexer may not have read the command yet.`,
+      )
+    }
+    const note =
+      `${row.dropped} (direct ${outer} control run ${controlRunId} logged ${row.label}; ` +
+      `outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line in that invocation's window: ` +
+      `${trace.lines} lines; trace sha256 ${trace.sha256}).`
+    return {
+      ...parserStateResult(
+        false,
+        `the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line`,
+        state,
+        note,
+      ),
+      criterionBranch: row.branch,
+    }
+  }
+}
+
+export function withMuxControlledKittyLogRows(definition: ProbeDefinition): ProbeDefinition {
+  const row = MUX_CONTROLLED_KITTY_LOG_ROWS[definition.id]
+  const term = definition.term
+  if (row === undefined || typeof term !== "function") return definition
+  return {
+    ...definition,
+    term: async (ctx) => {
+      if (ctx.outerCommandLog !== true) return term(ctx)
+      // #34529: unified.ts sets ctx.mux only for "screen" | "tmux" (probeContextMux) and leaves ctx.mux and
+      // ctx.backendName undefined on Herdr/Zellij mux runs, while outerCommandLog === true is granted only when
+      // beginMuxSgrCommandRead matched this exact (mux, version, featureId) declaration in app-semantic-state.ts.
+      const muxId = ctx.mux ?? ctx.backendName
+      const allowed =
+        muxId !== undefined
+          ? (muxId === "screen" || muxId === "tmux" || muxId === "zellij" || muxId === "herdr") &&
+            row.muxes.includes(muxId)
+          : row.muxes.includes("zellij") || row.muxes.includes("herdr")
+      if (!allowed) return term(ctx)
+      ctx.write(row.write)
+      const fence = await ctx.queryCursorPosition()
+      writeMuxOuterControls(ctx)
+      return waitingForOuterLog(row, {
+        controlledKittyLog: true,
+        ...(muxId !== undefined && { mux: muxId }),
+        command: row.write,
+        fence,
+      })
+    },
+    outerCommands: { branch: row.branch, grade: muxControlledKittyLogGrade(definition.id) },
   }
 }
 

@@ -418,7 +418,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
       },
       lib: {
         expected: "The terminal knows reverse video (mode 5)",
-        yes: "The colors were swapped.",
+        yes: "The terminal knows reverse video (mode 5).",
         no: "The terminal doesn’t know reverse video (mode 5)",
       },
     },
@@ -988,7 +988,11 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
         yes: "The keypad key report arrived.",
         no: "The + key doesn’t send the keypad code",
       },
-      lib: { expected: "The application keypad turns on and off", yes: "The keypad mode turned on and off." },
+      lib: {
+        expected: "The library stores application keypad mode; the app sends the keys",
+        yes: "The library stores application keypad mode; the app sends the keys.",
+        no: "The library doesn’t store application keypad mode",
+      },
     },
   },
   "sgr.underline-color-indexed": {
@@ -1084,7 +1088,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
       },
       lib: {
         expected: "The terminal knows focus tracking (mode 1004)",
-        yes: "Both focus reports arrived.",
+        yes: "The terminal knows focus tracking (mode 1004).",
         no: "The terminal doesn’t know focus tracking (mode 1004)",
       },
     },

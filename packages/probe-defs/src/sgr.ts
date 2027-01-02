@@ -2324,13 +2324,26 @@ export function finalizeVisualResult(
     "modes.xtpushcolors",
     "modes.xtpopcolors",
   ]
+  const screenKittySupportedColorIds = new Set([
+    "extensions.osc104-reset-palette",
+    "extensions.osc110-reset-fg",
+    "extensions.osc112-reset-cursor",
+    "extensions.osc30001-color-stack-push",
+    "extensions.osc30101-color-stack-pop",
+  ])
   if (
     target.kind === "mux" &&
     (mux === "screen" || mux === "tmux") &&
     recorded.status === "untestable" &&
     noChangeIds.includes(recorded.featureId)
   ) {
-    const reason = `${recorded.reason}; unchanged effect could have stopped at ${mux} or its outer terminal ${target.outerTerminal ?? "(identity unavailable)"}`
+    // #34529 Piece 127 (B1): Kitty natively supports OSC 4/10/12/104/110/112/30001/30101;
+    // never blame outer Kitty when GNU Screen drops the setup color command.
+    const suffix =
+      mux === "screen" && target.outerTerminal === "kitty" && screenKittySupportedColorIds.has(recorded.featureId)
+        ? "unchanged color setup did not get through screen (outer terminal kitty supports it)"
+        : `unchanged effect could have stopped at ${mux} or its outer terminal ${target.outerTerminal ?? "(identity unavailable)"}`
+    const reason = `${recorded.reason}; ${suffix}`
     return finalizeProbeResult({
       ...recorded,
       reason,

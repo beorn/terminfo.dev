@@ -325,12 +325,14 @@ extract_outer_kitty_animation_control_record() {
 extract_outer_kitty_bytes_control_record() { extract_outer_kitty_control_record bytes "$1" "$2"; }
 extract_outer_kitty_sync_control_record() { extract_outer_kitty_control_record sync "$1" "$2"; }
 extract_outer_kitty_color_scheme_control_record() { extract_outer_kitty_control_record color-scheme "$1" "$2"; }
+extract_outer_kitty_commands_control_record() { extract_outer_kitty_control_record commands "$1" "$2"; }
 
 extract_outer_kitty_control_record() {
   local kind=$1 control_input=$2 output=$3
   local label="sync-output" control_run=""
   [[ "$kind" == "bytes" ]] && label="raw-bytes"
   [[ "$kind" == "color-scheme" ]] && label="color-scheme"
+  [[ "$kind" == "commands" ]] && label="commands"
   if [[ "$kind" == "bytes" ]]; then
     if [[ -z "$control_input" || ! -r "$control_input" ]]; then
       jq -n --arg reason "stored direct Kitty raw-bytes control run is missing or unreadable" '{missing: $reason}' > "$output"
@@ -404,6 +406,40 @@ extract_outer_kitty_control_record() {
     artifact_sha=$(sha256sum "$artifact_path" | cut -d ' ' -f 1)
     jq -c --argjson len "$bytes_len" --arg sha "$artifact_sha" \
       '. + {bytesFileLength: $len, bytesFileSha256: $sha, commandPresent: true}' <<<"$summary" > "$output"
+  elif [[ "$kind" == "commands" ]]; then
+    artifact_sha=$(sha256sum "$artifact_path" | cut -d ' ' -f 1)
+    local c104=false c110=false c112=false c117=false c119=false c30001=false c30101=false ckg=false
+    if grep -qE '^set_color_table_color 104([^0-9]|$)' "$artifact_path"; then c104=true; fi
+    if grep -qE '^set_dynamic_color 110([^0-9]|$)' "$artifact_path"; then c110=true; fi
+    if grep -qE '^set_dynamic_color 112([^0-9]|$)' "$artifact_path"; then c112=true; fi
+    if grep -qE '^set_dynamic_color 117([^0-9]|$)' "$artifact_path"; then c117=true; fi
+    if grep -qE '^set_dynamic_color 119([^0-9]|$)' "$artifact_path"; then c119=true; fi
+    if grep -qE '^screen_push_dynamic_colors([^a-zA-Z0-9_]|$)' "$artifact_path"; then c30001=true; fi
+    if grep -qE '^screen_pop_dynamic_colors([^a-zA-Z0-9_]|$)' "$artifact_path"; then c30101=true; fi
+    if grep -qE '^graphics_command \{.*"action": "t"' "$artifact_path"; then ckg=true; fi
+    jq -c \
+      --arg sha "$artifact_sha" \
+      --argjson c104 "$c104" \
+      --argjson c110 "$c110" \
+      --argjson c112 "$c112" \
+      --argjson c117 "$c117" \
+      --argjson c119 "$c119" \
+      --argjson c30001 "$c30001" \
+      --argjson c30101 "$c30101" \
+      --argjson ckg "$ckg" \
+      '. + {
+        daemonLogSha256: $sha,
+        commands: {
+          "extensions.osc104-reset-palette": $c104,
+          "extensions.osc110-reset-fg": $c110,
+          "extensions.osc112-reset-cursor": $c112,
+          "extensions.osc117-reset-highlight-bg": $c117,
+          "extensions.osc119-reset-highlight-fg": $c119,
+          "extensions.osc30001-color-stack-push": $c30001,
+          "extensions.osc30101-color-stack-pop": $c30101,
+          "extensions.kitty-graphics.transmit": $ckg
+        }
+      }' <<<"$summary" > "$output"
   else
     local mode_num="2026"
     [[ "$kind" == "color-scheme" ]] && mode_num="2031"
@@ -2964,6 +3000,11 @@ if [[ "$mux_kind" == screen && -n "${TERMINFO_OUTER_KITTY_COLOR_SCHEME_CONTROL_R
   extract_outer_kitty_color_scheme_control_record "$TERMINFO_OUTER_KITTY_COLOR_SCHEME_CONTROL_RUN" "$prep/receipt/outer-kitty-color-scheme-control.json"
   outer_kitty_color_scheme_control_env=(--env "TERMINFO_OUTER_KITTY_COLOR_SCHEME_CONTROL_RECORD=/receipt/outer-kitty-color-scheme-control.json")
 fi
+outer_kitty_commands_control_env=()
+if [[ -n "$mux_kind" && -n "${TERMINFO_OUTER_KITTY_COMMANDS_CONTROL_RUN:-}" ]]; then
+  extract_outer_kitty_commands_control_record "$TERMINFO_OUTER_KITTY_COMMANDS_CONTROL_RUN" "$prep/receipt/outer-kitty-commands-control.json"
+  outer_kitty_commands_control_env=(--env "TERMINFO_OUTER_KITTY_COMMANDS_CONTROL_RECORD=/receipt/outer-kitty-commands-control.json")
+fi
 xterm_trace_control_env=()
 if [[ "$target_id" == xterm && "$preset" == default && -z "$mux_kind" && -n "${TERMINFO_XTERM_TRACE_CONTROL_RUN:-}" ]]; then
   extract_xterm_trace_control_record "$TERMINFO_XTERM_TRACE_CONTROL_RUN" "$prep/receipt/xterm-trace-control.json"
@@ -3070,7 +3111,7 @@ container_id=$(docker create --user "$container_user" --network none --read-only
   --env "TERMINFO_TARGET_SOURCE_KIND=$proof_kind" \
   --env "TERMINFO_TARGET_SOURCE_NAR_SRI=$proof_nar_sri" \
   --env "TERMINFO_TARGET_SOURCE_REVISION=$proof_revision" \
-  "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" "${outer_kitty_anim_control_env[@]}" "${outer_kitty_bytes_control_env[@]}" "${outer_kitty_sync_control_env[@]}" "${outer_kitty_color_scheme_control_env[@]}" \
+  "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" "${outer_kitty_anim_control_env[@]}" "${outer_kitty_bytes_control_env[@]}" "${outer_kitty_sync_control_env[@]}" "${outer_kitty_color_scheme_control_env[@]}" "${outer_kitty_commands_control_env[@]}" \
   "${xterm_trace_control_env[@]}" "${xterm_configure_flags_env[@]}" "${ghostty_parser_control_env[@]}" \
   --env "TERMINFO_DISPOSABLE_RECEIPT=/receipt/host-measured.json" \
   "$image_id")

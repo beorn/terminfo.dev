@@ -263,7 +263,7 @@
     "note": "VS16 emoji variation selectors not handled"
   },
   "wezterm:extensions.kitty-graphics": {
-    "note": "Not implemented in wezterm-term crate"
+    "note": "Built in, but switched off as shipped (enable_kitty_graphics)."
   },
   "wezterm:input.urxvt-mouse": {
     "note": "urxvt mouse mode (?1015) not implemented"
@@ -572,16 +572,16 @@
     "note": "Kitty graphics protocol not implemented in xterm.js"
   },
   "wezterm:extensions.kitty-graphics.transmit": {
-    "note": "Kitty graphics not implemented in wezterm-term crate"
+    "note": "Built in, but switched off as shipped (enable_kitty_graphics)."
   },
   "wezterm:extensions.kitty-graphics.display": {
-    "note": "Kitty graphics not implemented in wezterm-term crate"
+    "note": "Built in, but switched off as shipped (enable_kitty_graphics)."
   },
   "wezterm:extensions.kitty-graphics.animation": {
-    "note": "Kitty graphics not implemented in wezterm-term crate"
+    "note": "Built in, but switched off as shipped (enable_kitty_graphics)."
   },
   "wezterm:extensions.kitty-graphics.unicode-placeholders": {
-    "note": "Kitty graphics not implemented in wezterm-term crate"
+    "note": "Built in, but switched off as shipped (enable_kitty_graphics)."
   },
   "alacritty:extensions.kitty-graphics.transmit": {
     "note": "Kitty graphics not implemented in alacritty"

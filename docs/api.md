@@ -29,7 +29,7 @@ Everything the site shows, as JSON. No key is needed.
 | Field | Meaning |
 | --- | --- |
 | `subject` | Terminal, system and configuration. The version is in `sources`, because runs of several versions can be involved |
-| `standing` | `current` or `older setup`. For a comparison, use `current` only |
+| `standing` | `current`, `older setup`, or `older version` (a newer version of the same program has results on the same system). For a comparison, use `current` only |
 | `featureResults` | One entry for each decided feature |
 | `sources` | The runs behind the results, by run number |
 | `score` | `supported` out of `all` features that count here |

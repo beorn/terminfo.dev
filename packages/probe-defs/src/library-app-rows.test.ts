@@ -39,10 +39,28 @@ describe("rows a library leaves to its app", () => {
 
   test("an adapter that answers in its library's place never decides the row", () => {
     expect(isDeclaredUntestable(graded("kitty", "device.xtwinops-22", yes))).toBe(true)
+    expect(isDeclaredUntestable(graded("kitty", "extensions.osc1-icon", yes))).toBe(true)
+    expect(isDeclaredUntestable(graded("kitty", "extensions.osc1-icon", no))).toBe(true)
+    expect(isDeclaredUntestable(graded("kitty", "extensions.osc0-icon-title", yes))).toBe(true)
+    expect(isDeclaredUntestable(graded("kitty", "extensions.osc0-icon-title", no))).toBe(true)
+    expect(isDeclaredUntestable(graded("xterm", "extensions.osc1-icon", yes))).toBe(true)
+    expect(isDeclaredUntestable(graded("xterm", "extensions.osc1-icon", no))).toBe(true)
+    expect(isDeclaredUntestable(graded("xterm", "extensions.osc0-icon-title", yes))).toBe(true)
+    expect(isDeclaredUntestable(graded("xterm", "extensions.osc0-icon-title", no))).toBe(true)
     expect(isDeclaredUntestable(graded("kitty", "extensions.osc52-clipboard", yes))).toBe(true)
     expect(isDeclaredUntestable(graded("kitty", "extensions.osc52-read", yes))).toBe(true)
     expect(isDeclaredUntestable(graded("kitty", "extensions.osc52-clipboard", no))).toBe(true)
     expect(isDeclaredUntestable(graded("kitty", "extensions.osc52-read", no))).toBe(true)
+    expect(isDeclaredUntestable(graded("ghostty-native", "extensions.osc5522-clipboard", no))).toBe(true)
+    expect(isDeclaredUntestable(graded("ghostty-native", "extensions.osc5522-clipboard", yes))).toBe(true)
+    expect(isDeclaredUntestable(graded("xterm", "modes.application-keypad", yes))).toBe(true)
+    expect(isDeclaredUntestable(graded("xterm", "modes.application-keypad", no))).toBe(true)
+    expect(isDeclaredUntestable(graded("kitty", "extensions.osc99-kitty-notify", yes))).toBe(true)
+    expect(isDeclaredUntestable(graded("kitty", "extensions.osc99-kitty-notify", no))).toBe(true)
+    for (const id of ["extensions.osc701-locale", "extensions.osc7770-font-size", "extensions.osc7777-font-window-size"] as const) {
+      expect(isDeclaredUntestable(graded("vterm", id, yes)), id).toBe(true)
+      expect(isDeclaredUntestable(graded("vterm", id, no)), id).toBe(true)
+    }
   })
 
   test("vt100 and vt220 colour-stack rows read Untestable (no setup) when open, while decided results stand", () => {
@@ -72,8 +90,8 @@ describe("rows a library leaves to its app", () => {
       expect(isDeclaredUntestable(graded(backend, id, silent)), id).toBe(true)
       for (const result of [yes, wrong, open]) expect(graded(backend, id, result), id).toBe(result)
     }
-    // Ghostty's library answers this mode question itself, with "not recognized"; Alacritty ships with reading off.
-    expect(graded("ghostty-native", "extensions.osc5522-clipboard", no)).toBe(no)
+    // Alacritty ships with reading off; WezTerm answers DA2 itself. Ghostty's OSC 5522 is gated by the app's
+    // clipboard_read effect (stream_terminal.zig:2028-2034) and is tested under stands: "neither" above.
     expect(graded("alacritty", "extensions.osc52-read", silent)).toBe(silent)
     expect(graded("wezterm", "device.secondary-da", silent)).toBe(silent)
   })

@@ -36,6 +36,7 @@ import {
   noEffectRoute,
   decrpmPs,
   decrpmReplyPattern,
+  graphemeModeQualifier,
   sweepCellWidth,
   cellWidthTransition,
   type DecrpmPs,
@@ -3090,6 +3091,14 @@ const modeDefinitions: ProbeDefinition[] = [
   probe(
     "modes.application-keypad",
     (ctx) => {
+      const decodeKeypad = (): string | null => {
+        if (!ctx.encodeKey) return null
+        try {
+          return new TextDecoder().decode(ctx.encodeKey({ key: "NumpadAdd" }))
+        } catch {
+          return null
+        }
+      }
       let resetSent = false
       try {
         ctx.feed("\x1b=")
@@ -3097,6 +3106,115 @@ const modeDefinitions: ProbeDefinition[] = [
         ctx.feed("\x1b>")
         resetSent = true
         const resetMode = ctx.getMode("applicationKeypad")
+        // #34529 Piece 126 item 2: where our adapter reaches a real keypad encoder, encode NumpadAdd under
+        // DECKPNM, DECKPAM, and DECKPNM and grade on input_bytes rather than mode state alone.
+        if (ctx.encodeKey && setMode !== null && resetMode !== null) {
+          const numericBefore = decodeKeypad()
+          if (numericBefore === "+") {
+            resetSent = false
+            ctx.feed("\x1b=")
+            const application = decodeKeypad()
+            ctx.feed("\x1b>")
+            resetSent = true
+            const numericAfter = decodeKeypad()
+            const encodedResponse = JSON.stringify({
+              key: "NumpadAdd",
+              numericBefore,
+              application,
+              numericAfter,
+              setMode,
+              resetMode,
+            })
+            if ((application === "\x1bOk" || application === "\x1bOl") && numericAfter === "+") {
+              const note = "Library key encoder emits application keypad code under DECKPAM and '+' under DECKPNM"
+              return {
+                pass: true,
+                response: encodedResponse,
+                note,
+                observation: { outcome: "supported", assertionType: "input_bytes", note },
+                assertions: [
+                  {
+                    assertionType: "input_bytes",
+                    kind: "positive",
+                    expected: "NumpadAdd yields + under DECKPNM, SS3 k or SS3 l under DECKPAM, and + after DECKPNM",
+                    observed: encodedResponse,
+                  },
+                ],
+              }
+            }
+            // Mirror input.ts: mode 1035 on (default in libghostty-vt) keeps the keypad numeric whatever DECKPAM says.
+            if (application === "+" && numericAfter === "+") {
+              const mode1035Raw =
+                ctx.queryWithSentinelOutcome?.("\x1b[?1035$p", decrpmReplyPattern(1035)).raw ??
+                ctx.feedCapture("\x1b[?1035$p")
+              const mode1035Ps = decrpmPs(decrpmReplyPattern(1035).exec(mode1035Raw)?.[1])
+              if (mode1035Ps === 1 || mode1035Ps === 3) {
+                let withoutNumLock: string | null = null
+                try {
+                  ctx.feed("\x1b[?1035l\x1b=")
+                  withoutNumLock = decodeKeypad()
+                } finally {
+                  ctx.feed("\x1b>\x1b[?1035h")
+                }
+                const numLockResponse = JSON.stringify({
+                  key: "NumpadAdd",
+                  numericBefore,
+                  application,
+                  numericAfter,
+                  numLockRule: "set",
+                  withoutNumLockRule: withoutNumLock,
+                  setMode,
+                  resetMode,
+                })
+                if (withoutNumLock === "\x1bOk" || withoutNumLock === "\x1bOl") {
+                  const note = graphemeModeQualifier.keypadNumLock
+                  return {
+                    pass: true,
+                    response: numLockResponse,
+                    note,
+                    observation: { outcome: "supported", assertionType: "input_bytes", note },
+                    assertions: [
+                      {
+                        assertionType: "input_bytes",
+                        kind: "positive",
+                        expected: "NumpadAdd yields + under DECKPNM, SS3 k or SS3 l under DECKPAM, and + after DECKPNM",
+                        observed: numLockResponse,
+                      },
+                    ],
+                  }
+                }
+              }
+              const note = "Library key encoder leaves NumpadAdd as '+' under DECKPAM"
+              return {
+                pass: false,
+                response: encodedResponse,
+                note,
+                observation: { outcome: "unsupported", assertionType: "input_bytes", note },
+                assertions: [
+                  {
+                    assertionType: "input_bytes",
+                    kind: "negative",
+                    expected: "NumpadAdd yields SS3 k or SS3 l under DECKPAM",
+                    observed: encodedResponse,
+                  },
+                ],
+              }
+            }
+            const reason = `NumpadAdd keypad encoding pair: before ${JSON.stringify(numericBefore)}, DECKPAM ${JSON.stringify(application)}, DECKPNM ${JSON.stringify(numericAfter)}`
+            return {
+              pass: false,
+              response: encodedResponse,
+              note: reason,
+              observation: {
+                outcome: "inconclusive",
+                assertionType: "input_bytes",
+                reason: "insufficient-evidence",
+                note: reason,
+              },
+              tests: [{ id: "criterion", status: "probe-todo", reason }],
+            }
+          }
+        }
         const response = JSON.stringify({ setMode, resetMode })
         const facet = "keypad key encoding unmeasured; mode state measured"
         if (setMode === true && resetMode === false) {
@@ -3551,10 +3669,27 @@ const modeDefinitions: ProbeDefinition[] = [
   },
 
   // ?4 — DECSCLM needs presentation timing, not mode recognition or final parser state.
-  {
-    ...decrpmModeProbe("modes.decsclm", 4, headlessDecrpmArm(4, "smoothScroll", { requireReadback: true }), true),
-    outerCommands: { branch: MUX_SMOOTH_SCROLL_ROW.branch, grade: muxSmoothScrollGrade },
-  },
+  // #34529 Piece 126 item 1 (#47682, #48197): in every library the app draws the scrolling and the library only stores
+  // the setting, so no library can pass; a library that says itself it doesn't know mode 4 stays Unsupported.
+  (() => {
+    const baseDecsclmLib = headlessDecrpmArm(4, "smoothScroll", { requireReadback: true })
+    return {
+      ...decrpmModeProbe(
+        "modes.decsclm",
+        4,
+        (ctx) => {
+          const result = baseDecsclmLib(ctx)
+          if (result.observation?.outcome === "unsupported") return result
+          return declaredUntestableResult(
+            "Untestable: smooth scrolling is drawn by the app; a headless library only stores the setting, so no scroll timing can be measured.",
+            { backend: ctx.backendName, featureId: "modes.decsclm", prior: result.response },
+          )
+        },
+        true,
+      ),
+      outerCommands: { branch: MUX_SMOOTH_SCROLL_ROW.branch, grade: muxSmoothScrollGrade },
+    }
+  })(),
 
   // Mode 2031 — color scheme reporting (dark/light mode notifications)
   // Adopted by: iTerm2, tmux 3.6, Contour, foot, kitty

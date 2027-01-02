@@ -55,6 +55,7 @@ import {
   waitingForOuterLog,
   withMuxOuterRows,
   withScreenKittyLogRows,
+  withMuxControlledKittyLogRows,
   writeMuxOuterControls,
   writeMuxOuterRow,
 } from "./mux-outer-rows.ts"
@@ -1331,6 +1332,21 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
                 pass: true,
                 response: JSON.stringify(state),
                 observation: { outcome: "supported", assertionType: "query_reply", note: ALACRITTY_PALETTE_NOTE },
+                assertions: [{ assertionType: "query_reply", kind: "positive", expected, observed: control.seededRaw }],
+              })
+            }
+            if (ctx.backendName === "ghostty-native" && (oscCode === 10 || oscCode === 11 || oscCode === 12)) {
+              // #34529 Piece 124 item 5: libghostty-vt formats and writes OSC 10/11/12 replies itself from
+              // terminal.colors via writePty (stream_terminal.zig:2202-2322, Terminal.zig:193-212), with no
+              // color-request adapter callback (unlike alacritty_terminal Event::ColorRequest).
+              return answer({
+                pass: true,
+                response: JSON.stringify(state),
+                observation: {
+                  outcome: "supported",
+                  assertionType: "query_reply",
+                  note: "Answers once a color is set; the library writes the reply itself and resets it to unset",
+                },
                 assertions: [{ assertionType: "query_reply", kind: "positive", expected, observed: control.seededRaw }],
               })
             }
@@ -4543,9 +4559,9 @@ export function unhandledOscReportResult(
   )
 }
 
-/** vt100 and vt220 expose no reader for these commands; their own report decides them. */
+/** vt100, vt220 and alacritty expose no reader for these commands; their own parser report decides them. */
 function vt100ReportResult(ctx: LibProbeSource, sequence: string, result: ProbeCallbackResult): ProbeCallbackResult {
-  return ctx.backendName === "vt100" || ctx.backendName === "vt220"
+  return ctx.backendName === "vt100" || ctx.backendName === "vt220" || ctx.backendName === "alacritty"
     ? unhandledOscReportResult(ctx, sequence, result)
     : result
 }
@@ -13018,6 +13034,7 @@ export const extensionsProbes: ProbeDefinition[] = extensionDefinitions
   .map(withMuxOuterRows(MUX_OUTER_LOG_ROWS_WITHOUT_PROGRESS, (ctx) => ctx.outerCommandLog === true))
   .map(withMuxTitleRows)
   .map(withScreenKittyLogRows)
+  .map(withMuxControlledKittyLogRows)
 
 // Operator D2 / CTO Nov 5 11:16: these exact feeds and normalized codes were
 // measured on the audited real addon. Delivery effects and OSC52 read are not negatives.
@@ -13140,6 +13157,8 @@ const ALACRITTY_D2_ABSENCES: Readonly<Record<string, string>> = {
 
 const ALACRITTY_015_REPORTABLE_ROWS: ReadonlySet<string> = new Set([
   "extensions.osc1-icon",
+  "extensions.osc7-cwd",
+  "extensions.notifications",
   "extensions.osc9-progress",
   "extensions.osc777-notify",
   "extensions.osc133-a",
@@ -13536,12 +13555,6 @@ const GHOSTTY_VT_110_D2_DECLARATIONS: Readonly<Record<string, string>> = {
     "Untestable (no way): libghostty-vt 1.1.0 sends OSC 0 to window-title handling. The bridge exposes the title and has no icon label to read.",
   "extensions.osc1-icon":
     "Untestable (no way): libghostty-vt 1.1.0 parses OSC 1 and logs that it ignored the icon change. The bridge has no icon label to read.",
-  "extensions.osc10-fg-color":
-    "Untestable (app): the headless libghostty-vt 1.1.0 foreground starts unset. A later set-and-query succeeds and does not reveal the app's default.",
-  "extensions.osc11-bg-color":
-    "Untestable (app): the headless libghostty-vt 1.1.0 background starts unset. A later set-and-query succeeds and does not reveal the app's default.",
-  "extensions.osc12-cursor-color":
-    "Untestable (app): the headless libghostty-vt 1.1.0 cursor and fallback foreground start unset. A later configured cursor reply does not reveal the app's default.",
   "extensions.osc113-reset-pointer-fg":
     "Untestable (no way): libghostty-vt 1.1.0 recognizes the pointer-foreground reset and discards it. The adapter exposes no pointer-color reader.",
   "extensions.osc114-reset-pointer-bg":
@@ -13940,6 +13953,30 @@ const XTERM_LOGGED: Readonly<
     note: "The library names this command as unknown. The official progress add-on handles it.",
     documentation: "https://github.com/xtermjs/xterm.js/tree/master/addons/addon-progress",
   },
+  // #34529 Piece 124 item 4: @xterm/headless 6.0.0 InputHandler.ts:192-209,321 logs Unknown OSC code 52 and
+  // Unknown CSI code (>u, >f, >m) directly through its own LogService; Termless only subscribes to options.logger.
+  "extensions.osc52-write": {
+    feed: "\x1b]52;c;dGVybWluZm8=\x07",
+    codes: [{ kind: "osc", code: "52" }],
+    note: "The library names this command as unknown. The official clipboard add-on handles it.",
+    documentation: "https://github.com/xtermjs/xterm.js/tree/master/addons/addon-clipboard",
+  },
+  "extensions.osc52-read": {
+    feed: "\x1b]52;c;?\x07",
+    codes: [{ kind: "osc", code: "52" }],
+    note: "The library names this command as unknown. The official clipboard add-on handles it.",
+    documentation: "https://github.com/xtermjs/xterm.js/tree/master/addons/addon-clipboard",
+  },
+  "input.csi-u": {
+    feed: "\x1b[>1u\x1b[>4;1f\x1b[>4;2m",
+    codes: [
+      { kind: "csi", code: ">1u" },
+      { kind: "csi", code: ">4;1f" },
+      { kind: "csi", code: ">4;2m" },
+    ],
+  },
+  "input.modify-other-keys": { feed: "\x1b[>4;2m", codes: [{ kind: "csi", code: ">4;2m" }] },
+  "input.modify-other-keys-3": { feed: "\x1b[>4;3m", codes: [{ kind: "csi", code: ">4;3m" }] },
   "extensions.osc633-p": {
     feed: "\x1b]633;P;Cwd=/terminfo-test\x07",
     codes: [{ kind: "osc", code: "633" }],
@@ -14036,6 +14073,7 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
   const decTarget = DEC_COLOUR_REPORTS[COLOUR_UMBRELLAS[definition.id] ?? definition.id]
   const decSetup = DEC_SETUP_REPORTS[definition.id]
   const decsace = definition.id === "editing.decsace"
+  const xtermLoggedTarget = XTERM_LOGGED[definition.id]
   const vt100Target = VT100_RUST_D2_NEGATIVES[definition.id]
   const kittyTarget = KITTY_D2_NEGATIVES[definition.id]
   const libvtermTarget = LIBVTERM_R1_NEGATIVES[definition.id]
@@ -14060,6 +14098,7 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       !decTarget &&
       !decSetup &&
       !decsace &&
+      !xtermLoggedTarget &&
       !vt100Target &&
       !libvtermTarget &&
       !libvtermAbsence &&
@@ -14078,7 +14117,7 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
   }
   return {
     ...definition,
-    ...((vt100Target || decClipboard || libvtermTarget) &&
+    ...((vt100Target || decClipboard || libvtermTarget || xtermLoggedTarget) &&
     (definition.libAssertionType === "query_reply" || definition.libAssertionType === "input_bytes")
       ? {
           // A report verdict records buffer_state; the probe's own arm keeps its type.

@@ -38,6 +38,8 @@ const HISTORY = [
 const OWN_WORDS: Readonly<Record<string, string>> = {
   "UTF-8 mode": "the app switches UTF-8 on",
   "the clicks": "the app sends the clicks",
+  // #34529 Piece 126 item 2: libraries with no keypad encoder store DECKPAM/DECKPNM and leave key encoding to the app.
+  "the keys": "the app sends the keys",
   // vterm.js 0.17.1, src/screen.ts 2966 and 4365: constants, not the package's version.
   "a fixed version": "the version in the answer is a fixed text",
   // vterm.js 0.17.1, src/screen.ts 1757-1762: start values; a program can set another, the app that uses it can't.
@@ -57,6 +59,7 @@ const OWN_WORDS: Readonly<Record<string, string>> = {
 const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; readonly ids: readonly string[] }[]>> = {
   alacritty: [
     { value: "the clicks", ids: MOUSE_MODES },
+    { value: "the keys", ids: ["modes.application-keypad"] },
     { value: "the color", ids: COLORS },
     { value: "the cell size", ids: ["device.xtwinops-14"] },
   ],
@@ -78,6 +81,7 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
     { value: "a fixed font size", ids: ["extensions.osc7770-font-size", "extensions.osc7777-font-window-size"] },
     { value: "a fixed language", ids: ["extensions.osc701-locale"] },
     { value: "the clicks", ids: MOUSE_MODES },
+    { value: "the keys", ids: ["modes.application-keypad"] },
     {
       value: "the cell size",
       ids: [
@@ -91,11 +95,14 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
   ],
   "vt100-rust": [
     { value: "the clicks", ids: MOUSE_MODES },
+    { value: "the keys", ids: ["modes.application-keypad"] },
     {
       value: "the history's length",
       ids: HISTORY,
     },
   ],
+  vt100: [{ value: "the keys", ids: ["modes.application-keypad"] }],
+  vt220: [{ value: "the keys", ids: ["modes.application-keypad"] }],
   kitty: [
     { value: "the cell size", ids: ["device.xtwinops-14", "device.xtwinops-16"] },
     { value: "the history's length, Kitty", ids: HISTORY },
@@ -162,9 +169,12 @@ const FROM_SOURCE: Readonly<Record<string, Readonly<Record<string, string>>>> = 
   "lib alacritty": {
     "sgr.underline.double": "The library reads this code as “bold off”. ESC [ 4:2 m sets a double underline.",
   },
-  // @xterm/addon-progress 0.2.0, src/ProgressAddon.ts: registerOscHandler(9, …), part of xterm.js's own repository.
+  // @xterm/addon-progress 0.2.0, src/ProgressAddon.ts: registerOscHandler(9, …); @xterm/addon-clipboard handles OSC 52.
   "lib xtermjs": {
     "extensions.osc9-progress": "The official add-on @xterm/addon-progress handles it.",
+    "extensions.osc52-write": "The official add-on @xterm/addon-clipboard handles it.",
+    "extensions.osc52-read": "The official add-on @xterm/addon-clipboard handles it.",
+    "extensions.osc52-clipboard": "The official add-on @xterm/addon-clipboard handles it.",
   },
   "lib ghostty-native": {
     "extensions.sixel-da1":

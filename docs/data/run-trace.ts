@@ -939,7 +939,9 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   }
   if (r.includes("dbus_session_bus_address") || r.includes("session bus")) return "no-dbus-session"
   if (r.includes("no forwarding control reaches the outer record")) return "mux-no-forwarding"
-  if (r.includes("multiplexer has no icon name")) return "mux-no-icon"
+  if (r.includes("multiplexer has no icon name")) {
+    return r.includes("gnu screen") ? "mux-screen-icon-sets-title" : "mux-no-icon"
+  }
   if (
     r.includes("ligature shaping is done by the host terminal") ||
     r.includes("shapes no glyphs") ||
@@ -1004,6 +1006,12 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
     if (r.includes("only when the app takes the reports")) return "lib-app-takes-reports"
     if (r.includes("keeps no history of its own")) return "lib-no-history"
     if (r.includes("keeps no title stack")) return "lib-no-title-stack"
+    if (featureId === "modes.decsclm" && r.includes("drawn by the app")) return "lib-app-draws-scrolling"
+    if (featureId === "modes.application-keypad" && r.includes("never uses application keypad")) return "lib-unused-keypad"
+    if (featureId === "extensions.osc99-kitty-notify" && r.includes("answers the capability question in its place")) {
+      return "lib-adapter-answers-notify"
+    }
+    if (r.includes("fixed internal value that no app can read")) return "lib-private-echo-value"
     if (featureId === "device.term-features" || r.includes("spawns no application child")) return "lib-no-child-env"
     if (featureId === "device.xtwinops-14" || r.includes("no pixel dimensions")) return "lib-no-window-pixels"
     if (r.includes("has no font metrics") || r.includes("has no physical cell")) return "lib-no-font-metrics"
@@ -1087,6 +1095,18 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   if (r.includes("allow_remote_control=no")) return "remote-control-off-by-default"
   if (r.includes("notify-on-command-finish")) return "notify-off-by-default"
   if (r.includes("outer ") && r.includes("reads unsupported")) return "outer-terminal-unsupported"
+  if (
+    subjectKind === "mux" &&
+    (featureId === "extensions.osc104-reset-palette" ||
+      featureId === "extensions.osc110-reset-fg" ||
+      featureId === "extensions.osc112-reset-cursor" ||
+      featureId === "extensions.osc30001-color-stack-push" ||
+      featureId === "extensions.osc30101-color-stack-pop") &&
+    (r.includes("stopped at screen or its outer terminal kitty") ||
+      r.includes("through screen (outer terminal kitty supports it)"))
+  ) {
+    return "mux-screen-color-setup-blocked"
+  }
   if (r.includes("unchanged effect could have stopped at")) return "mux-or-outer-no-change"
   return "no-readback-surface"
 }

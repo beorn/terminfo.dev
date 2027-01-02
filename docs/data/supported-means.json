@@ -823,7 +823,8 @@
       "The + key sends the keypad code"
     ],
     "lib": [
-      "The application keypad turns on and off"
+      "The library stores application keypad mode; the app sends the keys",
+      "The + key sends the keypad code"
     ]
   },
   "modes.auto-wrap": {
@@ -1897,56 +1898,59 @@
   },
   "extensions.osc104-reset-palette": {
     "app": [
+      "It reports the original color again",
       "The original color is back"
     ],
     "lib": [
+      "It reports the original color again",
       "The original color is back"
     ]
   },
   "extensions.osc110-reset-fg": {
     "app": [
-      "The original color is back"
+      "It reports the original color again"
     ],
     "lib": [
-      "The original color is back",
+      "It reports the original color again",
       "The color we set is gone",
       "The color we set is gone from the library’s settings"
     ]
   },
   "extensions.osc111-reset-bg": {
     "app": [
-      "The original color is back"
+      "It reports the original color again"
     ],
     "lib": [
-      "The original color is back",
+      "It reports the original color again",
       "The color we set is gone",
       "The color we set is gone from the library’s settings"
     ]
   },
   "extensions.osc112-reset-cursor": {
     "app": [
+      "It reports the original color again",
       "The original color is back"
     ],
     "lib": [
-      "The original color is back",
+      "It reports the original color again",
       "The color we set is gone",
       "The color we set is gone from the library’s settings"
     ]
   },
   "extensions.osc117-reset-highlight-bg": {
     "app": [
-      "The original color is back"
+      "It reports the original color again"
     ],
     "lib": [
-      "The original color is back"
+      "It reports the original color again"
     ]
   },
   "extensions.osc119-reset-highlight-fg": {
     "app": [
-      "The original color is back"
+      "It reports the original color again"
     ],
     "lib": [
-      "The original color is back"
+      "It reports the original color again"
     ]
   },
   "extensions.osc17-highlight-bg": {
@@ -2009,18 +2013,18 @@
   },
   "extensions.osc113-reset-pointer-fg": {
     "app": [
-      "The original color is back"
+      "It reports the original color again"
     ],
     "lib": [
-      "The original color is back"
+      "It reports the original color again"
     ]
   },
   "extensions.osc114-reset-pointer-bg": {
     "app": [
-      "The original color is back"
+      "It reports the original color again"
     ],
     "lib": [
-      "The original color is back"
+      "It reports the original color again"
     ]
   },
   "extensions.osc21-kitty-color": {
@@ -2033,18 +2037,18 @@
   },
   "extensions.osc30001-color-stack-push": {
     "app": [
-      "The saved color is back"
+      "It reports the saved color again"
     ],
     "lib": [
-      "The saved color is back"
+      "It reports the saved color again"
     ]
   },
   "extensions.osc30101-color-stack-pop": {
     "app": [
-      "The saved color is back"
+      "It reports the saved color again"
     ],
     "lib": [
-      "The saved color is back"
+      "It reports the saved color again"
     ]
   },
   "extensions.osc7770-font-size": {

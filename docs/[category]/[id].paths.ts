@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url"
 import { loadFeatures } from "@terminfo/catalog"
 import { loadProbes, featureSlug, terminalSlug, tagLabel as getTagLabel, catLabel } from "../data/load-probes"
 import { linkifyContentExcluding } from "../data/linkify-content"
-import { NOT_TESTED } from "../data/not-tested"
+import { featureNotTested } from "../data/not-tested"
 import { supportedMeans } from "../data/supported-means"
 import { publicCommand, publicSpecUrl, withPublicNames } from "../data/public-features"
 
@@ -120,6 +120,9 @@ export default {
       }
 
       const selfHrefs = new Set([`/${f.category}/${slug}`])
+      const supportedAssertionTypes = data.backends
+        .filter((b) => data.results[b.name]?.[f.id] === "supported")
+        .map((b) => data.selectedByBackend[b.name]?.selected.featureResults[f.id]?.assertionType)
 
       return {
         params: {
@@ -134,7 +137,7 @@ export default {
           baseline: meta?.baseline ?? "",
           sequence: publicCommand(f.id, meta?.sequence),
           supportedMeans: supportedMeans(f.id),
-          notTested: NOT_TESTED[f.id] ?? "",
+          notTested: featureNotTested(f.id, supportedAssertionTypes),
           featureTags: JSON.stringify(tags),
           backendResults: JSON.stringify(backendResults),
           parentFeatureId,

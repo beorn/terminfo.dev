@@ -1156,6 +1156,14 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   // #34529: Zellij and Herdr, from the outer log. Other subjects keep their own evidence.
   "extensions.osc113-reset-pointer-fg": [outerLog("The OSC 113 command")],
   "extensions.osc114-reset-pointer-bg": [outerLog("The OSC 114 command")],
+  "extensions.osc104-reset-palette": [outerLog("The OSC 104 command")],
+  "extensions.osc110-reset-fg": [outerLog("The OSC 110 command")],
+  "extensions.osc112-reset-cursor": [outerLog("The OSC 112 command")],
+  "extensions.osc117-reset-highlight-bg": [outerLog("The OSC 117 command")],
+  "extensions.osc119-reset-highlight-fg": [outerLog("The OSC 119 command")],
+  "extensions.osc30001-color-stack-push": [outerLog("The OSC 30001 command")],
+  "extensions.osc30101-color-stack-pop": [outerLog("The OSC 30101 command")],
+  "extensions.kitty-graphics.transmit": [outerLog("The Kitty graphics transmit command")],
   "extensions.osc176-app-id": [outerLog("The OSC 176 command")],
   "extensions.osc440-audio": [outerLog("The OSC 440 command")],
   "extensions.osc666-termprop": [outerLog("The OSC 666 command")],
@@ -2333,6 +2341,46 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       sent: false,
       controlArrived: true,
       schemeSilent: true,
+    }
+  }
+  // Piece 127 (#34529) controlled Kitty outer-log rows: command absent, text+title arrived, CPR fence answered, direct Kitty control confirmed.
+  if (at(stored.callback, "seen.controlledKittyLog") === true) {
+    const nonce = at(stored.callback, "outerCommands.detail.nonce")
+    const lines = at(stored.callback, "outerCommands.detail.unknown.lines")
+    const controls = at(stored.callback, "outerCommands.detail.commands.control")
+    const passedOn = at(stored.callback, "outerCommands.passedOn")
+    const fenceRow = at(stored.callback, "seen.fence.row")
+    const fenceCol = at(stored.callback, "seen.fence.col")
+    const controlArrived =
+      (typeof controls === "number" && Number.isSafeInteger(controls) && controls >= 0) ||
+      (typeof nonce === "string" &&
+        Array.isArray(lines) &&
+        wroteIt(nonce, stored) &&
+        lines.some((line) => typeof line === "string" && line.includes(nonce)))
+    if (
+      stored.status !== "unsupported" ||
+      sent !== false ||
+      (passedOn !== "title" && passedOn !== "title-by-setting") ||
+      at(stored.callback, "outerCommands.findings.directKittyControlVerified") !== true ||
+      at(stored.callback, "outerCommands.detail.directControl.commandPresent") !== true ||
+      !Number.isSafeInteger(fenceRow) ||
+      !Number.isSafeInteger(fenceCol) ||
+      !controlArrived
+    ) {
+      fail(
+        stored,
+        "app-state",
+        "a controlled outer-log reading without its direct Kitty control, title, or cursor fence",
+      )
+    }
+    return {
+      kind: "app-state",
+      read: "outer-log",
+      command: read.command,
+      control: "the text and the title sent after it",
+      ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
+      sent: false,
+      controlArrived: true,
     }
   }
   // Screen single-screen modes.alt-scroll-1007 (#34529 Piece 43 / Piece 91): all 3 pictures match, wheel sends arrows off/on/off, mode 1007 absent from outer log.
