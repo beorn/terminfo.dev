@@ -586,11 +586,11 @@ export function editorParserTraceReading(look: EditorParserLogLook, commands: re
   const { nonce, markerBase } = known
   if (commands.length > 0 && commands.every((body) => body.startsWith("CSI "))) {
     if (!csiControls || !csiSlots || !csiSlotEntries) {
-      return { unavailable: `no parser log from ${app}: CSI controls were not collected`, asked: false }
+      return { unavailable: `no parser log from ${app}: CSI controls were not collected` }
     }
     const csiByBody = new Map(csiSlots.map((slot) => [slot.body, slot]))
     if (!commands.every((body) => csiByBody.has(body))) {
-      return { unavailable: `no parser log from ${app}: this CSI command was not sent`, asked: false }
+      return { unavailable: `no parser log from ${app}: this CSI command was not sent` }
     }
     // Verify the OSC fences bracketing each CSI slot exist cleanly in `entries` as well.
     const fencePresent = (slot: EditorParserLogCsiSlot) =>

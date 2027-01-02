@@ -552,6 +552,19 @@ describe("Piece 139: rows outside an app's debug-log list keep declared untestab
     } as unknown as TermProbeSource)
     expect(isDeclaredUntestable(askedMissing)).toBe(false)
     expect(askedMissing.notTested?.noObservable).toContain("lacks CSI 2 * x")
+
+    // Missing CSI controls on a sent CSI row is a collection failure -> Open, never untestable.
+    const noCsiControlsLook: EditorParserLogLook = {
+      ...look,
+      csiControls: undefined,
+      csiSlots: undefined,
+      csiSlotEntries: undefined,
+    }
+    const askedNoControls = await askedRow.term!({
+      readParserTrace: async (cmds) => editorParserTraceReading(noCsiControlsLook, cmds),
+    } as unknown as TermProbeSource)
+    expect(isDeclaredUntestable(askedNoControls)).toBe(false)
+    expect(askedNoControls.notTested?.noObservable).toContain("CSI controls were not collected")
   })
 
   test("iTerm2 working log asked only about OSC 176 keeps OSC 117 untestable word for word (and identical without a log)", async () => {
@@ -707,6 +720,49 @@ describe("Piece 139: rows outside an app's debug-log list keep declared untestab
     const withoutLog = await row.term!({} as unknown as TermProbeSource)
     expect(withLog).toEqual(untestableOwn)
     expect(withoutLog).toEqual(untestableOwn)
+
+    // Missing CSI controls or missing CSI slot on a sent CSI row is a failure -> Open, never untestable.
+    const decsaceRow = withConsoleFacts({
+      id: "editing.decsace",
+      term: async () => untestableOwn,
+    } as unknown as ProbeDefinition)
+    const warpNoCsiControls = await decsaceRow.term!({
+      readParserTrace: async (cmds) => warpParserTraceReading(look, cmds),
+    } as unknown as TermProbeSource)
+    expect(isDeclaredUntestable(warpNoCsiControls)).toBe(false)
+    expect(warpNoCsiControls.notTested?.noObservable).toContain("was not asked about CSI commands")
+
+    const warpMissingCsiSlot = await decsaceRow.term!({
+      readParserTrace: async (cmds) =>
+        warpParserTraceReading(
+          {
+            ...look,
+            csiControls: {
+              knownCsi: { body: "CSI 0 m", action: "m", params: "0", intermediates: [], start: f(0), end: f(1) },
+              unknownIntermediateCsi: {
+                body: "CSI 9999 * z",
+                action: "z",
+                params: "9999",
+                intermediates: [42],
+                start: f(1),
+                end: f(2),
+              },
+              unknownSgrCsi: {
+                body: "CSI 9999 m",
+                action: "m",
+                params: "9999",
+                intermediates: [],
+                start: f(2),
+                end: f(3),
+              },
+            },
+            csiSlots: [],
+          },
+          cmds,
+        ),
+    } as unknown as TermProbeSource)
+    expect(isDeclaredUntestable(warpMissingCsiSlot)).toBe(false)
+    expect(warpMissingCsiSlot.notTested?.noObservable).toContain("was not asked about this command")
   })
 
   test("Alacritty working log asked only about OSC 113 keeps editing.decsace untestable word for word (and identical without a log)", async () => {
