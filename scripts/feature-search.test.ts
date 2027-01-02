@@ -69,6 +69,8 @@ describe("a test that only asks says so in its name", () => {
   it("reads as a query to the public, and keeps its own name in the catalogue until the next test version", () => {
     const shown = publicFeatures(catalog)
     const ownNames: Record<string, string> = {
+      "cursor.ansi-save": "ANSI save cursor (CSI s)",
+      "cursor.ansi-restore": "ANSI restore cursor (CSI u)",
       "extensions.notifications": "Desktop Notifications (OSC 9/777)",
       "extensions.osc133-p": "OSC 133;P secondary prompt start",
       "input.xtest-click": "OS XTEST: button-1 click injection",

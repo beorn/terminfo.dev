@@ -2670,7 +2670,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
     }
     const text = "extensions.kitty-keyboard.report-text"
     const key = kittyKeyArrived(passed("ESC [ 97;;97 u"), text)
-    expect([key.expected?.words, key.received?.words]).toEqual(Array(2).fill("The letter “a” arrives together with its text"))
+    expect([key.expected?.words, key.received?.words]).toEqual(
+      Array(2).fill("The letter “a” arrives together with its text"),
+    )
     // The main test too: 16 cards said "The terminal answers …" above a key press.
     const ctrlI = kittyKeyArrived(passed("ESC [ 105;5 u"), "extensions.kitty-keyboard")
     expect(ctrlI.received?.words).toBe("Ctrl+I arrives as its own code, not as a tab")
@@ -5578,7 +5580,9 @@ describe("Piece 120 Point 5: nine single-sentence fixes and no mux-only sentence
     expect(supportedMeans("device.xtwinops-22")).not.toContain("pane titles")
     expect(supportedMeans("device.xtwinops-23")).not.toContain("pane titles")
     expect(supportedMeans("device.xtgettcap")).not.toContain("Ms (clipboard)")
-    expect(supportedMeans("extensions.osc9-progress")).not.toContain("In an app: The window looks different at 37% and 73%, and as before once it’s cleared, or the progress is stored")
+    expect(supportedMeans("extensions.osc9-progress")).not.toContain(
+      "In an app: The window looks different at 37% and 73%, and as before once it’s cleared, or the progress is stored",
+    )
     expect(meansOf("extensions.osc633-d", "mux")).toContain(
       "Both commands are recorded as finished, with exit codes 17 and 23",
     )
@@ -5634,9 +5638,7 @@ describe("Piece 120 Point 2: wrong specification links, broken anchors, DECSCA g
     expect(publicSpecUrl("extensions.osc777-notify", raw["extensions.osc777-notify"]?.url)).toBe(
       "https://wezterm.org/escape-sequences.html#operating-system-command-sequences",
     )
-    expect(publicSpecUrl("text.hts", raw["text.hts"]?.url)).toBe(
-      "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Controls-beginning-with-ESC",
-    )
+    expect(publicSpecUrl("text.hts", raw["text.hts"]?.url)).toBe("https://vt100.net/docs/vt510-rm/HTS.html")
     expect(publicSpecUrl("modes.synchronized-output", raw["modes.synchronized-output"]?.url)).toBe(
       "https://gist.github.com/christianparpart/d8a62cc1ab659194337d73e399004036",
     )
@@ -5710,5 +5712,39 @@ describe("Piece 120 Point 2: wrong specification links, broken anchors, DECSCA g
     for (const id of publicFeatureIds(raw)) {
       expect(publicSpecUrl(id, raw[id]?.url), id).not.toContain("-lparen-s-rparen")
     }
+  })
+
+  it("Piece 135: publishes the nine fact-check corrections while keeping catalogue fingerprints intact (#34529)", () => {
+    const raw = JSON.parse(readFileSync(join(process.cwd(), "content/features.json"), "utf8")) as Record<
+      string,
+      { name?: string; url?: string; tags?: string[]; sequence?: string; body?: string }
+    >
+    const pub = withPublicNames(raw)
+
+    // 1. cursor.shape: 5 and 6 named as xterm extensions in body + tagged vt510 & xterm-extensions
+    expect(pub["cursor.shape"]?.body).toContain("plus xterm's extensions 5 (blinking bar/I-beam) and 6 (steady bar)")
+    expect(pub["cursor.shape"]?.tags).toEqual(["vt510", "xterm-extensions"])
+    // 2 & 3. cursor.ansi-save / cursor.ansi-restore: ANSI.SYS public names, catalogue names untouched
+    expect(pub["cursor.ansi-save"]?.name).toBe("Save cursor (CSI s, ANSI.SYS)")
+    expect(pub["cursor.ansi-restore"]?.name).toBe("Restore cursor (CSI u, ANSI.SYS)")
+    expect(raw["cursor.ansi-save"]?.name).toBe("ANSI save cursor (CSI s)")
+    expect(raw["cursor.ansi-restore"]?.name).toBe("ANSI restore cursor (CSI u)")
+    // 4 & 5. editing.decic / editing.decdc: vt510 only
+    expect(pub["editing.decic"]?.tags).toEqual(["vt510"])
+    expect(pub["editing.decdc"]?.tags).toEqual(["vt510"])
+    // 6. editing.deccra: eighth parameter Ppd via publicCommand, catalogue sequence untouched
+    expect(publicCommand("editing.deccra", raw["editing.deccra"]?.sequence)).toBe(
+      "CSI Pts ; Pls ; Pbs ; Prs ; Pps ; Ptd ; Pld ; Ppd $ v",
+    )
+    expect(raw["editing.deccra"]?.sequence).toBe("CSI Pts ; Pls ; Pbs ; Prs ; Pps ; Ptd ; Pld $ v")
+    // 7. input.csi-u: kitty-extensions tag
+    expect(pub["input.csi-u"]?.tags).toEqual(["kitty-extensions"])
+    // 8. text.hts: VT510 HTS.html spec link
+    expect(publicSpecUrl("text.hts", raw["text.hts"]?.url)).toBe("https://vt100.net/docs/vt510-rm/HTS.html")
+    expect(pub["text.hts"]?.url).toBe("https://vt100.net/docs/vt510-rm/HTS.html")
+    // 9. extensions.osc7577-token: removes unverified "with the herdr authors", keeps tested revision
+    expect(pub["extensions.osc7577-token"]?.body).toContain("revision 0.5, 2026-11-25")
+    expect(pub["extensions.osc7577-token"]?.body).toContain("published by Superlogical.")
+    expect(pub["extensions.osc7577-token"]?.body).not.toContain("herdr authors")
   })
 })

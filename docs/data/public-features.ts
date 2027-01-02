@@ -27,6 +27,9 @@ export const NAMES_OF_QUERY_TESTS: Readonly<Record<string, string>> = {
   "input.xtest-click": "Left mouse click, real input",
   "input.xtest-key": "Ctrl+E key press, real input",
   "input.xtest-wheel": "Mouse wheel, real input",
+  // CSI s / CSI u are DOS ANSI.SYS / SCO private-use sequences (final bytes 07/03, 07/05), not ECMA-48/ANSI (#34529 Piece 135).
+  "cursor.ansi-save": "Save cursor (CSI s, ANSI.SYS)",
+  "cursor.ansi-restore": "Restore cursor (CSI u, ANSI.SYS)",
 }
 
 /** Features with no specification defining them (Point 2 full audit, #45888). Links stay in the catalogue for fingerprints. */
@@ -46,7 +49,6 @@ const NO_SPECIFICATION: ReadonlySet<string> = new Set([
 const ECMA_48 = "https://ecma-international.org/publications-and-standards/standards/ecma-48/"
 const XTERM_CSI =
   "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_"
-const XTERM_ESC = "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Controls-beginning-with-ESC"
 const XTERM_DCS = "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Device-Control-functions"
 const MINTTY_CODES = "https://github.com/mintty/mintty/wiki/CtrlSeqs"
 const FOOT_CTLSEQS = "https://man.archlinux.org/man/foot-ctlseqs.7.en"
@@ -71,7 +73,7 @@ const SPEC_CORRECTED: Readonly<Record<string, string>> = {
   "scrollback.scroll-up": XTERM_CSI,
   "scrollback.scroll-down": XTERM_CSI,
   "text.wide.emoji-zwj": "https://unicode.org/reports/tr51/#Emoji_ZWJ_Sequences",
-  "text.hts": XTERM_ESC,
+  "text.hts": "https://vt100.net/docs/vt510-rm/HTS.html",
   "device.xtgettcap": XTERM_DCS,
   "device.xtwinops-14": XTERM_CSI,
   "device.xtwinops-16": XTERM_CSI,
@@ -113,15 +115,16 @@ const TAGS_CORRECTED: Readonly<Record<string, readonly string[]>> = {
   "editing.delete-lines": ["ecma-48", "vt220"],
   "editing.sl": ["ecma-48"],
   "editing.sr": ["ecma-48"],
-  "cursor.shape": ["vt510"],
+  "cursor.shape": ["vt510", "xterm-extensions"],
   "cursor.save-restore": ["vt100"],
   "modes.application-keypad": ["vt100"],
   "scrollback.set-region": ["vt100"],
   "scrollback.decstbm": ["vt100"],
   "scrollback.decstbm-reset": ["vt100"],
   "reset.soft": ["vt220", "vt510"],
-  "editing.decic": ["vt510", "xterm-extensions"],
-  "editing.decdc": ["vt510", "xterm-extensions"],
+  "editing.decic": ["vt510"],
+  "editing.decdc": ["vt510"],
+  "input.csi-u": ["kitty-extensions"],
   "device.dsr-996-color-scheme": [],
   "modes.color-scheme-reporting": ["dec-private-modes"],
   "extensions.osc8": ["osc"],
@@ -150,6 +153,7 @@ const COMMANDS_CORRECTED: Readonly<Record<string, string>> = {
   "device.decrqss": "ESC P $ q setting ESC \\",
   "device.xtgettcap": "ESC P + q hex-name ESC \\",
   "device.xtversion": "ESC [ > 0 q → ESC P > | text ESC \\",
+  "editing.deccra": "CSI Pts ; Pls ; Pbs ; Prs ; Pps ; Ptd ; Pld ; Ppd $ v",
   "extensions.kitty-graphics.animation":
     "ESC _ G a=f,i=id,f=100,z=100 ; base64-PNG ST / ESC _ G a=a,i=id,r=1,z=100,s=3,v=1 ST",
   "extensions.kitty-graphics.unicode-placeholders": "ESC _ G a=T,U=1,i=42,f=100,c=2,r=2 ; base64-PNG ST",
