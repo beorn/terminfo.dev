@@ -272,8 +272,8 @@ export const eraseReadbackRows: readonly RegionReadbackRow[] = [
     controlNote: "Scroll-region ED0 names no control: its preserved row above the cursor is the control",
     reset: "\x1b[r",
     cleanup: "\x1b[r",
-    // Scroll region rows 2-5 with witness row 6 strictly below the bottom margin (#45888 Piece 122 pt 2).
-    minRows: 6,
+    // Scroll region rows 2-5 with witness row 6 strictly below the bottom margin, plus cursor row 7 and sentinel row 8 (#45888 Piece 122 pt 2).
+    minRows: 8,
   },
   {
     id: "erase.el-with-attrs",
