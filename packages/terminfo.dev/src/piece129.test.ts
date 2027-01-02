@@ -375,7 +375,7 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
     const secret = "INVENTED-SECRET-LOG-FRAGMENT-9f8e7d6c"
     const readFailed = await wrapped.term!({
       write: () => {},
-      readAppSemanticState: (featureId, write) =>
+      readAppSemanticState: (featureId: string, write: (s: string) => void) =>
         readHostedGhosttyDynamicColorLog({
           featureId,
           write,
@@ -398,14 +398,17 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
     expect(readFailed.tests?.[0]?.status).toBe("probe-todo")
     expect(readFailed.note).toBe("Ghostty's system log could not be read")
     expect(JSON.stringify(readFailed)).not.toContain(secret)
-    expect(JSON.stringify(readFailed)).toContain('"errorCode":"read-failed"')
+    expect(JSON.parse(readFailed.response ?? "{}")).toMatchObject({
+      status: "unavailable",
+      detail: { errorCode: "read-failed" },
+    })
 
     // 1b. Real failing child command that writes an invented secret to stderr -> Open with command-failed,
     // stdio: ["ignore", "pipe", "ignore"] discards child stderr so secret is nowhere in result or output.
     const stderrSecret = "INVENTED-STDERR-SECRET-4c3b2a19"
     const cmdFailed = await wrapped.term!({
       write: () => {},
-      readAppSemanticState: (featureId, write) =>
+      readAppSemanticState: (featureId: string, write: (s: string) => void) =>
         readHostedGhosttyDynamicColorLog({
           featureId,
           write,
@@ -427,7 +430,10 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
     expect(cmdFailed.tests?.[0]?.status).toBe("probe-todo")
     expect(cmdFailed.note).toBe("Ghostty's system log could not be read")
     expect(JSON.stringify(cmdFailed)).not.toContain(stderrSecret)
-    expect(JSON.stringify(cmdFailed)).toContain('"errorCode":"command-failed"')
+    expect(JSON.parse(cmdFailed.response ?? "{}")).toMatchObject({
+      status: "unavailable",
+      detail: { errorCode: "command-failed" },
+    })
     const ownedSrc = readFileSync(join(ROOT, "packages", "terminfo.dev", "src", "owned-terminal.ts"), "utf8")
     expect(ownedSrc).toContain('stdio: ["ignore", "pipe", "ignore"]')
 
@@ -436,7 +442,7 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
     let tick = 1_000_000
     const missingControl = await wrapped.term!({
       write: noSentinel.write,
-      readAppSemanticState: (featureId, write) =>
+      readAppSemanticState: (featureId: string, write: (s: string) => void) =>
         readHostedGhosttyDynamicColorLog({
           featureId,
           write,
@@ -462,7 +468,7 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
     const noTarget = makeGhosttySim({ dropTarget: true })
     const silentTarget = await wrapped.term!({
       write: noTarget.write,
-      readAppSemanticState: (featureId, write) =>
+      readAppSemanticState: (featureId: string, write: (s: string) => void) =>
         readHostedGhosttyDynamicColorLog({
           featureId,
           write,
@@ -569,7 +575,7 @@ describe("Piece 139: rows outside an app's debug-log list keep declared untestab
       term: async () => untestableOwn,
     } as unknown as ProbeDefinition)
     const withLog = await row.term!({
-      readParserTrace: async (cmds) => editorParserTraceReading(look, cmds),
+      readParserTrace: async (cmds: readonly string[]) => editorParserTraceReading(look, cmds),
     } as unknown as TermProbeSource)
     const withoutLog = await row.term!({} as unknown as TermProbeSource)
     expect(withLog).toEqual(untestableOwn)
@@ -585,7 +591,7 @@ describe("Piece 139: rows outside an app's debug-log list keep declared untestab
       term: async () => untestableOwn,
     } as unknown as ProbeDefinition)
     const askedMissing = await askedRow.term!({
-      readParserTrace: async (cmds) => editorParserTraceReading(missingLineLook, cmds),
+      readParserTrace: async (cmds: readonly string[]) => editorParserTraceReading(missingLineLook, cmds),
     } as unknown as TermProbeSource)
     expect(isDeclaredUntestable(askedMissing)).toBe(false)
     expect(askedMissing.notTested?.noObservable).toContain("lacks CSI 2 * x")
@@ -598,7 +604,7 @@ describe("Piece 139: rows outside an app's debug-log list keep declared untestab
       csiSlotEntries: undefined,
     }
     const askedNoControls = await askedRow.term!({
-      readParserTrace: async (cmds) => editorParserTraceReading(noCsiControlsLook, cmds),
+      readParserTrace: async (cmds: readonly string[]) => editorParserTraceReading(noCsiControlsLook, cmds),
     } as unknown as TermProbeSource)
     expect(isDeclaredUntestable(askedNoControls)).toBe(false)
     expect(askedNoControls.notTested?.noObservable).toContain("CSI controls were not collected")
@@ -621,10 +627,8 @@ describe("Piece 139: rows outside an app's debug-log list keep declared untestab
         index: 200,
         original: "rgb:0000/0000/0000",
         sentBel: "rgb:11/22/33",
-        canonicalBel: "rgb:1111/2222/3333",
         afterBel: "rgb:1111/2222/3333",
         sentSt: "rgb:44/55/66",
-        canonicalSt: "rgb:4444/5555/6666",
         afterSt: "rgb:4444/5555/6666",
         restored: "rgb:0000/0000/0000",
         effect: true,
@@ -672,7 +676,7 @@ describe("Piece 139: rows outside an app's debug-log list keep declared untestab
       term: async () => untestableOwn,
     } as unknown as ProbeDefinition)
     const withLog = await row.term!({
-      readParserTrace: async (cmds) => iterm2ParserTraceReading(look, cmds),
+      readParserTrace: async (cmds: readonly string[]) => iterm2ParserTraceReading(look, cmds),
     } as unknown as TermProbeSource)
     const withoutLog = await row.term!({} as unknown as TermProbeSource)
     expect(withLog).toEqual(untestableOwn)
@@ -752,7 +756,7 @@ describe("Piece 139: rows outside an app's debug-log list keep declared untestab
       term: async () => untestableOwn,
     } as unknown as ProbeDefinition)
     const withLog = await row.term!({
-      readParserTrace: async (cmds) => warpParserTraceReading(look, cmds),
+      readParserTrace: async (cmds: readonly string[]) => warpParserTraceReading(look, cmds),
     } as unknown as TermProbeSource)
     const withoutLog = await row.term!({} as unknown as TermProbeSource)
     expect(withLog).toEqual(untestableOwn)
@@ -764,13 +768,13 @@ describe("Piece 139: rows outside an app's debug-log list keep declared untestab
       term: async () => untestableOwn,
     } as unknown as ProbeDefinition)
     const warpNoCsiControls = await decsaceRow.term!({
-      readParserTrace: async (cmds) => warpParserTraceReading(look, cmds),
+      readParserTrace: async (cmds: readonly string[]) => warpParserTraceReading(look, cmds),
     } as unknown as TermProbeSource)
     expect(isDeclaredUntestable(warpNoCsiControls)).toBe(false)
     expect(warpNoCsiControls.notTested?.noObservable).toContain("was not asked about CSI commands")
 
     const warpMissingCsiSlot = await decsaceRow.term!({
-      readParserTrace: async (cmds) =>
+      readParserTrace: async (cmds: readonly string[]) =>
         warpParserTraceReading(
           {
             ...look,
@@ -854,7 +858,7 @@ describe("Piece 139: rows outside an app's debug-log list keep declared untestab
       term: async () => untestableOwn,
     } as unknown as ProbeDefinition)
     const withLog = await row.term!({
-      readParserTrace: async (cmds) => alacrittyParserTraceReading(look, cmds),
+      readParserTrace: async (cmds: readonly string[]) => alacrittyParserTraceReading(look, cmds),
     } as unknown as TermProbeSource)
     const withoutLog = await row.term!({} as unknown as TermProbeSource)
     expect(withLog).toEqual(untestableOwn)
