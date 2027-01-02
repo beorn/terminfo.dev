@@ -77,6 +77,15 @@ function traced(sequences: readonly ConsoleSequence[], body: string): TracedComm
   return { body, ...(bel && { bel }), ...(st && { st }) }
 }
 
+/** Whether any direct BEL- or ST-terminated trace event exists for `body` anywhere in `sequences` (conflicting OK+FAIL included). */
+function hasDirectEntry(sequences: readonly ConsoleSequence[], body: string): boolean {
+  return sequences.some(
+    ({ text }) =>
+      text.startsWith(`]${body}`) &&
+      (/^[\x07\xbf]$/.test(text.slice(body.length + 1)) || /^[\x1b\xbf]\\$/.test(text.slice(body.length + 1))),
+  )
+}
+
 /** Exact slice of traced entries strictly between two unique BEL-terminated OSC fence events. */
 function sliceBetweenFences(
   sequences: readonly ConsoleSequence[],
@@ -114,7 +123,7 @@ export function parserTraceReading(look: ConsoleTraceLook, commands: readonly st
     unknown: traced(sequences, `7779;${known.nonce}`),
     commands: commands.map((body) => {
       const direct = traced(sequences, body)
-      if (CONHOST_BARE_OSC_COMMANDS.includes(body) && bareSlots?.commands[body]) {
+      if (CONHOST_BARE_OSC_COMMANDS.includes(body) && bareSlots?.commands[body] && !hasDirectEntry(sequences, body)) {
         const [start, end] = bareSlots.commands[body]!
         const trace = sliceBetweenFences(sequences, start, end)
         return { ...direct, ...(trace !== undefined && { trace }) }

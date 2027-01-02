@@ -351,15 +351,15 @@ test("Piece 139 C: real run 53335887097 conhost bare-number traces stay Open wit
   expect(directFailWithLoss.notTested?.noObservable).toContain("contradicting classic conhost")
 
   // Direct OK on 113 also contradicts classic conhost -> Open (and does not keep declared untestable).
+  const directOkEntries = [
+    { pid: 5340, handled: true, text: "]113\xbf" },
+    { pid: 5340, handled: true, text: "]113\xbf\\" },
+  ] as const
   const directOkReading = parserTraceReading(
     {
       ...tracedLook,
       lost: 0,
-      sequences: [
-        ...tracedLook.sequences!,
-        { pid: 5340, handled: true, text: "]113\xbf" },
-        { pid: 5340, handled: true, text: "]113\xbf\\" },
-      ],
+      sequences: [...tracedLook.sequences!, ...directOkEntries],
     },
     ["113"],
   )
@@ -368,6 +368,40 @@ test("Piece 139 C: real run 53335887097 conhost bare-number traces stay Open wit
     readParserTrace: async () => directOkReading,
   } as unknown as TermProbeSource)
   expect(isDeclaredUntestable(directOkWrapped)).toBe(false)
+
+  // Conflicting direct OK + FAIL for both endings (directFailSequences + directOkEntries) -> slot not used, Open.
+  const conflictingBothReading = parserTraceReading(
+    {
+      ...tracedLook,
+      lost: 0,
+      sequences: [...directFailSequences, ...directOkEntries],
+    },
+    ["113"],
+  )
+  expect("unavailable" in conflictingBothReading ? undefined : conflictingBothReading.commands[0]?.trace).toBeUndefined()
+  expect(gradeParserTrace(conflictingBothReading).observation?.outcome).not.toBe("unsupported")
+  const conflictingBothWrapped = await wrapped113.term!({
+    readParserTrace: async () => conflictingBothReading,
+  } as unknown as TermProbeSource)
+  expect(isDeclaredUntestable(conflictingBothWrapped)).toBe(false)
+
+  // Conflicting direct OK + FAIL for just one ending (the other ending missing) -> slot not used, Open.
+  for (const ending of ["\xbf", "\xbf\\"] as const) {
+    const conflictingOneReading = parserTraceReading(
+      {
+        ...tracedLook,
+        lost: 0,
+        sequences: [
+          ...tracedLook.sequences!,
+          { pid: 5340, handled: true, text: `]113${ending}` },
+          { pid: 5340, handled: false, text: `]113${ending}` },
+        ],
+      },
+      ["113"],
+    )
+    expect("unavailable" in conflictingOneReading ? undefined : conflictingOneReading.commands[0]?.trace).toBeUndefined()
+    expect(gradeParserTrace(conflictingOneReading).observation?.outcome).not.toBe("unsupported")
+  }
 
   // Loss 1 and loss unknown -> Open.
   const lostOne = gradeParserTrace(parserTraceReading({ ...tracedLook, lost: 1 }, ["113"]))
