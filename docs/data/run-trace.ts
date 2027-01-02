@@ -962,12 +962,19 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   }
   if (r.includes("no mode query in this run got a decrpm reply")) return "no-decrqm-baseline"
   if (r.includes("macos asks the person before an app may show notifications")) return "macos-asks-first"
+  if (r.includes("asks before a program may read the clipboard")) return "clipboard-read-asks-user"
+  if (r.includes("this machine has no sound output")) return "no-sound-output"
   if (r.includes("warp reads this mark only in the shell's own prompt")) return "warp-prompt-mark-shell-only"
   if (r.includes("left the window, tab bar, title bar and dock icon unchanged")) return "progress-nowhere"
   if (r.includes("command-end mark") && r.includes("whole window with its title bar stayed unchanged")) {
     return "command-end-nowhere"
   }
-  if (r.includes("deccara produces no attribute change")) return "prereq-deccara-absent"
+  if (
+    r.includes("deccara produces no attribute change") ||
+    r.includes("deccara left the text unchanged with both extents")
+  ) {
+    return "prereq-deccara-absent"
+  }
   if (r.includes("kitty graphics transmit")) return "prereq-kitty-transmit-absent"
   if (featureId === "sgr.underline-color-reset" && r.includes("sgr 58 left the plain underline")) {
     return "prereq-color-setup-absent"

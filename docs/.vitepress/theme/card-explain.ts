@@ -2352,6 +2352,7 @@ function untestableCauseExplanation(
   cause: string,
   exchange?: ExchangeInput,
   kittyTransmitSetting?: string,
+  subjectName?: string,
 ): string {
   switch (cause) {
     case "permission":
@@ -2406,6 +2407,12 @@ function untestableCauseExplanation(
       return `Nothing changed in the window or its title bar after ${featureId === "extensions.osc633-d" ? "OSC 633;D" : "OSC 133;D"}, and the terminal gives no other way to see whether it stored the end of a command.`
     case "macos-asks-first":
       return "macOS asks the person before an app may show notifications. Our test never presses Allow, so it can’t see whether one would arrive."
+    case "clipboard-read-asks-user": {
+      const who = subjectName ? shortTerminalName(subjectName, subjectKind) : "The terminal"
+      return `${who} asks before a program may read the clipboard, and our test can’t answer that question for the user.`
+    }
+    case "no-sound-output":
+      return "The test machine has no sound output, so our test couldn’t check whether the terminal plays sounds."
     case "warp-prompt-mark-shell-only":
       return "Warp reads this mark only in the shell's own prompt, not from a running program. We read this in Warp's newest public source code, which may not match this version exactly."
     case "no-decrqm-baseline":
@@ -5097,7 +5104,14 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       : unansweredColorQuery
         ? `${subjectKind === "lib" ? "This library" : "This terminal"} did not answer the OSC ${unansweredColorQuery} color query, so there was no starting color to change and reset.`
         : causeSlug
-          ? untestableCauseExplanation(featureId, subjectKind, causeSlug, exchange, kittyTransmitSetting)
+          ? untestableCauseExplanation(
+              featureId,
+              subjectKind,
+              causeSlug,
+              exchange,
+              kittyTransmitSetting,
+              input.shortSubjectName ?? input.subjectName,
+            )
           : ""
     return {
       measured: false,

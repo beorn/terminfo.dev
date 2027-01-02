@@ -92,6 +92,39 @@ test("a library must accept the wheel and switch screens before its arrow bytes 
   expect(libraryWheel([control, null, null, null])).toBeUndefined()
   expect(libraryWheel([control, null, up, up])).toBeUndefined()
 })
+
+test("Piece 121 4a: DECRPM mode 1007 Ps 0 grades Unsupported, and Ps 1/2 with agreeing getMode grades Supported", () => {
+  const probe = ALL_PROBES.find((row) => row.id === "modes.alt-scroll-1007")!.lib!
+  const runDecrpm = (backendName: string, replies: string[], tracksMode: boolean) => {
+    const base = inertLibProbeSource()
+    let altScroll = false
+    const pending: string[] = []
+    return probe({
+      ...base,
+      backendName,
+      capabilities: { ...base.capabilities, extensions: new Set(["mouse-encoding"]) },
+      feed: (text) => {
+        if (text.includes("\x1b[?1007h")) altScroll = tracksMode
+        if (text.includes("\x1b[?1007l")) altScroll = false
+        if (text.includes("\x1b[?1007$p")) {
+          const next = replies.shift()
+          if (next) pending.push(next)
+        }
+      },
+      drainResponses: () => pending.splice(0).map((s) => new TextEncoder().encode(s)),
+      getMode: (mode) => (mode === "altScroll" ? altScroll : null),
+      encodeMouse: () => null,
+    })
+  }
+  for (const backend of ["xterm", "kitty"]) {
+    const zero = runDecrpm(backend, ["\x1b[?1007;0$y", "\x1b[?1007;0$y"], false)
+    expect(zero.observation?.outcome).toBe("unsupported")
+    expect(zero.observation?.assertionType).toBe("query_reply")
+  }
+  const oneTwo = runDecrpm("ghostty-native", ["\x1b[?1007;1$y", "\x1b[?1007;2$y"], true)
+  expect(oneTwo.observation?.outcome).toBe("supported")
+  expect(oneTwo.observation?.assertionType).toBe("query_reply")
+})
 const report = (button: number, at = "40;12") => `\x1b[<${button};${at}M`
 
 /**
