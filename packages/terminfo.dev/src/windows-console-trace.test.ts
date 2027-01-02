@@ -403,6 +403,32 @@ test("Piece 139 C: real run 53335887097 conhost bare-number traces stay Open wit
     expect(gradeParserTrace(conflictingOneReading).observation?.outcome).not.toBe("unsupported")
   }
 
+  // Any direct "]113" entry without a standard ending ("]113", "]113;x") skips the slot -> Open;
+  // a longer number like "]1130..." does NOT count as 113 and still grades Unsupported.
+  for (const unexpectedDirect of ["]113", "]113;x"] as const) {
+    const unexpectedReading = parserTraceReading(
+      {
+        ...tracedLook,
+        lost: 0,
+        sequences: [...tracedLook.sequences!, { pid: 5340, handled: false, text: unexpectedDirect }],
+      },
+      ["113"],
+    )
+    expect("unavailable" in unexpectedReading ? undefined : unexpectedReading.commands[0]?.trace).toBeUndefined()
+    expect(gradeParserTrace(unexpectedReading).observation?.outcome, unexpectedDirect).not.toBe("unsupported")
+  }
+  const longerNumberReading = parserTraceReading(
+    {
+      ...tracedLook,
+      lost: 0,
+      sequences: [...tracedLook.sequences!, { pid: 5340, handled: false, text: "]1130\xbf" }],
+    },
+    ["113"],
+  )
+  const longerNumberGraded = gradeParserTrace(longerNumberReading)
+  expect(longerNumberGraded.observation?.outcome).toBe("unsupported")
+  expect(longerNumberGraded.note).toBe(BARE_NUMBER_IGNORED)
+
   // Loss 1 and loss unknown -> Open.
   const lostOne = gradeParserTrace(parserTraceReading({ ...tracedLook, lost: 1 }, ["113"]))
   expect(lostOne.observation?.outcome).not.toBe("unsupported")

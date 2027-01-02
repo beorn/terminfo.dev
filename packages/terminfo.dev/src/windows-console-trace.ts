@@ -77,13 +77,9 @@ function traced(sequences: readonly ConsoleSequence[], body: string): TracedComm
   return { body, ...(bel && { bel }), ...(st && { st }) }
 }
 
-/** Whether any direct BEL- or ST-terminated trace event exists for `body` anywhere in `sequences` (conflicting OK+FAIL included). */
+/** Whether any direct trace entry for `body` appears anywhere in `sequences` (any ending or none, conflicting OK+FAIL included; ignores longer numbers like `]1130`). */
 function hasDirectEntry(sequences: readonly ConsoleSequence[], body: string): boolean {
-  return sequences.some(
-    ({ text }) =>
-      text.startsWith(`]${body}`) &&
-      (/^[\x07\xbf]$/.test(text.slice(body.length + 1)) || /^[\x1b\xbf]\\$/.test(text.slice(body.length + 1))),
-  )
+  return sequences.some(({ text }) => text.startsWith(`]${body}`) && !/^\d/.test(text.slice(body.length + 1)))
 }
 
 /** Exact slice of traced entries strictly between two unique BEL-terminated OSC fence events. */
