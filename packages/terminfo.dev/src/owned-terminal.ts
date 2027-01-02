@@ -1974,11 +1974,11 @@ async function readHostedCmuxSemanticCwd(input: {
 }
 
 /**
- * Ghostty 1.4.0 on macOS emits `log.warn("resetting dynamic color {s} not implemented", ...)` (`stream_handler.zig:1706-1715`)
- * through `main_ghostty.logFn` (`main_ghostty.zig:118-149`, `main_c.zig:32`, `global.zig:395-402`, `apprt/runtime.zig:22`)
- * into Apple unified logging (`subsystem == "com.mitchellh.ghostty"`, `category == "stream"`, `OS_LOG_TYPE_ERROR`)
- * unredacted via `os_log_with_type(log, type, "%{public}s", message)` (`pkg/macos/os/zig_macos.c:10`) with zero
- * workflow or environment changes. Uses the exact same handled (`110`) and sentinel (`116` for `113`, `113` for
+ * Ghostty 1.4.0 on macOS emits `log.warn("resetting dynamic color {s} not implemented", ...)` (`stream_handler.zig:17,1706-1715`,
+ * scoped as `.io_handler`) through `main_ghostty.logFn` (`main_ghostty.zig:118-149,175-199`, `main_c.zig:32`, `global.zig:395-402`)
+ * into Apple unified logging (`subsystem == "com.mitchellh.ghostty"`, `category == "io_handler"`, `OS_LOG_TYPE_ERROR`, message
+ * prefixed with `"io_handler: "`) unredacted via `os_log_with_type(log, type, "%{public}s", message)` (`pkg/macos/os/zig_macos.c:10`)
+ * with zero workflow or environment changes. Uses the exact same handled (`110`) and sentinel (`116` for `113`, `113` for
  * `114`/`117`/`119`) controls as Linux Ghostty 1.4.0 (`app-semantic-state.ts:391-416`).
  */
 export const GHOSTTY_MACOS_DYNAMIC_COLOR_ROWS: Readonly<
@@ -2048,7 +2048,7 @@ function formatMacLogShowStamp(epochMs: number, ceilSecond = false): string {
 }
 
 function defaultReadGhosttyUnifiedLog(pid: number, startMs: number, endMs: number): readonly GhosttyUnifiedLogEvent[] {
-  const predicate = `processID == ${pid} AND subsystem == "com.mitchellh.ghostty" AND category == "stream"`
+  const predicate = `processID == ${pid} AND subsystem == "com.mitchellh.ghostty" AND category == "io_handler"`
   const raw = execFileSync(
     "/usr/bin/log",
     [
@@ -2085,12 +2085,12 @@ function countGhosttyDynamicColorLines(
   let target = 0
   let sentinel = 0
   for (const event of events) {
-    if (event.processID !== pid || event.subsystem !== "com.mitchellh.ghostty" || event.category !== "stream") continue
+    if (event.processID !== pid || event.subsystem !== "com.mitchellh.ghostty" || event.category !== "io_handler") continue
     const msg = event.eventMessage
-    if (typeof msg !== "string" || !msg.includes("resetting dynamic color ")) continue
-    if (msg.endsWith(lines.handled)) handled += 1
-    if (msg.endsWith(lines.target)) target += 1
-    if (msg.endsWith(lines.sentinel)) sentinel += 1
+    if (typeof msg !== "string") continue
+    if (msg === `io_handler: ${lines.handled}`) handled += 1
+    if (msg === `io_handler: ${lines.target}`) target += 1
+    if (msg === `io_handler: ${lines.sentinel}`) sentinel += 1
   }
   return { handled, target, sentinel }
 }
@@ -2133,12 +2133,14 @@ export async function readHostedGhosttyDynamicColorLog(input: {
   if (!launchValid) {
     return {
       status: "invalid",
+      reader: "report",
       reason: "Ghostty macOS dynamic-color log has no reviewed 1.4.0 version bound to this App launch",
     }
   }
   if (input.appPid === undefined || !Number.isSafeInteger(input.appPid) || input.appPid < 2) {
     return {
       status: "invalid",
+      reader: "report",
       reason: "Ghostty macOS dynamic-color log needs a verified owned Ghostty PID",
     }
   }
@@ -2193,26 +2195,29 @@ export async function readHostedGhosttyDynamicColorLog(input: {
     if (!handledPhase.complete) {
       return {
         status: "unavailable",
+        reader: "report",
         reason: `Ghostty macOS unified log did not emit sentinel OSC ${row.sentinel.code} during handled phase`,
-        detail: { source: "macos-unified-log", subsystem: "com.mitchellh.ghostty", category: "stream", handledPhase },
+        detail: { source: "macos-unified-log", subsystem: "com.mitchellh.ghostty", category: "io_handler", handledPhase },
       }
     }
     if (handledPhase.deltas.handled > 0) {
       return {
         status: "invalid",
+        reader: "report",
         reason: `Ghostty handled OSC ${GHOSTTY_MACOS_HANDLED_DYNAMIC_COLOR.code} reported a refusal`,
-        detail: { source: "macos-unified-log", subsystem: "com.mitchellh.ghostty", category: "stream", handledPhase },
+        detail: { source: "macos-unified-log", subsystem: "com.mitchellh.ghostty", category: "io_handler", handledPhase },
       }
     }
     const targetPhase = await runPhase("target", `\x1b]${row.code}\x07`)
     if (!targetPhase.complete) {
       return {
         status: "unavailable",
+        reader: "report",
         reason: `Ghostty macOS unified log did not emit sentinel OSC ${row.sentinel.code} during target phase`,
         detail: {
           source: "macos-unified-log",
           subsystem: "com.mitchellh.ghostty",
-          category: "stream",
+          category: "io_handler",
           handledPhase,
           targetPhase,
         },
@@ -2228,7 +2233,7 @@ export async function readHostedGhosttyDynamicColorLog(input: {
       detail: {
         source: "macos-unified-log",
         subsystem: "com.mitchellh.ghostty",
-        category: "stream",
+        category: "io_handler",
         handledPhase,
         targetPhase,
       },
@@ -2236,6 +2241,7 @@ export async function readHostedGhosttyDynamicColorLog(input: {
   } catch (error) {
     return {
       status: "unavailable",
+      reader: "report",
       reason: `Ghostty macOS unified log read failed: ${error instanceof Error ? error.message : String(error)}`,
     }
   }

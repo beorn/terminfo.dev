@@ -22,8 +22,10 @@ import {
   type ParserTraceReading,
   type TermProbeSource,
 } from "@terminfo/probe-defs"
-import { gradeAppSemanticState } from "../../probe-defs/src/app-semantic-state.ts"
+import { gradeAppSemanticState, withAppSemanticObservation } from "../../probe-defs/src/app-semantic-state.ts"
 import { gradeParserTrace } from "../../probe-defs/src/console-facts.ts"
+import { declaredUntestableResult, isDeclaredUntestable } from "../../probe-defs/src/helpers.ts"
+import type { ProbeDefinition } from "@terminfo/probe-defs"
 import {
   GHOSTTY_MACOS_DYNAMIC_COLOR_ROWS,
   readHostedGhosttyDynamicColorLog,
@@ -208,16 +210,22 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
   }) {
     const pid = opts?.pid ?? 54321
     const events: GhosttyUnifiedLogEvent[] = [
-      // Unrelated PID / subsystem / category events must be ignored.
+      // Unrelated PID / subsystem / category events must be ignored (including wrong category "stream" from run 53337217518).
       {
         processID: 99999,
         subsystem: "com.mitchellh.ghostty",
-        category: "stream",
-        eventMessage: "stream: resetting dynamic color pointer_foreground not implemented",
+        category: "io_handler",
+        eventMessage: "io_handler: resetting dynamic color pointer_foreground not implemented",
       },
       {
         processID: pid,
         subsystem: "com.apple.other",
+        category: "io_handler",
+        eventMessage: "io_handler: resetting dynamic color foreground not implemented",
+      },
+      {
+        processID: pid,
+        subsystem: "com.mitchellh.ghostty",
         category: "stream",
         eventMessage: "stream: resetting dynamic color foreground not implemented",
       },
@@ -226,8 +234,8 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
       events.push({
         processID: pid,
         subsystem: "com.mitchellh.ghostty",
-        category: "stream",
-        eventMessage: `stream: resetting dynamic color ${name} not implemented`,
+        category: "io_handler",
+        eventMessage: `io_handler: resetting dynamic color ${name} not implemented`,
       })
     const map: Record<string, string> = {
       "113": "pointer_foreground",
@@ -336,6 +344,98 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
     expect(rNoTarget.status).toBe("measured")
     expect(gradeAppSemanticState(rNoTarget).observation?.outcome).not.toBe("unsupported")
     expect(gradeAppSemanticState(rNoTarget).observation?.outcome).not.toBe("supported")
+  })
+
+  test("Piece 139 B: unreadable Ghostty log, missing control, or silence stays Open (never untestable)", async () => {
+    // Reproduces run 53337217518 (macos-ghostty-53337217518-1/run.json): own probe returns declaredUntestableResult
+    // ("Untestable (no setup): OSC 13/14/17/19 colour setup does not work on this app...").
+    const baseProbe = {
+      id: "extensions.osc113-reset-pointer-fg",
+      term: async () =>
+        declaredUntestableResult(
+          "Untestable (no setup): OSC 13/14/17/19 colour setup does not work on this app, so this command has nothing to act on.",
+          { colorSetup: false },
+        ),
+    } as unknown as ProbeDefinition
+    const wrapped = withAppSemanticObservation(baseProbe)
+
+    // 1. Unified log read throws -> Open with exact read failure, never untestable.
+    const readFailed = await wrapped.term!({
+      write: () => {},
+      readAppSemanticState: (featureId, write) =>
+        readHostedGhosttyDynamicColorLog({
+          featureId,
+          write,
+          appPid: 54321,
+          expectedLaunchRunId: RUN_ID,
+          muxAttachmentProof: undefined,
+          isOwnerLive: () => true,
+          targetVersion: "1.4.0",
+          envRunId: RUN_ID,
+          envMuxKind: "",
+          readUnifiedLog: () => {
+            throw new Error("log show permission denied")
+          },
+          sleepMs: async () => {},
+          waitMs: 10,
+          pollMs: 5,
+        }),
+    } as unknown as TermProbeSource)
+    expect(isDeclaredUntestable(readFailed)).toBe(false)
+    expect(readFailed.tests?.[0]?.status).toBe("probe-todo")
+    expect(readFailed.note).toContain("Ghostty macOS unified log read failed: log show permission denied")
+
+    // 2. Control sentinel missing (e.g. run 53337217518) -> Open with exact sentinel reason, never untestable.
+    const noSentinel = makeGhosttySim({ dropSentinel: true })
+    let tick = 1_000_000
+    const missingControl = await wrapped.term!({
+      write: noSentinel.write,
+      readAppSemanticState: (featureId, write) =>
+        readHostedGhosttyDynamicColorLog({
+          featureId,
+          write,
+          appPid: noSentinel.pid,
+          expectedLaunchRunId: RUN_ID,
+          muxAttachmentProof: undefined,
+          isOwnerLive: () => true,
+          targetVersion: "1.4.0",
+          envRunId: RUN_ID,
+          envMuxKind: "",
+          readUnifiedLog: () => noSentinel.events,
+          now: () => (tick += 10),
+          sleepMs: async () => {},
+          waitMs: 20,
+          pollMs: 5,
+        }),
+    } as unknown as TermProbeSource)
+    expect(isDeclaredUntestable(missingControl)).toBe(false)
+    expect(missingControl.tests?.[0]?.status).toBe("probe-todo")
+    expect(missingControl.note).toContain("did not emit sentinel OSC 116")
+
+    // 3. Sentinel seen, target silent -> Open, never untestable.
+    const noTarget = makeGhosttySim({ dropTarget: true })
+    const silentTarget = await wrapped.term!({
+      write: noTarget.write,
+      readAppSemanticState: (featureId, write) =>
+        readHostedGhosttyDynamicColorLog({
+          featureId,
+          write,
+          appPid: noTarget.pid,
+          expectedLaunchRunId: RUN_ID,
+          muxAttachmentProof: undefined,
+          isOwnerLive: () => true,
+          targetVersion: "1.4.0",
+          envRunId: RUN_ID,
+          envMuxKind: "",
+          readUnifiedLog: () => noTarget.events,
+          sleepMs: async () => {},
+          waitMs: 20,
+          pollMs: 5,
+        }),
+    } as unknown as TermProbeSource)
+    expect(isDeclaredUntestable(silentTarget)).toBe(false)
+    expect(silentTarget.tests?.[0]?.status).toBe("probe-todo")
+    expect(silentTarget.note).toContain("silence does not decide support")
   })
 })
 

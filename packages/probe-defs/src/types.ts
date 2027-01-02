@@ -2183,8 +2183,14 @@ export type AppSemanticReading =
       status: "unavailable" | "invalid"
       reason: string
       detail?: object
-      reader?: "link-click" | "mac-osc0" | "mac-osc1" | "mac-osc7" | "warp-new-tab-osc7"
+      reader?: "report" | "link-click" | "mac-osc0" | "mac-osc1" | "mac-osc7" | "warp-new-tab-osc7"
     }
+
+/** One traced parser sequence from the classic Windows console's ETW trace. */
+export type ConsoleTraceEntry = {
+  readonly handled: boolean
+  readonly text: string
+}
 
 /** One OSC or CSI command in a terminal parser's trace: OSC has BEL and ESC \ verdicts; CSI has one verdict. Absent: not there. */
 export type TracedCommand = {
@@ -2192,6 +2198,7 @@ export type TracedCommand = {
   readonly bel?: "OK" | "FAIL"
   readonly st?: "OK" | "FAIL"
   readonly csi?: "OK" | "FAIL"
+  readonly trace?: readonly ConsoleTraceEntry[]
 }
 
 /** What a terminal's own parser trace or log reported about a row's commands and its two controls (#34529). */
@@ -2202,6 +2209,13 @@ export type ParserTraceReading =
       readonly source?: string
       /** Card sentence when a command is unsupported; absent uses the classic console's sentence. */
       readonly cardNote?: string
+      /** ETW lost-event count reported by tracerpt, when traced on Windows conhost. */
+      readonly lost?: number
+      /** Made-up bare-number OSC control (e.g. OSC 7779 with no ';') and its exact trace slice for bare-number commands. */
+      readonly bareControl?: {
+        readonly body: string
+        readonly trace: readonly ConsoleTraceEntry[]
+      }
       /** The known command, and whether its effect was read back as well. */
       readonly known: TracedCommand & { readonly effect: boolean }
       readonly unknown: TracedCommand

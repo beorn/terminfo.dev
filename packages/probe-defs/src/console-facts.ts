@@ -6,7 +6,7 @@
  * - A window on Windows has one title and no icon name, so the title is all that OSC 0 and OSC 1 can set there.
  */
 import { decidedOn } from "./deciding-calls.ts"
-import { notTestedResult, parserStateResult, replyFailure, reportsDecidedOutcome } from "./helpers.ts"
+import { isDeclaredUntestable, notTestedResult, parserStateResult, replyFailure, reportsDecidedOutcome } from "./helpers.ts"
 import { settledTitle } from "./title-settle.ts"
 import type { ParserTraceReading, ProbeCallbackResult, ProbeDefinition, TermProbeSource } from "./types.ts"
 
@@ -156,16 +156,25 @@ export const WARP_DEBUG_LOG_PROBES: readonly string[] = [
 export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResult {
   const open = (reason: string) => notTestedResult(`Open: ${reason}`, reading)
   if ("unavailable" in reading) return open(reading.unavailable)
-  const { source, cardNote, known, unknown, commands } = reading
+  const { source, cardNote, known, unknown, commands, lost, bareControl } = reading
   const subject = source ?? "the console"
   const record = source ? `${source}'s own log` : "the console's trace"
   const isCsi = (command: (typeof commands)[number]) => command.body.startsWith("CSI ")
+  const isBareTraceCommand = (command: (typeof commands)[number]) =>
+    !source && !isCsi(command) && !command.body.includes(";") && !command.bel && !command.st
+  const sameTrace = (
+    left: readonly { readonly handled: boolean; readonly text: string }[],
+    right: readonly { readonly handled: boolean; readonly text: string }[],
+  ) =>
+    left.length === right.length &&
+    left.every((entry, idx) => entry.handled === right[idx]!.handled && entry.text === right[idx]!.text)
   const matches = (command: (typeof commands)[number], verdict: "OK" | "FAIL") =>
     isCsi(command) ? command.csi === verdict : command.bel === verdict && command.st === verdict
   if (!matches(known, "OK") || !known.effect) {
     return open(`${record} doesn't show its known command ${known.body} as handled and in effect`)
   }
-  if (!matches(unknown, "FAIL")) {
+  const hasStandardCommand = commands.length === 0 || commands.some((command) => !isBareTraceCommand(command))
+  if (hasStandardCommand && !matches(unknown, "FAIL")) {
     return open(`${record} doesn't report a made-up command as not handled, so it can't decide this one`)
   }
   if (commands.length === 0) return open(`${subject} was sent no command of this row`)
@@ -174,6 +183,27 @@ export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResu
       if (!command.csi) return open(`${record} lacks ${command.body}`)
       if (command.csi === "OK")
         return open(`${subject} handles ${command.body}, which doesn't show that it has an effect`)
+      continue
+    }
+    if (isBareTraceCommand(command)) {
+      if (lost !== 0) {
+        return open(
+          lost === undefined
+            ? `${record} did not report its lost-event count, so bare-number OSC ${command.body} can't be decided`
+            : `${record} lost ${lost} events, so bare-number OSC ${command.body} can't be decided`,
+        )
+      }
+      if (!bareControl || bareControl.trace.length === 0) {
+        return open(`${record} lacks the made-up bare-number control OSC 7779`)
+      }
+      if (!command.trace || command.trace.length === 0) {
+        return open(`${record} lacks OSC ${command.body}`)
+      }
+      if (!sameTrace(command.trace, bareControl.trace)) {
+        return open(
+          `${record} for OSC ${command.body} does not match the made-up bare-number control OSC ${bareControl.body}`,
+        )
+      }
       continue
     }
     const { body, bel, st } = command
@@ -307,7 +337,13 @@ export function withConsoleFacts(definition: ProbeDefinition): ProbeDefinition {
       const supported = own.pass === true || own.observation?.outcome === "supported"
       if (reportsDecidedOutcome(own) && !supported) return own
       const { reading, traced, notHandled } = await trace()
-      if (!notHandled) return supported || "unavailable" in reading ? own : keepOwnOpenWithTrace(own, traced)
+      if (!notHandled) {
+        if (supported) return own
+        // When the terminal has a parser trace / debug log for this row and it stayed Open,
+        // keep Open rather than falling back to "untestable" (#34529 Piece 139).
+        if (isDeclaredUntestable(own)) return traced
+        return "unavailable" in reading ? own : keepOwnOpenWithTrace(own, traced)
+      }
       const reporter = "unavailable" in reading ? "the console" : (reading.source ?? "the console")
       return supported
         ? notTestedResult(`Open: this run saw the command work, but ${reporter} reports it as not handled`, {

@@ -77,14 +77,50 @@ function traced(sequences: readonly ConsoleSequence[], body: string): TracedComm
   return { body, ...(bel && { bel }), ...(st && { st }) }
 }
 
+/** Exact slice of traced entries strictly between two unique BEL-terminated OSC fence events. */
+function sliceBetweenFences(
+  sequences: readonly ConsoleSequence[],
+  startBody: string,
+  endBody: string,
+): readonly { readonly handled: boolean; readonly text: string }[] | undefined {
+  const isFence = (sequence: ConsoleSequence, body: string) =>
+    sequence.text.startsWith(`]${body}`) && /^[\x07\xbf]$/.test(sequence.text.slice(body.length + 1))
+  let startIdx = -1
+  let endIdx = -1
+  for (let i = 0; i < sequences.length; i++) {
+    if (isFence(sequences[i]!, startBody)) {
+      if (startIdx !== -1) return undefined
+      startIdx = i
+    }
+    if (isFence(sequences[i]!, endBody)) {
+      if (endIdx !== -1) return undefined
+      endIdx = i
+    }
+  }
+  if (startIdx < 0 || endIdx <= startIdx) return undefined
+  return sequences.slice(startIdx + 1, endIdx).map(({ handled, text }) => ({ handled, text }))
+}
+
 /** What the look says about these commands, with its two controls, in the form the tests grade. */
 export function parserTraceReading(look: ConsoleTraceLook, commands: readonly string[]): ParserTraceReading {
-  const { known, sequences, note } = look
+  const { known, sequences, note, lost, bareSlots } = look
   if (!known || !sequences) return { unavailable: `no trace of the console's parser: ${note ?? "nothing was read"}` }
+  const controlTrace = bareSlots ? sliceBetweenFences(sequences, bareSlots.control[0], bareSlots.control[1]) : undefined
+  const bareControl = controlTrace ? { body: "7779", trace: controlTrace } : undefined
   return {
+    ...(lost !== undefined && { lost }),
+    ...(bareControl && { bareControl }),
     known: { ...traced(sequences, `2;${known.sent}`), effect: known.title === known.sent },
     unknown: traced(sequences, `7779;${known.nonce}`),
-    commands: commands.map((body) => traced(sequences, body)),
+    commands: commands.map((body) => {
+      const direct = traced(sequences, body)
+      if (!body.includes(";") && !direct.bel && !direct.st && bareSlots?.commands[body]) {
+        const [start, end] = bareSlots.commands[body]!
+        const trace = sliceBetweenFences(sequences, start, end)
+        if (trace !== undefined) return { body, trace }
+      }
+      return direct
+    }),
   }
 }
 
@@ -111,6 +147,11 @@ export interface ConsoleTraceLook {
   readonly sequences?: readonly ConsoleSequence[]
   /** How many sequences each other process had; what they were is never kept. */
   readonly others?: Readonly<Record<number, number>>
+  /** Fence pairs around the made-up bare-number control (`7779`) and each bare-number command (#34529 Piece 139). */
+  readonly bareSlots?: {
+    readonly control: readonly [string, string]
+    readonly commands: Readonly<Record<string, readonly [string, string]>>
+  }
   /** The first events as tracerpt wrote them, with every text taken out: kept when no console could be told apart. */
   readonly shape?: string
   readonly note?: string
@@ -166,6 +207,7 @@ async function traceInto(folder: string, options: Parameters<typeof lookAtConsol
   }
   const sent = `terminfo-trace-${nonce}`
   let title: string | undefined
+  let bareSlots: ConsoleTraceLook["bareSlots"]
   try {
     await send(both(`2;${sent}`))
     title = await readTitle()
@@ -173,7 +215,32 @@ async function traceInto(folder: string, options: Parameters<typeof lookAtConsol
       await new Promise((resolve) => setTimeout(resolve, TITLE_GAP_MS))
       title = await readTitle()
     }
-    for (const body of [`7779;${nonce}`, ...options.commands]) await send(both(body))
+    await send(both(`7779;${nonce}`))
+    if (options.commands.some((body) => !body.includes(";"))) {
+      let fenceIndex = 0
+      const nextFenceBody = () => `7779;${nonce}-b${fenceIndex++}`
+      const sendFencedBare = async (body: string): Promise<readonly [string, string]> => {
+        const start = nextFenceBody()
+        const end = nextFenceBody()
+        await send(`\x1b]${start}\x07${both(body)}\x1b]${end}\x07`)
+        return [start, end]
+      }
+      // Classic conhost aborts bare-number OSCs (no `;`) without logging `]<code>`, emitting only the trailing `\`
+      // of `ESC \` as `StateMachine_Sequence_OK` (run 53335887097). Bracket a made-up bare number (`7779`) and each
+      // bare target with unique `;`-delimited fences so their exact traces can be compared when `lost === 0` (#34529).
+      const control = await sendFencedBare("7779")
+      const bareCommands: Record<string, readonly [string, string]> = {}
+      for (const body of options.commands) {
+        if (!body.includes(";")) {
+          if (!bareCommands[body]) bareCommands[body] = await sendFencedBare(body)
+        } else {
+          await send(both(body))
+        }
+      }
+      bareSlots = { control, commands: bareCommands }
+    } else {
+      for (const body of options.commands) await send(both(body))
+    }
   } finally {
     run("stop", "logman.exe", ["stop", SESSION, "-ets"])
     // A traced OSC 8 opens a link, and everything printed after it would belong to that link.
@@ -198,5 +265,13 @@ async function traceInto(folder: string, options: Parameters<typeof lookAtConsol
     return { steps, known, ...lost, note, shape: eventShape(text) }
   }
   for (const other of all) if (other.pid !== pid) others[other.pid] = (others[other.pid] ?? 0) + 1
-  return { steps, known, ...lost, pid, sequences: all.filter((sequence) => sequence.pid === pid), others }
+  return {
+    steps,
+    known,
+    ...lost,
+    pid,
+    sequences: all.filter((sequence) => sequence.pid === pid),
+    others,
+    ...(bareSlots && { bareSlots }),
+  }
 }

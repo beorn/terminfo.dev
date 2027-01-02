@@ -7,6 +7,9 @@
  */
 import { existsSync, writeFileSync } from "node:fs"
 import { expect, test } from "vitest"
+import type { ProbeDefinition, TermProbeSource } from "@terminfo/probe-defs"
+import { gradeParserTrace, withConsoleFacts } from "../../probe-defs/src/console-facts.ts"
+import { declaredUntestableResult, isDeclaredUntestable } from "../../probe-defs/src/helpers.ts"
 import { consoleSequences, lookAtConsoleTrace, parserTraceReading, type TraceTool } from "./windows-console-trace.ts"
 
 const event = (pid: number, name: string, text: string) =>
@@ -224,4 +227,130 @@ test("Piece 133: reads BEL and ST verdicts for OSC 17/19/21/99/701/7770/7777 and
     unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
     commands: bodies.map((body) => ({ body, bel: "FAIL", st: "FAIL" })),
   })
+})
+
+test("Piece 139 C: real run 53335887097 conhost bare-number traces stay Open without bare 7779 control, and grade No only with matching bare 7779 control, handled title, and lost === 0", async () => {
+  // Exact real lines from ops-53335887097/apps/win32-conhost-53335887097-1/run.json (pid 5340, lost 0):
+  // bare OSC 113/114/117/119 left NO `]113` line — only `{ pid: 5340, handled: true, text: "\\" }` from ESC \.
+  const run53335887097Nonce = "35b9d0e86520cb5b32381711c7e727dd"
+  const run53335887097Sequences = [
+    { pid: 5340, handled: true, text: `]2;terminfo-trace-${run53335887097Nonce}\xbf` },
+    { pid: 5340, handled: true, text: `]2;terminfo-trace-${run53335887097Nonce}\xbf\\` },
+    { pid: 5340, handled: true, text: "[6n" },
+    { pid: 5340, handled: true, text: "[c" },
+    { pid: 5340, handled: false, text: `]7779;${run53335887097Nonce}\xbf` },
+    { pid: 5340, handled: false, text: `]7779;${run53335887097Nonce}\xbf\\` },
+    { pid: 5340, handled: true, text: "[6n" },
+    { pid: 5340, handled: true, text: "[c" },
+    { pid: 5340, handled: true, text: "\\" },
+    { pid: 5340, handled: true, text: "[6n" },
+    { pid: 5340, handled: true, text: "[c" },
+    { pid: 5340, handled: true, text: "\\" },
+    { pid: 5340, handled: true, text: "[6n" },
+    { pid: 5340, handled: true, text: "[c" },
+    { pid: 5340, handled: true, text: "\\" },
+    { pid: 5340, handled: true, text: "[6n" },
+    { pid: 5340, handled: true, text: "[c" },
+    { pid: 5340, handled: true, text: "\\" },
+    { pid: 5340, handled: true, text: "[6n" },
+    { pid: 5340, handled: true, text: "[c" },
+  ] as const
+
+  // 1. Run 53335887097 verbatim (no bare 7779 control) -> Open, and through withConsoleFacts never untestable.
+  const withoutBareControl = parserTraceReading(
+    {
+      steps: { start: "0", stop: "0", read: "0" },
+      known: {
+        nonce: run53335887097Nonce,
+        sent: `terminfo-trace-${run53335887097Nonce}`,
+        title: `terminfo-trace-${run53335887097Nonce}`,
+      },
+      lost: 0,
+      pid: 5340,
+      sequences: run53335887097Sequences,
+    },
+    ["113"],
+  )
+  const gradedWithoutControl = gradeParserTrace(withoutBareControl)
+  expect(gradedWithoutControl.observation?.outcome).not.toBe("unsupported")
+  expect(gradedWithoutControl.notTested?.noObservable).toContain("made-up bare-number control OSC 7779")
+
+  const untestableOwnProbe = {
+    id: "extensions.osc113-reset-pointer-fg",
+    term: async () =>
+      declaredUntestableResult(
+        "Untestable (no setup): OSC 13/14/17/19 colour setup does not work on this app, so this command has nothing to act on.",
+        { colorSetup: false },
+      ),
+  } as unknown as ProbeDefinition
+  const wrapped113 = withConsoleFacts(untestableOwnProbe)
+  const openNotUntestable = await wrapped113.term!({
+    readParserTrace: async () => withoutBareControl,
+  } as unknown as TermProbeSource)
+  expect(isDeclaredUntestable(openNotUntestable)).toBe(false)
+  expect(openNotUntestable.notTested?.noObservable).toContain("made-up bare-number control OSC 7779")
+
+  // 2. Full lookAtConsoleTrace with bare-number commands 113/114/117/119: emits fenced bare 7779 control
+  // and simulates conhost's exact run 53335887097 behavior (`StateMachine_Sequence_OK` `"\\"` for each bare ESC \).
+  const bareBodies = ["113", "114", "117", "119"] as const
+  const xmlEvents: string[] = []
+  const sentChunks: string[] = []
+  const { result } = look({
+    nonce: run53335887097Nonce,
+    commands: [...bareBodies],
+    send: async (output) => {
+      sentChunks.push(output)
+      // Simulate real conhost 10.0.26100.34029 parser tracing:
+      // - OSC with `;` emits StateMachine_Sequence_OK (OSC 2) or FAIL (OSC 7779;...)
+      // - bare-number OSC (no `;`) emits nothing for BEL and StateMachine_Sequence_OK `\\` for ESC \
+      for (const m of output.matchAll(/\x1b\]([^\x07\x1b]*)(\x07|\x1b\\)/g)) {
+        const body = m[1]!
+        const end = m[2]! === "\x07" ? "&#191;" : "&#191;\\"
+        if (body.includes(";")) {
+          const task = body.startsWith("2;") ? "StateMachine_Sequence_OK" : "StateMachine_Sequence_FAIL"
+          xmlEvents.push(event(5340, task, `]${body}${end}`))
+        } else if (m[2] === "\x1b\\") {
+          xmlEvents.push(event(5340, "StateMachine_Sequence_OK", "\\"))
+        }
+      }
+      xmlEvents.push(event(5340, "StateMachine_Sequence_OK", "[6n"))
+      xmlEvents.push(event(5340, "StateMachine_Sequence_OK", "[c"))
+    },
+    readTitle: async () => `terminfo-trace-${run53335887097Nonce}`,
+    readXml: () => '<Event><EventData><Data Name="EventsLost">0</Data></EventData></Event>' + xmlEvents.join(""),
+  })
+  const tracedLook = await result
+  expect(sentChunks.some((chunk) => chunk.includes("\x1b]7779\x07\x1b]7779\x1b\\"))).toBe(true)
+  expect(tracedLook.bareSlots?.control).toBeDefined()
+
+  for (const body of bareBodies) {
+    const reading = parserTraceReading(tracedLook, [body])
+    const graded = gradeParserTrace(reading)
+    expect(graded.observation?.outcome, body).toBe("unsupported")
+  }
+
+  // 3. Negative gates: lost > 0, lost missing, title not handled, or target trace differs from bare 7779 -> all Open.
+  const lostOne = gradeParserTrace(parserTraceReading({ ...tracedLook, lost: 1 }, ["113"]))
+  expect(lostOne.observation?.outcome).not.toBe("unsupported")
+  expect(lostOne.notTested?.noObservable).toContain("lost 1 events")
+
+  const lostMissing = gradeParserTrace(parserTraceReading({ ...tracedLook, lost: undefined }, ["113"]))
+  expect(lostMissing.observation?.outcome).not.toBe("unsupported")
+  expect(lostMissing.notTested?.noObservable).toContain("lost-event count")
+
+  const titleNoEffect = gradeParserTrace(
+    parserTraceReading({ ...tracedLook, known: { ...tracedLook.known!, title: "other" } }, ["113"]),
+  )
+  expect(titleNoEffect.observation?.outcome).not.toBe("unsupported")
+  expect(titleNoEffect.notTested?.noObservable).toContain("handled and in effect")
+
+  // Different trace in 113's slot (e.g. conhost logged `]113` handled instead of `\\`) -> Open.
+  const [start113, end113] = tracedLook.bareSlots!.commands["113"]!
+  const alteredSequences = tracedLook.sequences!.map((seq, idx, arr) =>
+    idx > 0 && arr[idx - 1]!.text.startsWith(`]${start113}`) && arr[idx + 1]?.text.startsWith(`]${end113}`)
+      ? { ...seq, text: "]113\xbf" }
+      : seq,
+  )
+  const diffTrace = gradeParserTrace(parserTraceReading({ ...tracedLook, sequences: alteredSequences }, ["113"]))
+  expect(diffTrace.observation?.outcome).not.toBe("unsupported")
 })
