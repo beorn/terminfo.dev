@@ -61,13 +61,13 @@ function themeSetting(files: readonly string[]) {
 // @failure Kitty's mode 2031 reads as plain Supported, or a run claims two theme files its Kitty didn't have (#34529).
 it("Kitty's mode 2031 run names the two theme files that lay in its config folder", () => {
   const both = ["dark-theme.auto.conf", "kitty.conf", "light-theme.auto.conf"]
-  expect(nonDefaultSettingQualifier(themeSetting(both), "modes.color-scheme-reporting")).toBe(
-    "only with a dark and a light theme file saved",
-  )
-  expect(conditionCardNote("supported", themeSetting(both), "modes.color-scheme-reporting")).toBe(
+  const kittySetting = themeSetting(both)
+  const qualifier = nonDefaultSettingQualifier(kittySetting, "modes.color-scheme-reporting")
+  expect(qualifier).toBe("only with a dark and a light theme file saved")
+  expect(conditionCardNote(qualifier, kittySetting, "modes.color-scheme-reporting")).toBe(
     "Only with a dark and a light theme file saved.",
   )
-  expect(nonDefaultSettingQualifier(themeSetting(both), "sgr.bold")).toBeUndefined()
+  expect(nonDefaultSettingQualifier(kittySetting, "sgr.bold")).toBeUndefined()
   expect(() => themeSetting(["dark-theme.auto.conf"])).toThrow("does not apply")
 })
 
@@ -114,14 +114,15 @@ it("Ghostty's mode 2031 sets theme=light:Adwaita,dark:Adwaita Dark ONLY in a sin
   expect(single.args).toContain("--theme=light:Adwaita,dark:Adwaita Dark")
   expect(single.pin).toBe("freetype-monochrome,theme-light-dark")
   const parsed = parseNonDefaultSetting(single.setting, "the run")
-  expect(nonDefaultSettingQualifier(parsed, "modes.color-scheme-reporting")).toBe(
-    "only with theme = light:Adwaita,dark:Adwaita Dark",
-  )
-  expect(conditionCardNote("supported", parsed, "modes.color-scheme-reporting")).toBe(
+  const qualifier = nonDefaultSettingQualifier(parsed, "modes.color-scheme-reporting")
+  expect(qualifier).toBe("only with theme = light:Adwaita,dark:Adwaita Dark")
+  expect(conditionCardNote(qualifier, parsed, "modes.color-scheme-reporting")).toBe(
     "Only with theme = light:Adwaita,dark:Adwaita Dark. Without two themes, Ghostty reports “light” after every switch.",
   )
+  // Per-row qualifiers without a nonDefaultSetting (e.g. CSI ? 2027 h) still pass through unchanged.
+  expect(conditionCardNote("after CSI ? 2027 h", undefined, "unicode.grapheme-clusters")).toBe("After CSI ? 2027 h.")
   expect(nonDefaultSettingQualifier(parsed, "sgr.bold")).toBeUndefined()
-  expect(conditionCardNote("unsupported", parsed, "modes.color-scheme-reporting")).toBeUndefined()
+  expect(conditionCardNote(undefined, parsed, "modes.color-scheme-reporting")).toBeUndefined()
 
   // Any run holding another row, or running inside a mux, must NOT set --theme or export TERMINFO_NON_DEFAULT_SETTING.
   const multi = ghosttyThemeLaunch('["modes.color-scheme-reporting","sgr.bold"]')

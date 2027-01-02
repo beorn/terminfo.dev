@@ -282,11 +282,13 @@ const settingThatWasOn = computed(() =>
 )
 // The row names the condition ("only with enable_kitty_keyboard = true"); the opened card left it out (#45888, Dec 28).
 const conditionNote = computed(() =>
-  conditionCardNote(
-    effectiveStatus.value,
-    sourceRun.value?.nonDefaultSetting,
-    sourceFeatureId.value ?? props.featureId,
-  ),
+  effectiveStatus.value === "supported"
+    ? conditionCardNote(
+        settingQualifier.value,
+        sourceRun.value?.nonDefaultSetting,
+        sourceFeatureId.value ?? props.featureId,
+      )
+    : undefined,
 )
 const ligatureFontOf = computed(() => {
   const ev = cellTrace.value?.cell.evidence as

@@ -24,19 +24,22 @@ export function nonDefaultSettingQualifier(
 }
 
 /**
- * The sentence under the name line of an opened Supported card when the run turned on an off-by-default setting
- * (#45888, #34529 Piece 123 pt 1). Ghostty's mode 2031 adds one plain sentence explaining why two themes are needed.
+ * The sentence under the name line of an opened Supported card when the row carries a condition qualifier
+ * (#45888, #34529 Piece 123 pt 1). Keeps every existing qualifier (including per-row qualifiers such as
+ * `after CSI ? 2027 h`), and on Ghostty's mode 2031 adds one plain sentence explaining why two themes are needed.
  */
 export function conditionCardNote(
-  status: string | undefined,
+  qualifier: string | undefined,
   setting: Parameters<typeof nonDefaultSettingQualifier>[0],
   featureId: string,
 ): string | undefined {
-  if (status !== "supported") return undefined
-  const qualifier = nonDefaultSettingQualifier(setting, featureId)
   if (!qualifier) return undefined
   const base = `${qualifier[0]!.toUpperCase()}${qualifier.slice(1)}.`
-  if (featureId === "modes.color-scheme-reporting" && setting?.setting === "theme") {
+  if (
+    featureId === "modes.color-scheme-reporting" &&
+    setting?.setting === "theme" &&
+    setting.features.includes(featureId)
+  ) {
     return `${base} Without two themes, Ghostty reports “light” after every switch.`
   }
   return base
