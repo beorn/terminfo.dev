@@ -327,3 +327,173 @@ describe("Piece 125 item 3: withdraw the three proved-wrong older-version result
     })
   })
 })
+
+describe("Piece 134: reopen single superseded answers across osVersion (#34529)", () => {
+  it("moves only the older opposite answer to reopened, keeps its neighbour and different-setting pair, and leaves pages unchanged", () => {
+    const ids = ["sgr.underline.color", "sgr.underline.curly", "sgr.bold"]
+    const makeSuite = (probeHash: string, rev: string): ProbeSuiteManifest & { schemaVersion: 4 } => ({
+      schemaVersion: 4,
+      probeHash,
+      sourceRevision: rev,
+      generatedAt: "2026-12-24T00:00:00.000Z",
+      adapterVersion: "3.3.2",
+      catalogIds: ids,
+      probes: { term: [], lib: [], mux: [] },
+    })
+    const oldSuite = makeSuite("6722b2437108", "1".repeat(40))
+    const newSuite = makeSuite("806304368dbb", "2".repeat(40))
+    const newerSuite = makeSuite("906304368dbb", "3".repeat(40))
+    const manifests = new Map([
+      [oldSuite.probeHash, oldSuite],
+      [newSuite.probeHash, newSuite],
+      [newerSuite.probeHash, newerSuite],
+    ])
+    const buildRun = (
+      runId: string,
+      osVersion: string,
+      config: string,
+      measuredAt: string,
+      manifest: ProbeSuiteManifest & { schemaVersion: 4 },
+      measured: Record<string, "supported" | "unsupported">,
+    ) => {
+      const attempt = { scope: "probe" as const, startedAt: measuredAt }
+      const draft = initializeRunDraft({
+        runId,
+        sourceRevision: manifest.sourceRevision!,
+        manifest,
+        source: { kind: "live" },
+        intendedSubject: { kind: "mux", id: "screen" },
+      })
+      draft.subject = {
+        kind: "mux",
+        id: "screen",
+        version: "5.0.3",
+        os: "linux",
+        osVersion,
+        outerTerminal: "kitty",
+        mux: "screen",
+        config,
+        permissions: null,
+      }
+      draft.identity = "verified"
+      draft.measuredAt = measuredAt
+      draft.origin = { kind: "collector" }
+      const entries = Object.entries(measured)
+      draft.rawReplies = Object.fromEntries(entries.map(([id]) => [id, UNANSWERED_QUERY]))
+      draft.results = ids.map((featureId): ProbeResult => {
+        const idx = entries.findIndex(([id]) => id === featureId)
+        const status = measured[featureId]!
+        return {
+          featureId,
+          status,
+          assertionType: "query_reply",
+          rawReplyRef: featureId,
+          attempt,
+          tests: [{ id: "criterion", status, attempt, assertionRefs: [idx], rawReplyRef: featureId }],
+        }
+      })
+      const value = finalizeCollectedDraft(draft as Parameters<typeof finalizeCollectedDraft>[0])
+      return parseRun(
+        `${runId}.json`,
+        JSON.stringify({
+          ...value,
+          assertions: entries.map(([featureId, status]) => ({
+            featureId,
+            kind: status === "supported" ? "positive" : "negative",
+            assertionType: "query_reply",
+            rawReplyRef: featureId,
+            expected: "check",
+            observed: status === "supported" ? "ok" : "no",
+          })),
+        }),
+        ids,
+        manifests,
+      )
+    }
+
+    const oldSameCfg = buildRun(
+      "r-old-same",
+      "7.0.0-43-generic",
+      "/out/mux-empty.conf",
+      "2026-11-29T10:00:00.000Z",
+      oldSuite,
+      { "sgr.underline.color": "supported", "sgr.underline.curly": "supported", "sgr.bold": "supported" },
+    )
+    const oldOtherCfg = buildRun(
+      "r-old-other",
+      "7.0.0-43-generic",
+      "/out/mux-custom.conf",
+      "2026-11-29T10:00:00.000Z",
+      oldSuite,
+      { "sgr.underline.color": "supported", "sgr.underline.curly": "supported", "sgr.bold": "supported" },
+    )
+    // Marked "older setup" on 7.0.0-48-generic by r-newer-48-other, yet still supersedes oldSameCfg (same config).
+    const newSameCfg = buildRun(
+      "r-new-same",
+      "7.0.0-48-generic",
+      "/out/mux-empty.conf",
+      "2026-12-24T10:00:00.000Z",
+      newSuite,
+      { "sgr.underline.color": "unsupported", "sgr.underline.curly": "supported", "sgr.bold": "supported" },
+    )
+    const newer48OtherCfg = buildRun(
+      "r-newer-48-other",
+      "7.0.0-48-generic",
+      "/out/mux-newer.conf",
+      "2026-12-25T10:00:00.000Z",
+      newerSuite,
+      { "sgr.underline.color": "unsupported", "sgr.underline.curly": "supported", "sgr.bold": "supported" },
+    )
+
+    const history = linearHistory(["1".repeat(40), "2".repeat(40), "3".repeat(40)])
+    const proj = projectResults(
+      [oldSameCfg, oldOtherCfg, newSameCfg, newer48OtherCfg],
+      ids,
+      { currentProbeHash: newerSuite.probeHash, reopened: [] },
+      [],
+    )
+    const findKey = (osVersion: string, config: string) =>
+      Object.keys(proj.contexts).find(
+        (key) => proj.contexts[key]!.subject?.osVersion === osVersion && proj.contexts[key]!.subject?.config === config,
+      )!
+    const keyOldSame = findKey("7.0.0-43-generic", "/out/mux-empty.conf")
+    const keyOldOther = findKey("7.0.0-43-generic", "/out/mux-custom.conf")
+    const keyNewSame = findKey("7.0.0-48-generic", "/out/mux-empty.conf")
+    const keyNewer48 = findKey("7.0.0-48-generic", "/out/mux-newer.conf")
+
+    const subjects = new Map<string, CurrentResult>([
+      ["mux:screen", { routeKey: "screen", os: "linux", contextKey: keyNewer48, selected: proj.contexts[keyNewer48]! }],
+    ])
+    const pub = publicResults(proj, subjects, undefined, history)
+
+    const ctxOldSame = pub.projection.contexts[keyOldSame]!
+    const ctxOldOther = pub.projection.contexts[keyOldOther]!
+    const ctxNewSame = pub.projection.contexts[keyNewSame]!
+
+    expect(ctxNewSame.standing).toBe("older setup")
+    expect(ctxOldSame.standing).toBe("current")
+    // Superseded answer leaves featureResults and moves to reopened with exact reason; counts and score update.
+    expect(ctxOldSame.featureResults["sgr.underline.color"]).toBeUndefined()
+    expect(ctxOldSame.reopened?.["sgr.underline.color"]).toBe(
+      "A newer test of the same version gives the opposite answer.",
+    )
+    expect(ctxOldSame.counts.supported).toBe(2)
+    expect(ctxOldSame.score.supported).toBe(2)
+    expect(ctxOldSame.complete).toBe(false)
+    // Neighbours in the same setup stay untouched.
+    expect(ctxOldSame.featureResults["sgr.underline.curly"]?.status).toBe("supported")
+    expect(ctxOldSame.featureResults["sgr.bold"]?.status).toBe("supported")
+    // Same pair with another setting stays untouched.
+    expect(ctxOldOther.featureResults["sgr.underline.color"]?.status).toBe("supported")
+    expect(ctxOldOther.reopened).toBeUndefined()
+    expect(ctxOldOther.counts.supported).toBe(3)
+    // Newer answer itself stays untouched.
+    expect(ctxNewSame.featureResults["sgr.underline.color"]?.status).toBe("unsupported")
+    expect(ctxNewSame.reopened).toBeUndefined()
+    // Page payload (selectedByBackend) stays untouched.
+    expect(pub.selectedByBackend["mux:screen"]!.selected.featureResults["sgr.underline.color"]?.status).toBe(
+      "unsupported",
+    )
+    expect(pub.selectedByBackend["mux:screen"]!.selected.reopened).toBeUndefined()
+  })
+})

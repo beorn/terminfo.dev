@@ -518,6 +518,129 @@ function checkCitations(where: string, summary: PublicContextSummary, documents:
   }
 }
 
+/** Reason placed in `reopened` when a newer run of the same version and setup on another OS version disagrees. */
+const SUPERSEDED_ACROSS_OS_VERSION_REASON = "A newer test of the same version gives the opposite answer."
+
+const isBinaryVerdict = (status: AppCellStatus): status is "supported" | "unsupported" =>
+  status === "supported" || status === "unsupported"
+
+/**
+ * #34529 Piece 134: take back a single Supported/Unsupported answer when a newer stored result of the same
+ * program, program version, OS, outer terminal, multiplexer, permissions and settings (differing only in
+ * `osVersion`) gives the opposite answer. Compares against every setup including `"older setup"`; a newer
+ * `untestable` takes nothing back. Keeps the context's setup standing and every other answer untouched.
+ */
+function reopenSupersededAcrossOsVersion(
+  contexts: Record<string, PublicContextSummary>,
+): Record<string, PublicContextSummary> {
+  type Entry = {
+    contextKey: string
+    featureId: string
+    osVersion: string | null
+    status: "supported" | "unsupported"
+    measuredAtMs: number
+  }
+  const groups = new Map<string, Entry[]>()
+  for (const [contextKey, summary] of Object.entries(contexts)) {
+    const subject = summary.subject
+    if (!subject) continue
+    for (const [featureId, cell] of Object.entries(summary.featureResults)) {
+      if (!isBinaryVerdict(cell.status)) continue
+      const version = summary.sources[cell.origin.runId]?.subject.version
+      if (!version) continue
+      const measuredAtMs = Date.parse(cell.measuredAt)
+      if (!Number.isFinite(measuredAtMs)) continue
+      const groupKey = JSON.stringify([
+        subject.kind,
+        subject.id,
+        version,
+        subject.os,
+        subject.outerTerminal,
+        subject.mux,
+        subject.permissions,
+        subject.config,
+        featureId,
+      ])
+      const group = groups.get(groupKey) ?? []
+      group.push({
+        contextKey,
+        featureId,
+        osVersion: subject.osVersion,
+        status: cell.status,
+        measuredAtMs,
+      })
+      groups.set(groupKey, group)
+    }
+  }
+
+  const toReopen = new Map<string, Set<string>>()
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    let newest = group[0]!
+    for (let i = 1; i < group.length; i++) {
+      const candidate = group[i]!
+      if (candidate.measuredAtMs > newest.measuredAtMs) newest = candidate
+    }
+    const newestTieDisagrees = group.some(
+      (entry) => entry.measuredAtMs === newest.measuredAtMs && entry.status !== newest.status,
+    )
+    if (newestTieDisagrees) continue
+    for (const entry of group) {
+      if (entry.osVersion === newest.osVersion) continue
+      if (entry.measuredAtMs >= newest.measuredAtMs) continue
+      if (entry.status === newest.status) continue
+      const set = toReopen.get(entry.contextKey) ?? new Set<string>()
+      set.add(entry.featureId)
+      toReopen.set(entry.contextKey, set)
+    }
+  }
+  if (toReopen.size === 0) return contexts
+
+  return Object.fromEntries(
+    Object.entries(contexts).map(([contextKey, summary]) => {
+      const removed = toReopen.get(contextKey)
+      if (!removed) return [contextKey, summary]
+      const featureResults = { ...summary.featureResults }
+      const reopened: Record<string, string> = { ...summary.reopened }
+      const counts = { ...summary.counts }
+      let supported = summary.score.supported
+      let gradedRemoved = false
+      const noResult: Record<string, NoResultClass> | undefined = summary.noResult ? { ...summary.noResult } : undefined
+      const noResultDetail: Record<string, NoResultDetail> | undefined = summary.noResultDetail
+        ? { ...summary.noResultDetail }
+        : undefined
+      for (const featureId of removed) {
+        const cell = featureResults[featureId]
+        if (!cell || !isBinaryVerdict(cell.status)) continue
+        delete featureResults[featureId]
+        reopened[featureId] = SUPERSEDED_ACROSS_OS_VERSION_REASON
+        if (!isEnvironmentGroup(featureId)) {
+          gradedRemoved = true
+          counts[cell.status] = Math.max(0, (counts[cell.status] ?? 0) - 1)
+          if (cell.status === "supported") supported = Math.max(0, supported - 1)
+        }
+        if (noResult) delete noResult[featureId]
+        if (noResultDetail) delete noResultDetail[featureId]
+      }
+      const { noResult: _oldNoResult, noResultDetail: _oldNoResultDetail, ...rest } = summary
+      return [
+        contextKey,
+        {
+          ...rest,
+          counts,
+          score: { ...summary.score, supported },
+          ...(gradedRemoved && { complete: false }),
+          derivedIds: summary.derivedIds.filter((id) => !removed.has(id)),
+          reopened,
+          ...(noResult && Object.keys(noResult).length > 0 && { noResult }),
+          ...(noResultDetail && Object.keys(noResultDetail).length > 0 && { noResultDetail }),
+          featureResults,
+        },
+      ]
+    }),
+  )
+}
+
 /** The API and site consume canonical contexts and original run-owned evidence documents. */
 export function publicResults(
   projection: SelectedProjection,
@@ -731,7 +854,9 @@ export function publicResults(
     return decided
   }
   const selected: PublicProjection = {
-    contexts: Object.fromEntries(Object.entries(contexts).map(([key, context]) => [key, published(key, context)])),
+    contexts: reopenSupersededAcrossOsVersion(
+      Object.fromEntries(Object.entries(contexts).map(([key, context]) => [key, published(key, context)])),
+    ),
     versions: mapGroups(projection.versions),
     history: mapGroups(projection.history),
     contextCount: Object.keys(contexts).length,
