@@ -824,7 +824,9 @@ const ALLOWED_APP_LOG_PATTERNS: readonly RegExp[] = [
   /^\[PARSE ERROR\] (?:Ignoring|Unknown) OSC [A-Za-z0-9 _;:,=./-]{1,120}$/,
   /^WARN wezterm_term::terminalstate::performer > Unhandled OSC [A-Za-z0-9 _;:,=./-]{1,120}$/,
   /^warning\(io_handler\): [A-Za-z0-9 _()-]{1,120}$/,
-  /^\[DEBUG\] \[vte\] \[unhandled [a-z_]+\]: [A-Za-z0-9 _\[\]',.;:=/+-]{1,120}(?: at line \d+)?$/,
+  /^\[DEBUG\] \[vte\] \[unhandled [a-z_]+\]: [A-Za-z0-9 _\[\]',.;:=-]{1,120}(?: at line \d+)?$/,
+  /^\[DEBUG\] \[vte\] \[unhandled osc_dispatch\]: \[\['6''3''3'\],\['P'\],\['C''w''d''=''\/''t''m''p'\],?\](?: at line \d+)?$/,
+  /^\[DEBUG\] \[vte\] \[unhandled osc_dispatch\]: \[\['7'\],\['f''i''l''e'':''\/''\/''l''o''c''a''l''h''o''s''t''\/''t''e''r''m''i''n''f''o''-''c''w''d'\],?\](?: at line \d+)?$/,
 ]
 const FORBIDDEN_APP_LOG_PATH = /(?:\/nix\/|\/home\/|\/Users\/|\/hh\/|\/var\/)/i
 

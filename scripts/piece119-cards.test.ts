@@ -132,6 +132,48 @@ describe("Piece 119 point 1: program own-log cards say handles / doesn't handle 
     const osc633pLog = extractAppLogLine([{ observed: osc633pObserved }], "extensions.osc633-p")
     expect(osc633pLog).toBe("[DEBUG] [vte] [unhandled osc_dispatch]: [['6''3''3'],['P'],['C''w''d''=''/''t''m''p'],] at line 1341")
 
+    const osc7Observed = JSON.stringify({
+      reader: "report",
+      target: { code: "7" },
+      detail: {
+        phases: [
+          {
+            name: "target",
+            sentinel: "7655",
+            appended:
+              "[10.354894261s] [DEBUG] [vte] [unhandled osc_dispatch]: [['7'],['f''i''l''e'':''/''/''l''o''c''a''l''h''o''s''t''/''t''e''r''m''i''n''f''o''-''c''w''d'],] at line 1341\n",
+          },
+        ],
+      },
+    })
+    expect(extractAppLogLine([{ observed: osc7Observed }], "extensions.osc7-cwd")).toBe(
+      "[DEBUG] [vte] [unhandled osc_dispatch]: [['7'],['f''i''l''e'':''/''/''l''o''c''a''l''h''o''s''t''/''t''e''r''m''i''n''f''o''-''c''w''d'],] at line 1341",
+    )
+
+    const leakHostObserved = (payload: string) =>
+      JSON.stringify({
+        reader: "report",
+        target: { code: "7" },
+        detail: {
+          phases: [
+            {
+              name: "target",
+              sentinel: "7655",
+              appended: `[10.354894261s] [DEBUG] [vte] [unhandled osc_dispatch]: [['7'],[${payload}],] at line 1341\n`,
+            },
+          ],
+        },
+      })
+    expect(
+      extractAppLogLine(
+        [{ observed: leakHostObserved("'f''i''l''e'':''/''/''s''o''m''e''-''h''o''s''t''/''t''m''p''/''x'") }],
+        "extensions.osc7-cwd",
+      ),
+    ).toBeUndefined()
+    expect(
+      extractAppLogLine([{ observed: leakHostObserved("'file://some-host/tmp/x'") }], "extensions.osc7-cwd"),
+    ).toBeUndefined()
+
     const makeOwnLogCard = (featureId: string, sequence: string, listed: string, logLine?: string) =>
       buildCardModel({
         status: "unsupported",
