@@ -64,6 +64,8 @@ import {
   explainSentCommand,
   methodWord,
   testedMethodOf,
+  UNSHOWN_SCREENSHOT_NOTE,
+  unshownScreenshotNote,
   shortTerminalName,
   splitRawCommands,
   truncateCode,
@@ -5330,5 +5332,23 @@ describe("Piece 117 Fault 1: no card title overflows its box on phones (#34529)"
     expect(rule(".rc-title,\n.vp-doc .rc-title {")).toContain("overflow-wrap: anywhere")
     expect(rule(".rc-title-link,\n.vp-doc .rc-title-link {")).toContain("min-width: 0")
     expect(rule(".rc-title-link,\n.vp-doc .rc-title-link {")).toContain("overflow-wrap: anywhere")
+  })
+})
+
+describe("Piece 117 Fault 2 (point 2): screenshot card without a cropped picture says why (#34529)", () => {
+  it("returns the fixed sentence only for screenshot cards with no picture, and wires it into ResultEvidenceCell", () => {
+    expect(UNSHOWN_SCREENSHOT_NOTE).toBe("This run's picture isn't shown: it wasn't cut to the terminal's text.")
+    expect(unshownScreenshotNote("screenshot", undefined)).toBe(UNSHOWN_SCREENSHOT_NOTE)
+    expect(unshownScreenshotNote("screenshot", {})).toBe(UNSHOWN_SCREENSHOT_NOTE)
+    expect(unshownScreenshotNote("screenshot", { full: { url: "/api/v3/captures/a.png" } })).toBeUndefined()
+    expect(unshownScreenshotNote("screenshot", { observed: { url: "/api/v3/captures/a.png" } })).toBeUndefined()
+    expect(unshownScreenshotNote("screenshot", { textCells: "abc" })).toBeUndefined()
+    expect(unshownScreenshotNote("reply", undefined)).toBeUndefined()
+    expect(unshownScreenshotNote("screen state", undefined)).toBeUndefined()
+    expect(unshownScreenshotNote(undefined, undefined)).toBeUndefined()
+
+    const vue = readFileSync(join(process.cwd(), "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
+    expect(vue).toContain("unshownScreenshotNote(testedMethod.value, captures.value)")
+    expect(vue.match(/v-else-if="noPictureNote"/g)?.length).toBe(2)
   })
 })

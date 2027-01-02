@@ -680,6 +680,19 @@ export function testedMethodOf(
   return methodWord(type)
 }
 
+/** Shown in Technical details where a screenshot-tested card has no cropped terminal-grid picture (#34529 Piece 117). */
+export const UNSHOWN_SCREENSHOT_NOTE = "This run's picture isn't shown: it wasn't cut to the terminal's text."
+
+/** Returns the unshown-picture sentence iff the card says "Tested by screenshot" and has no picture to show. */
+export function unshownScreenshotNote(
+  testedMethod: string | undefined,
+  captures: { readonly full?: unknown; readonly observed?: unknown; readonly textCells?: unknown } | undefined,
+): string | undefined {
+  if (testedMethod !== "screenshot") return undefined
+  if (captures?.full || captures?.observed || captures?.textCells) return undefined
+  return UNSHOWN_SCREENSHOT_NOTE
+}
+
 /**
  * A title that belongs to the test, not to what it tests: a numbered one between two shell marks, which says that the
  * mark was read, and the start command that a multiplexer had as its title before, put back at the end.
@@ -5042,13 +5055,14 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       os: input.subjectOs,
       nonDefaultSetting: input.nonDefaultSetting,
     })
-    const specific = cleanReview && causeSlug !== "warp-prompt-mark-shell-only"
-      ? capitalizeFirst(/[.!?]$/.test(cleanReview) ? cleanReview : `${cleanReview}.`)
-      : unansweredColorQuery
-        ? `${subjectKind === "lib" ? "This library" : "This terminal"} did not answer the OSC ${unansweredColorQuery} color query, so there was no starting color to change and reset.`
-        : causeSlug
-          ? untestableCauseExplanation(featureId, subjectKind, causeSlug, exchange, kittyTransmitSetting)
-          : ""
+    const specific =
+      cleanReview && causeSlug !== "warp-prompt-mark-shell-only"
+        ? capitalizeFirst(/[.!?]$/.test(cleanReview) ? cleanReview : `${cleanReview}.`)
+        : unansweredColorQuery
+          ? `${subjectKind === "lib" ? "This library" : "This terminal"} did not answer the OSC ${unansweredColorQuery} color query, so there was no starting color to change and reset.`
+          : causeSlug
+            ? untestableCauseExplanation(featureId, subjectKind, causeSlug, exchange, kittyTransmitSetting)
+            : ""
     return {
       measured: false,
       steps: [],
@@ -7553,7 +7567,12 @@ export function da3AnsweredWithDa1NamesItsReply(
   if (!code) return model
   const [exampleCode, exampleFrom] = PASSING_REPLIES["device.tertiary-da"]!
   const said = "The terminal answered with its general ID (DA1) instead of a unit ID"
-  const { silent: _silent, withheld: _withheld, codeMuted: _muted, ...restReceived } = model.received ?? {
+  const {
+    silent: _silent,
+    withheld: _withheld,
+    codeMuted: _muted,
+    ...restReceived
+  } = model.received ?? {
     words: "",
   }
   return {
@@ -10177,7 +10196,11 @@ function sgrColorLabel(code: string): string | undefined {
   const rgb = /^ESC \[ (38|48)[;:]2[;:](?:\d*:)?(\d+)[;:](\d+)[;:](\d+) m$/.exec(code)
   if (rgb) {
     const hex = [rgb[2], rgb[3], rgb[4]]
-      .map((n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, "0"))
+      .map((n) =>
+        Math.max(0, Math.min(255, Number(n)))
+          .toString(16)
+          .padStart(2, "0"),
+      )
       .join("")
     return `${rgb[1] === "38" ? "Set text color" : "Set the background"} to ${plainColorName(hex)}`
   }
@@ -10243,7 +10266,11 @@ function disambiguateStep(step: CardStepRow): string | undefined {
  * (never a raw rgb: code; hex #rrggbb only where a color has no plain name) (#34529 Piece 73).
  */
 function disambiguateRepeatedSteps(model: CardModel): CardModel {
-  const norm = (c: string) => c.trim().replace(/\s*×\d+$/, "").replace(/^ESC \[ H$/, "ESC [ 1;1 H")
+  const norm = (c: string) =>
+    c
+      .trim()
+      .replace(/\s*×\d+$/, "")
+      .replace(/^ESC \[ H$/, "ESC [ 1;1 H")
   const groups = new Map<string, Set<string>>()
   for (const step of model.steps) {
     const code = norm(step.fullCode ?? step.code ?? "")
@@ -10355,7 +10382,8 @@ function decrqssConstantLevelNamesItsFailure(model: CardModel, input: BuildCardI
   const levelRe = /^\x1bP1\$r\d+;\d+"p\x1b\\$/
   if (f0 !== refusal || f1 !== refusal || f4 !== refusal || !levelRe.test(f2) || f3 !== f2) return model
 
-  const who = input.subjectKind === "lib" ? "The library" : input.subjectKind === "mux" ? "The multiplexer" : "The terminal"
+  const who =
+    input.subjectKind === "lib" ? "The library" : input.subjectKind === "mux" ? "The multiplexer" : "The terminal"
   const said = `${who} answers that it can't report these settings. The only one it reports never changes`
   const levelFormatted = formatControlBytes(f2)
   const stepNotes = [
@@ -10387,11 +10415,7 @@ function decrqssConstantLevelNamesItsFailure(model: CardModel, input: BuildCardI
 }
 
 /** Mode 1005 widens the window before clicking past column 95; insert that step from this run's CSI 18 t answers (#34529). */
-function utf8MouseNamesItsWidening(
-  model: CardModel,
-  featureId: string,
-  events: readonly TraceEvent[] = [],
-): CardModel {
+function utf8MouseNamesItsWidening(model: CardModel, featureId: string, events: readonly TraceEvent[] = []): CardModel {
   if (featureId !== "modes.utf8-mouse-1005" || !model.measured || model.steps.length === 0) return model
   const beforeWrite = events.findIndex((event) => event.kind === "write")
   const setupEvents = beforeWrite >= 0 ? events.slice(0, beforeWrite) : events
@@ -10581,7 +10605,9 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     storedChecks(input),
   )
   const named = theWidthIsReadAtTheSample(
-    expectedEndsLikeTheReply(stepsSayWhatTheyDo(dualScreenMouseSteps(judged, input), input.featureId, input.subjectKind)),
+    expectedEndsLikeTheReply(
+      stepsSayWhatTheyDo(dualScreenMouseSteps(judged, input), input.featureId, input.subjectKind),
+    ),
     input.featureId,
   )
   const clicked = linkClickCarriesTheMark(withoutUnmadeClick(named, storedChecks(input)), input.featureId)
@@ -10607,7 +10633,10 @@ function syncOutputSelfReleaseNote(
   if (!ms) return model
   return {
     ...model,
-    received: { ...model.received, codeNote: `If the mode stays on, the output appears by itself after about ${ms} ms` },
+    received: {
+      ...model.received,
+      codeNote: `If the mode stays on, the output appears by itself after about ${ms} ms`,
+    },
   }
 }
 

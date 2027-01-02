@@ -50,6 +50,7 @@ import {
   vendorExtensionOrigin,
   capitalizeFirst,
   testedMethodOf,
+  unshownScreenshotNote,
   oneBoxAsExpected,
   OSC99_OTHER_FORM_SENTENCE,
   whoLineParts,
@@ -797,9 +798,11 @@ const sentLabel = computed(() =>
 const readBack = computed(() =>
   captures.value?.observed || captures.value?.textCells ? undefined : cardModel.value.received?.value,
 )
+const noPictureNote = computed(() => unshownScreenshotNote(testedMethod.value, captures.value))
 const hasDetails = computed(() =>
   Boolean(
     captures.value?.full ||
+    noPictureNote.value ||
     methodDetailsText.value ||
     stepTable.value ||
     sentFromTrace.value ||
@@ -1435,6 +1438,7 @@ onBeforeUnmount(() => {
               @click="openFullShot"
             />
           </div>
+          <p v-else-if="noPictureNote" class="rc-muted">{{ noPictureNote }}</p>
           <div v-if="readBack" class="rc-bytes">
             <span class="rc-bytes-label">What we read back</span>
             <p class="rc-val-full">{{ keepCodes(readBack) }}</p>
@@ -1501,6 +1505,7 @@ onBeforeUnmount(() => {
               @click="openFullShot"
             />
           </div>
+          <p v-else-if="noPictureNote" class="rc-muted">{{ noPictureNote }}</p>
           <div v-if="readBack" class="rc-bytes">
             <span class="rc-bytes-label">What we read back</span>
             <p class="rc-val-full">{{ keepCodes(readBack) }}</p>
