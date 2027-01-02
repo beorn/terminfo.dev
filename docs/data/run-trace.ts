@@ -1032,7 +1032,7 @@ export function classifyUntestableCause(
   if (
     r.includes("colour setup does not work") ||
     r.includes("color setup does not work") ||
-    r.includes("doesn't let programs change this color") ||
+    (subjectKind !== "mux" && r.includes("doesn't let programs change this color")) ||
     r.includes("osc 10 set did not change") ||
     (r.includes("osc 12") && r.includes("unchanged"))
   ) {

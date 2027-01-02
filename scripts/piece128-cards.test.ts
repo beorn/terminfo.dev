@@ -7,7 +7,6 @@
 import { describe, expect, it } from "vitest"
 import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
 import { kittyTransmitSettingForDisplay } from "../docs/data/off-by-default.ts"
-import { RUN_SENTENCES } from "../docs/data/run-sentences.ts"
 import { classifyUntestableCause } from "../docs/data/run-trace.ts"
 
 function untestableCard(opts: {
@@ -41,8 +40,9 @@ describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
           "Untestable (no way): Warp v0.2026.12.09.08.19.stable_01 on macOS offers no way to read back this state. It gives no reply, changes nothing on screen, writes no default parser log, and its launch config is write-only.",
       })
       expect(cause, featureId).toBe("warp-parser-log-not-enabled")
-      expect(card.closing, featureId).toContain("parser debug log")
-      expect(card.closing, featureId).not.toContain("can’t see whether the terminal stores")
+      expect(card.closing, featureId).toBe(
+        "This run didn’t record Warp’s own log, which can show whether Warp handles this command.",
+      )
     }
   })
 
@@ -68,13 +68,22 @@ describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
       rawReply: warpRawReply,
     })
     expect(cause).toBe("color-changed-third-frame")
-    expect(card.closing).toContain("The color did change")
-    expect(card.closing).not.toMatch(/couldn’t change|couldn’t set/i)
+    expect(card.closing).toBe(
+      "The color changed, but not to the shade we expected, so our test stopped before it checked the reset.",
+    )
 
-    // Genuine NO_COLOUR_TO_RESET without third-colour note maps to prereq-color-setup-absent.
+    // Genuine NO_COLOUR_TO_RESET without third-colour note maps to prereq-color-setup-absent on apps,
+    // while mux rows keep their mux-specific cause (so Piece 127's Screen cause is never shadowed).
     expect(classifyUntestableCause("extensions.osc104-reset-palette", "term", rawReason, "{}")).toBe(
       "prereq-color-setup-absent",
     )
+    expect(
+      classifyUntestableCause(
+        "extensions.osc104-reset-palette",
+        "mux",
+        `${rawReason}; unchanged effect could have stopped at screen or its outer terminal kitty`,
+      ),
+    ).toBe("mux-or-outer-no-change")
   })
 
   it("B5: stored conhost OSC 112 recording with baseline #123456 explains the prior-test collision, never claiming color couldn’t change", () => {
@@ -103,8 +112,9 @@ describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
       rawReply: conhostRawReply,
     })
     expect(cause).toBe("cursor-already-test-color")
-    expect(card.closing).toContain("#123456")
-    expect(card.closing).not.toMatch(/couldn’t change|couldn’t set/i)
+    expect(card.closing).toBe(
+      "The cursor still had our test color from an earlier test, so setting it again couldn’t show a change.",
+    )
 
     // Negative guard: a baseline with a different color stays prereq-color-setup-absent.
     const normalBaseline = JSON.stringify({
@@ -155,7 +165,7 @@ describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
     }
   })
 
-  it("B8: stored vterm extensions.osc9-progress maps to lib-progress-as-notification and new red card has its own sentence", () => {
+  it("B8: stored vterm extensions.osc9-progress maps to lib-progress-as-notification and new red card renders via buildCardModel", () => {
     const { cause, card } = untestableCard({
       featureId: "extensions.osc9-progress",
       subjectKind: "lib",
@@ -165,14 +175,33 @@ describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
     expect(cause).toBe("lib-progress-as-notification")
     expect(card.closing).toContain("plain notification")
 
-    const sentence = RUN_SENTENCES.find(
-      (entry) =>
-        entry.test === "extensions.osc9-progress" &&
-        entry.kind === "lib" &&
-        entry.on === "no" &&
-        entry.when?.test("OSC 9;4 progress commands were stored verbatim as plain OSC 9 notifications instead of progress state"),
-    )
-    expect(sentence?.no).toBe("The library stores OSC 9;4 as a plain notification instead of a progress bar")
+    const parserState = {
+      before: [],
+      afterControl: ["terminfo-progress-control"],
+      afterSet: ["terminfo-progress-control", "4;1;50"],
+      afterClear: ["terminfo-progress-control", "4;1;50", "4;0"],
+    }
+    const redCard = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc9-progress",
+      featureName: "Progress bar (OSC 9;4)",
+      shortSubjectName: "vterm.js",
+      subjectKind: "lib",
+      assertionType: "buffer_state",
+      parserState,
+      exchange: {
+        writes: ["\x1b]9;terminfo-progress-control\x07", "\x1b]9;4;1;50\x07", "\x1b]9;4;0\x07"],
+        assertions: [
+          {
+            kind: "negative",
+            expected: "OSC 9;4 updates progress state instead of appending plain notifications",
+            observed: JSON.stringify(parserState),
+          },
+        ],
+      },
+    } as never)
+    expect(redCard.expected?.words).toBe("The progress is recorded")
+    expect(redCard.received?.words).toBe("The library stores OSC 9;4 as a plain notification instead of a progress bar")
   })
 
   it("B10: stored vt100 & vt220 extensions.kitty-graphics.display map to prereq-kitty-transmit-absent", () => {
@@ -226,8 +255,7 @@ describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
         rawReason,
       })
       expect(cause).toBe("lib-empty-keypad")
-      expect(card.closing).toContain("empty and keep no state")
-      expect(card.closing).not.toContain("leaves it to the app")
+      expect(card.closing).toBe("The library ignores the keypad commands, and our test setup can’t send it a keypad key.")
     }
   })
 

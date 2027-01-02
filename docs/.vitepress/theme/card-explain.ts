@@ -2526,11 +2526,11 @@ function untestableCauseExplanation(
       }
       return "macOS asks the person before an app may show notifications. Our test never presses Allow, so it can’t see whether one would arrive."
     case "color-changed-third-frame":
-      return "The color did change, to a third shade that didn’t match either our baseline or our reference frame, so our older test stopped before checking the reset."
+      return "The color changed, but not to the shade we expected, so our test stopped before it checked the reset."
     case "cursor-already-test-color":
-      return "The cursor already had our test color (#123456) from an earlier test before this test started, so setting the same color couldn’t show a change."
+      return "The cursor still had our test color from an earlier test, so setting it again couldn’t show a change."
     case "warp-parser-log-not-enabled":
-      return "This older run did not collect Warp’s parser debug log, which can check whether Warp handles this command."
+      return "This run didn’t record Warp’s own log, which can show whether Warp handles this command."
     case "clipboard-read-asks-user": {
       const who = subjectName ? shortTerminalName(subjectName, subjectKind) : "The terminal"
       return `${who} asks before a program may read the clipboard, and our test can’t answer that question for the user.`
@@ -2590,7 +2590,7 @@ function untestableCauseExplanation(
     case "lib-no-sign":
       return "The library doesn’t say whether it knows this command. An app can catch the command and handle it itself."
     case "lib-empty-keypad":
-      return "The library’s keypad handlers are empty and keep no state, and our test setup has no way to pass a keypad key to its key encoder."
+      return "The library ignores the keypad commands, and our test setup can’t send it a keypad key."
     case "lib-alt-screen-off":
       return "The library ships with its alternate screen off, and this mode turns the wheel into arrow keys only there."
     case "lib-progress-as-notification":

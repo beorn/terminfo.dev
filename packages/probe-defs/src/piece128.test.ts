@@ -39,6 +39,49 @@ describe("Piece 128 B2: Warp debug-log probes include OSC 176, 3008, and 666", (
   )
 })
 
+describe("Piece 128 C4: Windows console ETW trace covers OSC 113, 114, 117, and 119", () => {
+  test.each([
+    ["extensions.osc113-reset-pointer-fg", "113"],
+    ["extensions.osc114-reset-pointer-bg", "114"],
+    ["extensions.osc117-reset-highlight-bg", "117"],
+    ["extensions.osc119-reset-highlight-fg", "119"],
+  ] as const)("%s is in TRACED_COMMANDS as [%s] and grades Unsupported on console FAIL (Open on OK)", async (id, code) => {
+    expect(TRACED_COMMANDS[id]).toEqual([code])
+    const def = probeOf(id)
+    const runWithVerdict = (verdict: "FAIL" | "OK") =>
+      def.term!({
+        kind: "live",
+        now: () => Date.now(),
+        cols: 80,
+        rows: 24,
+        disposableTerminal: true,
+        write() {},
+        query: async () => null,
+        queryWithSentinel: async () => null,
+        queryCursorPosition: async () => null,
+        queryOutcome: async () => ({ match: null, reason: "timeout", raw: "", rawBase64: "" }),
+        queryWithSentinelOutcome: async () => ({
+          match: null,
+          reason: "sentinel",
+          raw: "",
+          rawBase64: "",
+          sentinel: { atMs: 1, graceMs: 250 },
+        }),
+        measureRenderedWidth: async () => ({ kind: "no-reply", step: "sample" }),
+        readParserTrace: async (commands) => ({
+          known: { body: "2;t", bel: "OK", st: "OK", effect: true },
+          unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+          commands: commands.map((body) => ({ body, bel: verdict, st: verdict })),
+        }),
+      } as never)
+
+    const failed = await runWithVerdict("FAIL")
+    expect(failed.observation).toMatchObject({ outcome: "unsupported", assertionType: "buffer_state" })
+    const handled = await runWithVerdict("OK")
+    expect(handled.observation?.outcome).not.toBe("unsupported")
+  })
+})
+
 describe("Piece 128 B6: libvterm modes.alt-scroll-1007 grades Unsupported on DECRPM Ps 0", () => {
   test("libvterm with DECRPM Ps 0 for mode 1007 alongside working mode 1006 control grades Unsupported (query_reply)", () => {
     const on = new Set<number>()

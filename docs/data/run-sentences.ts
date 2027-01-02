@@ -1519,7 +1519,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "extensions.osc9-progress",
     kind: "lib",
-    when: /stored verbatim as plain OSC 9 notifications/,
+    check: /updates progress state instead of appending plain notifications/,
     on: "no",
     expected: "The progress is recorded",
     no: "The library stores OSC 9;4 as a plain notification instead of a progress bar",

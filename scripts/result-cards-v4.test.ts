@@ -4592,8 +4592,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable (no way): Kitty 0.51.1 handles DECKPAM/DECKPNM only in the GUI; its public Screen has no keypad-state reader, and encode_key_for_tty has no keypad input.",
       expectedCause: "lib-empty-keypad",
-      expectedText:
-        /^The library’s keypad handlers are empty and keep no state, and our test setup has no way to pass a keypad key to its key encoder\.$/,
+      expectedText: /^The library ignores the keypad commands, and our test setup can’t send it a keypad key\.$/,
     },
     {
       label: "library that keeps marks A, B and C but not D",
