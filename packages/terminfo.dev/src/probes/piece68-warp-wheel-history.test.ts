@@ -42,6 +42,7 @@ interface WarpSimOptions {
   readonly fadingScrollbarLooks?: number
   readonly clipTopRow?: boolean
   readonly noHistory?: boolean
+  readonly maxHistoryLines?: number
   readonly initialMode1007?: "set" | "reset"
   readonly altScreenSharesScrollback?: boolean
   readonly ed3Mode?: "erases" | "keeps" | "earlier-shell-block" | "earlier-shell-block-in-view"
@@ -239,7 +240,12 @@ function createWarpWheelHarness(opts: WarpSimOptions = {}) {
           const evicted = screen.shift() ?? ""
           screen.push("")
           if (!onAltScreen) {
-            if (!opts.noHistory) primaryHistory.push(evicted)
+            if (!opts.noHistory) {
+              primaryHistory.push(evicted)
+              if (opts.maxHistoryLines !== undefined && primaryHistory.length > opts.maxHistoryLines) {
+                primaryHistory.splice(0, primaryHistory.length - opts.maxHistoryLines)
+              }
+            }
             addedPrimaryLine = true
           } else if (opts.altScreenSharesScrollback) {
             primaryHistory.push(evicted)
@@ -562,25 +568,32 @@ describe("Piece 68: Warp hosted mouse-wheel history route for all five rows", ()
     )
   }, 30_000)
 
-  it("grades scrollback.accumulate and scrollback.total-lines Yes with 'history was read back <n> lines' without claiming capacity, and stays open when wheel shows no history", async () => {
+  it("grades scrollback.accumulate with 1 turn, requires >= 10 lines across turns for scrollback.total-lines, and keeps < 10 or no-history open (Piece 122 pt 3)", async () => {
     const yes = await runPiece68Batch({ linesPerNotch: 3 }, ["scrollback.accumulate", "scrollback.total-lines"])
-    for (const id of ["scrollback.accumulate", "scrollback.total-lines"] as const) {
-      const row = yes.batch.results.find((r) => r.featureId === id)!
-      expect(row.status, row.reason).toBe("supported")
-      const obs = yes.observations.get(id)
-      expect(obs?.outcome).toBe("supported")
-      expect(obs?.note).toContain("history was read back 3 lines")
-      expect(obs?.note).toContain("end of the history was not reached")
-      expect(yes.parsedRun.results?.find((r) => r.featureId === id)?.status).toBe("supported")
-    }
+    const acc = yes.batch.results.find((r) => r.featureId === "scrollback.accumulate")!
+    expect(acc.status, acc.reason).toBe("supported")
+    expect(yes.observations.get("scrollback.accumulate")?.note).toContain("history was read back 3 lines")
+    expect(yes.parsedRun.results?.find((r) => r.featureId === "scrollback.accumulate")?.status).toBe("supported")
+
+    const tot = yes.batch.results.find((r) => r.featureId === "scrollback.total-lines")!
+    expect(tot.status, tot.reason).toBe("supported")
+    expect(yes.observations.get("scrollback.total-lines")?.note).toContain("at least 10 lines retained")
+    expect(yes.parsedRun.results?.find((r) => r.featureId === "scrollback.total-lines")?.status).toBe("supported")
     expect(yes.harness.pressedKeys).toEqual([])
     expect(yes.harness.clickedButtons.every((b) => b === 4 || b === 5)).toBe(true)
+
+    // Piece 122 pt 3: if Warp stops moving below 10 lines (e.g. only 5 lines in history), total-lines stays open!
+    const shortHistory = await runPiece68Batch({ linesPerNotch: 3, maxHistoryLines: 5 }, ["scrollback.total-lines"])
+    const shortRow = shortHistory.batch.results.find((r) => r.featureId === "scrollback.total-lines")!
+    expect(shortRow.status, shortRow.reason).toBe("probe-todo")
+    expect(shortRow.reason).toContain("stopped at 5 lines")
+    expect(shortRow.reason).toContain("at least 10 are required")
 
     const noHistory = await runPiece68Batch({ noHistory: true }, ["scrollback.accumulate", "scrollback.total-lines"])
     for (const id of ["scrollback.accumulate", "scrollback.total-lines"] as const) {
       expect(noHistory.batch.results.find((r) => r.featureId === id)?.status).toBe("probe-todo")
     }
-  }, 20_000)
+  }, 45_000)
 
   it("grades scrollback.alt-screen Yes (separate) and No (shared), turning mode 1007 off and restoring it", async () => {
     const yes = await runPiece68Batch({ initialMode1007: "set", altScreenSharesScrollback: false }, [

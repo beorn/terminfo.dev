@@ -510,14 +510,13 @@ async function emptyHistory(
 }
 
 /**
- * Piece 68 Rule 4: accumulate and total-lines on Warp's hosted wheel route. Yes = a line written more than
- * one screen above the bottom is seen again after the wheel, verified pixel-for-pixel against its painted
- * reference. The cap is not claimed and the end of history is not reached.
+ * Piece 68 Rule 4: accumulate on Warp's hosted wheel route. Yes = a line written more than one screen above
+ * the bottom is seen again after the wheel, verified pixel-for-pixel against its painted reference.
  */
 function heldWarpHistoryReadBack(
   ctx: TermProbeSource,
   reader: Reader,
-  label: "scrollback.accumulate" | "scrollback.total-lines",
+  label: "scrollback.accumulate",
 ): Promise<ProbeCallbackResult> {
   return heldRow(ctx, reader, label, async (fixture, bracket) => {
     await fixture.prepare()
@@ -1051,9 +1050,91 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
   })
 }
 
+/**
+ * #45888 Piece 122 pt 3: Warp total-lines holds the same 10-line bar as every other app. Turn the wheel up
+ * repeatedly until at least GROWTH (10) lines are read back or the view stops moving; fewer than 10 stays open.
+ */
+function heldTotalLinesWarpWheel(ctx: TermProbeSource, reader: Reader): Promise<ProbeCallbackResult> {
+  return heldRow(ctx, reader, "scrollback.total-lines", async (fixture, bracket) => {
+    await fixture.prepare()
+    // Displace enough extra lines that a multi-line wheel notch (e.g. 3 lines/turn -> 3, 6, 9, 12) can cross 10
+    // without scrolling past our own fixture lines into any earlier Warp shell block.
+    const written = Math.max(GROWTH, Math.min(ctx.rows - 3, GROWTH + 5))
+    for (let index = 0; index < written; index++) fixture.displace("g")
+    let best: Bracket | undefined
+    let bestShift = 0
+    let bestTurns = 0
+    let attempts = 0
+    let last: Bracket | undefined
+    for (let turns = 1; turns <= GROWTH; turns++) {
+      attempts = turns
+      const turn = await bracket(
+        `after growth, wheel ${turns}`,
+        "pageUp",
+        undefined,
+        turns > 1
+          ? async () => {
+              const route = ctx.viewportScroll
+              if (!route) throw new Error("viewport wheel route unavailable for additional turn")
+              for (let extra = 1; extra < turns; extra++) await route.press("pageUp")
+            }
+          : undefined,
+      )
+      last = turn
+      if (turn.reading.status !== "candidate") break
+      const shift = turn.reading.candidate.shift
+      if (best !== undefined && shift <= bestShift) break
+      best = turn
+      bestShift = shift
+      bestTurns = turns
+      if (shift >= GROWTH) break
+    }
+    return async (qualify) => {
+      if (!best) {
+        const failed = last ? await qualify(last) : "wheel-up showed no history lines"
+        return todo(typeof failed === "string" ? failed : "wheel-up showed no history lines", {
+          page: last?.reading,
+          turns: attempts,
+          required: GROWTH,
+          route: reader.route,
+        })
+      }
+      const seen = await qualify(best)
+      if (typeof seen === "string") {
+        return todo(seen, { page: best.reading, turns: attempts, required: GROWTH, route: reader.route })
+      }
+      if (seen.candidate.shift < GROWTH) {
+        return todo(
+          `wheel-up stopped at ${seen.candidate.shift} lines above the bottom after ${attempts} turn${attempts === 1 ? "" : "s"}; at least ${GROWTH} are required`,
+          {
+            shift: seen.candidate.shift,
+            readBackLines: seen.candidate.shift,
+            turns: attempts,
+            required: GROWTH,
+            route: reader.route,
+          },
+        )
+      }
+      return decided(
+        "supported",
+        `wheel-up read back ${seen.candidate.shift} lines across ${bestTurns} turn${bestTurns === 1 ? "" : "s"}; at least ${GROWTH} lines retained`,
+        `at least ${GROWTH} lines retained`,
+        [seen],
+        {
+          shift: seen.candidate.shift,
+          readBackLines: seen.candidate.shift,
+          growth: seen.candidate.shift,
+          turns: bestTurns,
+          route: reader.route,
+        },
+      )
+    }
+  })
+}
+
 export function heldTotalLines(ctx: TermProbeSource, reader: Reader): Promise<ProbeCallbackResult> {
   if (reader.route === WARP_WHEEL_VIEWPORT_ROUTE) {
-    return heldWarpHistoryReadBack(ctx, reader, "scrollback.total-lines")
+    return heldTotalLinesWarpWheel(ctx, reader)
   }
   return heldRow(ctx, reader, "scrollback.total-lines", async (fixture, bracket) => {
     const [emptyTop, emptyPage] = await emptyHistory(fixture, bracket)
