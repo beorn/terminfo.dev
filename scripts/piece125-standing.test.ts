@@ -101,6 +101,7 @@ describe("Piece 125 item 1: older version standing and version ordering", () => 
     const history = linearHistory(["r1", "r2"])
     expect(compareProgramVersions("0.17.0", "nightly-2026-12-10")).toBeUndefined()
     expect(compareProgramVersions("nightly-2026-12-10-aaa", "nightly-2026-12-10-bbb")).toBeUndefined()
+    expect(compareProgramVersions("0-unstable-2026-12-10", "20261210-080000-deadbeef")).toBeUndefined()
     expect(compareProgramVersions("1.0.0", "unknown")).toBeUndefined()
 
     const result = classifySetups(
@@ -257,11 +258,15 @@ describe("Piece 125 item 2: no page reads standing or changes through it", () =>
 
     const key502 = Object.keys(projBoth.contexts).find((k) => k.includes("7.0.0-34-generic"))!
     const key503 = Object.keys(projBoth.contexts).find((k) => k.includes("7.0.0-48-generic"))!
+    const keyNewOnly = Object.keys(projNewOnly.contexts)[0]!
     const subjectsBoth = new Map<string, CurrentResult>([
       ["mux:screen", { routeKey: "screen", os: "linux", contextKey: key503, selected: projBoth.contexts[key503]! }],
     ])
     const subjectsNew = new Map<string, CurrentResult>([
-      ["mux:screen", { routeKey: "screen", os: "linux", contextKey: key503, selected: projNewOnly.contexts[key503]! }],
+      [
+        "mux:screen",
+        { routeKey: "screen", os: "linux", contextKey: keyNewOnly, selected: projNewOnly.contexts[keyNewOnly]! },
+      ],
     ])
 
     const pubBoth = publicResults(projBoth, subjectsBoth, undefined, history)
@@ -269,8 +274,15 @@ describe("Piece 125 item 2: no page reads standing or changes through it", () =>
 
     expect(pubBoth.projection.contexts[key502]!.standing).toBe("older version")
     expect(pubBoth.projection.contexts[key503]!.standing).toBe("current")
-    // Selected page summary is identical whether or not the older-version context is present.
-    expect(pubBoth.selectedByBackend["mux:screen"]).toEqual(pubNew.selectedByBackend["mux:screen"])
+    // Selected page payload (everything pages render, apart from 1-context bare vs 2-context qualified key) is identical.
+    const pagePayload = (entry: (typeof pubBoth.selectedByBackend)[string]) => {
+      const { contextKey: _ck, selected, ...rest } = entry
+      const { contextKey: _sck, ...selectedBody } = selected
+      return { ...rest, selected: selectedBody }
+    }
+    expect(pagePayload(pubBoth.selectedByBackend["mux:screen"]!)).toEqual(
+      pagePayload(pubNew.selectedByBackend["mux:screen"]!),
+    )
   })
 })
 

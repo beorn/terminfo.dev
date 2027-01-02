@@ -2756,7 +2756,7 @@
       "graded": "supported",
       "reason": "The test had no italic-underline control, so parsing SGR 4:3m as italic plus single underline passed as a curly underline",
       "reopenedOn": "2027-01-02",
-      "ruling": "@cpo/term 2027-01-02, issue 34529 Piece 125 (e94e03ac): withdraw Screen 5.0.2 false positive proved by other-system comparison",
+      "ruling": "@cpo/term 2027-01-02, issue 34529 Piece 125 (e94e03ac): withdraw Screen 5.0.2 and early 5.0.3 runs (d1dfc188ec70) false positives proved by other-system comparison",
       "evidence": "packages/probe-defs/src/sgr.ts:1585-1589 names the 4:3-read-as-4;3 italic-underline control; capture PNG ad576ca87bfa145d3f2ed7c9f5102714e559b48a1eca5d61e3865fbbfbf9f0d3.png renders italic straight single underline identical to 5.0.3 unsupported",
       "exit": {
         "kind": "remeasured",

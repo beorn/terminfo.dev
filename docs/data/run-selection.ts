@@ -446,13 +446,13 @@ export function compareProgramVersions(a: string, b: string): -1 | 0 | 1 | undef
   if (!pa || !pb) return undefined
   if (pa.kind !== pb.kind) return undefined
   if (pa.kind === "date" && pb.kind === "date") {
-    const len = Math.max(pa.parts.length, pb.parts.length)
-    for (let i = 0; i < len; i++) {
-      const x = pa.parts[i] ?? 0
-      const y = pb.parts[i] ?? 0
+    const shared = Math.min(pa.parts.length, pb.parts.length)
+    for (let i = 0; i < shared; i++) {
+      const x = pa.parts[i]!
+      const y = pb.parts[i]!
       if (x !== y) return x < y ? -1 : 1
     }
-    // Same calendar stamp on two distinct build identifiers cannot be ordered safely.
+    // Equal across all shared date/time components (e.g. same day, or same timestamp on two builds): cannot order safely.
     return undefined
   }
   if (pa.kind === "numeric" && pb.kind === "numeric") {
