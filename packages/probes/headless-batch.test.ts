@@ -793,20 +793,18 @@ for (const scenario of [
         },
       )
       const expected = scenario.ids.map((featureId) => {
-        const slot =
-          featureId === "extensions.osc10-fg-color" ? 10 : featureId === "extensions.osc11-bg-color" ? 11 : 12
-        const nativeDeclaration = scenario.name === "ghostty-native"
-        const colour = slot === 10 ? "foreground" : "background"
-        const status = nativeDeclaration ? "untestable" : scenario.name === "alacritty" ? "supported" : "probe-todo"
+        const ghosttyColor =
+          scenario.name === "ghostty-native" &&
+          (featureId === "extensions.osc10-fg-color" ||
+            featureId === "extensions.osc11-bg-color" ||
+            featureId === "extensions.osc12-cursor-color")
+        const nativeDeclaration = scenario.name === "ghostty-native" && !ghosttyColor
+        const status = nativeDeclaration ? "untestable" : "supported"
         const reason = nativeDeclaration
-          ? featureId === "extensions.osc0-icon-title"
-            ? "Untestable (no way): libghostty-vt 1.1.0 sends OSC 0 to window-title handling. The bridge exposes the title and has no icon label to read."
-            : slot === 12
-              ? "Untestable (app): the headless libghostty-vt 1.1.0 cursor and fallback foreground start unset. A later configured cursor reply does not reveal the app's default."
-              : `Untestable (app): the headless libghostty-vt 1.1.0 ${colour} starts unset. A later set-and-query succeeds and does not reveal the app's default.`
-          : scenario.name === "alacritty"
-            ? "The library held X until release. This checks its grid only."
-            : "Open: asking for the icon name (CSI 20 t, a short window name) got no answer within our wait, and no reply control worked in this test. With these readings, our test cannot tell whether OSC 0 set both names."
+          ? "Untestable (no way): libghostty-vt 1.1.0 sends OSC 0 to window-title handling. The bridge exposes the title and has no icon label to read."
+          : ghosttyColor
+            ? "Answers once a color is set; the library writes the reply itself and resets it to unset"
+            : "The library held X until release. This checks its grid only."
         return {
           featureId,
           status,
@@ -880,10 +878,12 @@ test.runIf(OWNED_LAYOUT)("xterm.js as shipped leaves its color, size and clipboa
     adapterType: "js",
     adapterPath: fileURLToPath(import.meta.resolve("@termless/xtermjs")),
   })
+  // #34529 Piece 124 item 4: xterm.js logs OSC 52 as unknown itself (XTERM_LOGGED + stands "all but silence"),
+  // so extensions.osc52-read grades unsupported while color and pixel-size questions stay untestable.
   expect(batch.results.map(({ featureId, status }) => ({ featureId, status }))).toEqual(
     ids.map((featureId) => ({
       featureId,
-      status: "untestable",
+      status: featureId === "extensions.osc52-read" ? "unsupported" : "untestable",
     })),
   )
   const manifest = {
