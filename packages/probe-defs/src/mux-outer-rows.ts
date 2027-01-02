@@ -728,8 +728,7 @@ export const MUX_OSC5522_ROW: MuxOuterRow = {
   write: "\u001b]5522;type=write\u0007",
 }
 const defaultMuxOsc5522Grade = muxOuterRowGrade(MUX_OSC5522_ROW, {
-  passedOn:
-    "Open: the multiplexer passed OSC 5522 on to the outer terminal; whether it was applied was not read here.",
+  passedOn: "Open: the multiplexer passed OSC 5522 on to the outer terminal; whether it was applied was not read here.",
   dropped: "The multiplexer neither answers OSC 5522 nor passes it on",
   unsettled: (_read, seen) =>
     (seen as { fence?: unknown } | undefined)?.fence

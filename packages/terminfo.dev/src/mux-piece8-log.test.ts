@@ -614,17 +614,18 @@ test(
     expect(written).not.toContain("7654;")
     expect(written).not.toContain("7655;")
     expect(noBatch.results.find((r) => r.featureId === featureId)?.status).toBe("unsupported")
-    expect((await runHerdr633eThroughBatch({ titleControl: false })).batch.results.find((r) => r.featureId === featureId)?.status).toBe(
-      "probe-todo",
-    )
     expect(
-      (await runHerdr633eThroughBatch({ forwardedLine: "[1.234] Ignoring OSC 633, use by Windows Terminal" })).batch.results.find(
-        (r) => r.featureId === featureId,
-      )?.status,
+      (await runHerdr633eThroughBatch({ titleControl: false })).batch.results.find((r) => r.featureId === featureId)
+        ?.status,
     ).toBe("probe-todo")
-    expect((await runHerdr633eThroughBatch({ cpr: false })).batch.results.find((r) => r.featureId === featureId)?.status).toBe(
-      "probe-todo",
-    )
+    expect(
+      (
+        await runHerdr633eThroughBatch({ forwardedLine: "[1.234] Ignoring OSC 633, use by Windows Terminal" })
+      ).batch.results.find((r) => r.featureId === featureId)?.status,
+    ).toBe("probe-todo")
+    expect(
+      (await runHerdr633eThroughBatch({ cpr: false })).batch.results.find((r) => r.featureId === featureId)?.status,
+    ).toBe("probe-todo")
   },
 )
 

@@ -150,24 +150,27 @@ test.each([
 test.each([
   ["modes.alt-screen.exit", "?1049h", "?1049l"],
   ["sgr.selective-reset.italic", "3m", "23m"],
-])("%s grades Unsupported when its own target is reported unhandled, and stays Open without control", (id, setup, target) => {
-  const definition = ALL_PROBES.find((entry) => entry.id === id)!
-  const direct = reportingSource({ records: [recordsCsi(target)], titleApplies: false })
-  Object.assign(direct, { backendName: "vt100" })
-  expect(definition.lib!(direct).observation).toMatchObject({ outcome: "unsupported", assertionType: "buffer_state" })
+])(
+  "%s grades Unsupported when its own target is reported unhandled, and stays Open without control",
+  (id, setup, target) => {
+    const definition = ALL_PROBES.find((entry) => entry.id === id)!
+    const direct = reportingSource({ records: [recordsCsi(target)], titleApplies: false })
+    Object.assign(direct, { backendName: "vt100" })
+    expect(definition.lib!(direct).observation).toMatchObject({ outcome: "unsupported", assertionType: "buffer_state" })
 
-  for (const spec of [
-    { records: [recordsCsi(setup)], boldApplies: false },
-    { records: [recordsCsi(setup), recordsCsi("1m")] },
-    { records: [] },
-  ]) {
-    const source = reportingSource({ ...spec, titleApplies: false })
-    Object.assign(source, { backendName: "vt100" })
-    const result = definition.lib!(source)
-    expect(isDeclaredUntestable(result)).toBe(false)
-    expect(result.observation?.outcome).not.toBe("unsupported")
-  }
-})
+    for (const spec of [
+      { records: [recordsCsi(setup)], boldApplies: false },
+      { records: [recordsCsi(setup), recordsCsi("1m")] },
+      { records: [] },
+    ]) {
+      const source = reportingSource({ ...spec, titleApplies: false })
+      Object.assign(source, { backendName: "vt100" })
+      const result = definition.lib!(source)
+      expect(isDeclaredUntestable(result)).toBe(false)
+      expect(result.observation?.outcome).not.toBe("unsupported")
+    }
+  },
+)
 
 const probe = (id: string) => extensionsProbes.find((entry) => entry.id === id)!
 const sgr = (id: string) => sgrProbes.find((entry) => entry.id === id)!

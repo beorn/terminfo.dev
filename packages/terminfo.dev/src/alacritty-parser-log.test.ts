@@ -43,7 +43,9 @@ function simulateAlacrittyVteLog(
     lines.push('Created log file at "/var/folders/secret/Alacritty-12345.log"')
     lines.push("[0.001234567s] [INFO ] [alacritty] Welcome to Alacritty")
     lines.push("[0.002345678s] [DEBUG] [alacritty_winit_event] RedrawRequested")
-    lines.push("[0.003456789s] [DEBUG] [vte] [unhandled osc_dispatch]: [['9''9''9'],['p''r''i''v''a''t''e'],] at line 1341")
+    lines.push(
+      "[0.003456789s] [DEBUG] [vte] [unhandled osc_dispatch]: [['9''9''9'],['p''r''i''v''a''t''e'],] at line 1341",
+    )
   }
   let seq = 1
   for (const output of sentOutputs) {
@@ -143,7 +145,9 @@ describe("Piece 129: Alacritty macOS VTE debug-log reader", () => {
       logSwitch: undefined,
       send: async () => true,
     })
-    expect(gradeParserTrace(alacrittyParserTraceReading(offLook, ["113"], { nonce: "nonce-off" })).observation).toBeUndefined()
+    expect(
+      gradeParserTrace(alacrittyParserTraceReading(offLook, ["113"], { nonce: "nonce-off" })).observation,
+    ).toBeUndefined()
 
     const sentBadKnown: string[] = []
     const badKnownLook = await lookAtAlacrittyParserLog({

@@ -1561,12 +1561,12 @@ function muxSgrCommandPhases(text: string, nonce: string): OuterCommandScan<[str
         // and foreground with standalone colon-form extended colours (`48:5:5`, `48:2:R:G:B`, `38:5:N`, `38:2:R:G:B`).
         // Standalone colon-form fg/bg colours (`38`/`48`, never `58` underline colour, never semicolon-separated or
         // compound `;...`) are colour operands, never text attributes.
-        ((/^[34]8:2:(?:\d{0,3}:)?\d{1,3}:\d{1,3}:\d{1,3}$/.test(parameters) &&
+        (/^[34]8:2:(?:\d{0,3}:)?\d{1,3}:\d{1,3}:\d{1,3}$/.test(parameters) &&
           parameters
             .split(":")
             .slice(2)
             .every((channel) => channel === "" || Number(channel) <= 255)) ||
-          (/^[34]8:5:\d{1,3}$/.test(parameters) && Number(parameters.split(":")[2]) <= 255))
+        (/^[34]8:5:\d{1,3}$/.test(parameters) && Number(parameters.split(":")[2]) <= 255)
       ) {
         continue
       } else if (parameters.split(";").some((value) => [38, 48, 58].includes(Number(value.split(":")[0])))) {

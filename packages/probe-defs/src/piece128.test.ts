@@ -45,41 +45,44 @@ describe("Piece 128 C4: Windows console ETW trace covers OSC 113, 114, 117, and 
     ["extensions.osc114-reset-pointer-bg", "114"],
     ["extensions.osc117-reset-highlight-bg", "117"],
     ["extensions.osc119-reset-highlight-fg", "119"],
-  ] as const)("%s is in TRACED_COMMANDS as [%s] and grades Unsupported on console FAIL (Open on OK)", async (id, code) => {
-    expect(TRACED_COMMANDS[id]).toEqual([code])
-    const def = probeOf(id)
-    const runWithVerdict = (verdict: "FAIL" | "OK") =>
-      def.term!({
-        kind: "live",
-        now: () => Date.now(),
-        cols: 80,
-        rows: 24,
-        disposableTerminal: true,
-        write() {},
-        query: async () => null,
-        queryWithSentinel: async () => null,
-        queryCursorPosition: async () => null,
-        queryOutcome: async () => ({ match: null, reason: "timeout", raw: "", rawBase64: "" }),
-        queryWithSentinelOutcome: async () => ({
-          match: null,
-          reason: "sentinel",
-          raw: "",
-          rawBase64: "",
-          sentinel: { atMs: 1, graceMs: 250 },
-        }),
-        measureRenderedWidth: async () => ({ kind: "no-reply", step: "sample" }),
-        readParserTrace: async (commands) => ({
-          known: { body: "2;t", bel: "OK", st: "OK", effect: true },
-          unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
-          commands: commands.map((body) => ({ body, bel: verdict, st: verdict })),
-        }),
-      } as never)
+  ] as const)(
+    "%s is in TRACED_COMMANDS as [%s] and grades Unsupported on console FAIL (Open on OK)",
+    async (id, code) => {
+      expect(TRACED_COMMANDS[id]).toEqual([code])
+      const def = probeOf(id)
+      const runWithVerdict = (verdict: "FAIL" | "OK") =>
+        def.term!({
+          kind: "live",
+          now: () => Date.now(),
+          cols: 80,
+          rows: 24,
+          disposableTerminal: true,
+          write() {},
+          query: async () => null,
+          queryWithSentinel: async () => null,
+          queryCursorPosition: async () => null,
+          queryOutcome: async () => ({ match: null, reason: "timeout", raw: "", rawBase64: "" }),
+          queryWithSentinelOutcome: async () => ({
+            match: null,
+            reason: "sentinel",
+            raw: "",
+            rawBase64: "",
+            sentinel: { atMs: 1, graceMs: 250 },
+          }),
+          measureRenderedWidth: async () => ({ kind: "no-reply", step: "sample" }),
+          readParserTrace: async (commands) => ({
+            known: { body: "2;t", bel: "OK", st: "OK", effect: true },
+            unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+            commands: commands.map((body) => ({ body, bel: verdict, st: verdict })),
+          }),
+        } as never)
 
-    const failed = await runWithVerdict("FAIL")
-    expect(failed.observation).toMatchObject({ outcome: "unsupported", assertionType: "buffer_state" })
-    const handled = await runWithVerdict("OK")
-    expect(handled.observation?.outcome).not.toBe("unsupported")
-  })
+      const failed = await runWithVerdict("FAIL")
+      expect(failed.observation).toMatchObject({ outcome: "unsupported", assertionType: "buffer_state" })
+      const handled = await runWithVerdict("OK")
+      expect(handled.observation?.outcome).not.toBe("unsupported")
+    },
+  )
 })
 
 describe("Piece 128 B6: libvterm modes.alt-scroll-1007 grades Unsupported on DECRPM Ps 0", () => {
@@ -202,30 +205,33 @@ describe("Piece 128 B8: vterm extensions.osc9-progress grades Unsupported when O
 })
 
 describe("Piece 128 B10: vt100/vt220 extensions.kitty-graphics.display keeps prereq-kitty-transmit-absent", () => {
-  test.each(["vt100", "vt220"] as const)("%s returns transmit prerequisite Untestable instead of D2 no-reply-writer", (backend) => {
-    const source: LibProbeSource = {
-      ...inertLibProbeSource(),
-      backendName: backend,
-      runtimeIdentity: {
-        kind: "js",
-        runtimeFormat: "js",
-        engineVersion: "0.17.1",
-      } as HeadlessRuntimeIdentity,
-      queryWithSentinelOutcome: () => ({
-        reason: "sentinel",
-        raw: "\x1b[?1;2c",
-        rawBase64: "G1s/MTsyYw==",
-        match: null,
-        sentinel: { atMs: 0, graceMs: 250 },
-      }),
-    }
-    const result = probeOf("extensions.kitty-graphics.display").lib!(source)
-    expect(isDeclaredUntestable(result)).toBe(true)
-    const reason = result.tests?.[0]?.reason ?? result.note ?? ""
-    expect(reason).toContain("Kitty graphics transmit")
-    expect(reason).not.toContain("strict DEC VT100")
-    expect(reason).not.toContain("sixel/Kitty graphics deliberately absent")
-  })
+  test.each(["vt100", "vt220"] as const)(
+    "%s returns transmit prerequisite Untestable instead of D2 no-reply-writer",
+    (backend) => {
+      const source: LibProbeSource = {
+        ...inertLibProbeSource(),
+        backendName: backend,
+        runtimeIdentity: {
+          kind: "js",
+          runtimeFormat: "js",
+          engineVersion: "0.17.1",
+        } as HeadlessRuntimeIdentity,
+        queryWithSentinelOutcome: () => ({
+          reason: "sentinel",
+          raw: "\x1b[?1;2c",
+          rawBase64: "G1s/MTsyYw==",
+          match: null,
+          sentinel: { atMs: 0, graceMs: 250 },
+        }),
+      }
+      const result = probeOf("extensions.kitty-graphics.display").lib!(source)
+      expect(isDeclaredUntestable(result)).toBe(true)
+      const reason = result.tests?.[0]?.reason ?? result.note ?? ""
+      expect(reason).toContain("Kitty graphics transmit")
+      expect(reason).not.toContain("strict DEC VT100")
+      expect(reason).not.toContain("sixel/Kitty graphics deliberately absent")
+    },
+  )
 })
 
 describe("Piece 128 C5 & C6: bold-qualified DECRQSS m runs before SGR_ATTRIBUTE_READER_ABSENCE", () => {
@@ -260,14 +266,17 @@ describe("Piece 128 C5 & C6: bold-qualified DECRQSS m runs before SGR_ATTRIBUTE_
     ["libvterm", "0.3.3", "sgr.overline", "\x1bP1$r1m\x1b\\", "\x1bP1$rm\x1b\\"],
     ["kitty", "0.51.1", "sgr.overline", "\x1bP1$r0;22;1m\x1b\\", "\x1bP1$rm\x1b\\"],
     ["kitty", "0.51.1", "sgr.hidden", "\x1bP1$r0;22;1m\x1b\\", "\x1bP1$rm\x1b\\"],
-  ] as const)("%s %s grades Unsupported (query_reply) via bold-qualified DECRQSS m", (backend, version, id, bold, target) => {
-    const source = makeSgrDecrqssSource(backend, version, bold, target, true)
-    const def = probeOf(id)
-    const result = def.lib!(source)
-    expect(isDeclaredUntestable(result)).toBe(false)
-    expect(result.observation).toMatchObject({ outcome: "unsupported", assertionType: "query_reply" })
-    expect(libAssertionTypes(def, source)).toContain("query_reply")
-  })
+  ] as const)(
+    "%s %s grades Unsupported (query_reply) via bold-qualified DECRQSS m",
+    (backend, version, id, bold, target) => {
+      const source = makeSgrDecrqssSource(backend, version, bold, target, true)
+      const def = probeOf(id)
+      const result = def.lib!(source)
+      expect(isDeclaredUntestable(result)).toBe(false)
+      expect(result.observation).toMatchObject({ outcome: "unsupported", assertionType: "query_reply" })
+      expect(libAssertionTypes(def, source)).toContain("query_reply")
+    },
+  )
 
   test("falls back to SGR_ATTRIBUTE_READER_ABSENCE when DECRQSS m is unanswered (e.g. alacritty sgr.overline)", () => {
     const source = makeSgrDecrqssSource("alacritty", "0.26.0", "", "", false)
@@ -395,11 +404,14 @@ describe("Piece 128 C10: libvterm & wezterm extensions.osc720-scroll-up grade Un
     }
   }
 
-  test.each(["libvterm", "wezterm"] as const)("%s grades Unsupported (buffer_state) when OSC 720 is reported unhandled", (backend) => {
-    const result = probeOf("extensions.osc720-scroll-up").lib!(makeOsc720Source(backend, true))
-    expect(isDeclaredUntestable(result)).toBe(false)
-    expect(result.observation).toMatchObject({ outcome: "unsupported", assertionType: "buffer_state" })
-  })
+  test.each(["libvterm", "wezterm"] as const)(
+    "%s grades Unsupported (buffer_state) when OSC 720 is reported unhandled",
+    (backend) => {
+      const result = probeOf("extensions.osc720-scroll-up").lib!(makeOsc720Source(backend, true))
+      expect(isDeclaredUntestable(result)).toBe(false)
+      expect(result.observation).toMatchObject({ outcome: "unsupported", assertionType: "buffer_state" })
+    },
+  )
 
   test("falls back to productViewport Untestable when no unhandled report exists", () => {
     const result = probeOf("extensions.osc720-scroll-up").lib!(makeOsc720Source("libvterm", false))

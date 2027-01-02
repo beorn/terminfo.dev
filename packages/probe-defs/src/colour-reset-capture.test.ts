@@ -608,7 +608,11 @@ async function runCursorRow(
 ) {
   const read = ALL_PROBES.find((entry) => entry.id === id)?.term
   if (!read) throw new Error(`${id} has no term arm`)
-  const ctx = source({ ...silentCursorConsole(reset, takes, initialColour), later } as never, "pixels", () => "\x1b[?62;22c")
+  const ctx = source(
+    { ...silentCursorConsole(reset, takes, initialColour), later } as never,
+    "pixels",
+    () => "\x1b[?62;22c",
+  )
   const { capture, queryWithSentinelOutcome } = ctx
   return read(
     Object.assign(ctx, {
@@ -658,16 +662,19 @@ test.each([
   ["takes the colour visually", true, "works", false],
   ["takes the colour visually and ignores OSC 112", true, "ignored", false],
   ["ignores the colour", false, "works", false],
-] as const)("OSC 12 without an answer grades fenced-silence by query_reply on a console that %s", async (_name, takes, reset, mux) => {
-  const result = await runCursorRow(reset, mux, "extensions.osc12-cursor-color", takes)
-  expect(result.pass).toBe(false)
-  expect(result.observation).toMatchObject({
-    outcome: "inconclusive",
-    reason: "fenced-silence",
-    assertionType: "query_reply",
-  })
-  expect(result.observation?.frames).toBeUndefined()
-})
+] as const)(
+  "OSC 12 without an answer grades fenced-silence by query_reply on a console that %s",
+  async (_name, takes, reset, mux) => {
+    const result = await runCursorRow(reset, mux, "extensions.osc12-cursor-color", takes)
+    expect(result.pass).toBe(false)
+    expect(result.observation).toMatchObject({
+      outcome: "inconclusive",
+      reason: "fenced-silence",
+      assertionType: "query_reply",
+    })
+    expect(result.observation?.frames).toBeUndefined()
+  },
+)
 
 /** The background in the painted cells: OSC 11 sets it, OSC 111 puts it back or doesn't. */
 test.each([

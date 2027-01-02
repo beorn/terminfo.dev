@@ -567,7 +567,9 @@ describe("Piece 130: color picture checks after positive query replies", () => {
         assertions: c112UndRes.assertions ?? [],
       })
       expect(c112UndFacts.kind).toBe("byte-reply")
-      expect(evidenceSentences("extensions.osc112-reset-cursor", c112UndFacts).join(" ")).not.toMatch(/screenshot|picture/i)
+      expect(evidenceSentences("extensions.osc112-reset-cursor", c112UndFacts).join(" ")).not.toMatch(
+        /screenshot|picture/i,
+      )
     }
 
     // Without captureGeometry -> query_reply Supported with 0 captures

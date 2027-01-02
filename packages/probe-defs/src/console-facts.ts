@@ -172,7 +172,8 @@ export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResu
   for (const command of commands) {
     if (isCsi(command)) {
       if (!command.csi) return open(`${record} lacks ${command.body}`)
-      if (command.csi === "OK") return open(`${subject} handles ${command.body}, which doesn't show that it has an effect`)
+      if (command.csi === "OK")
+        return open(`${subject} handles ${command.body}, which doesn't show that it has an effect`)
       continue
     }
     const { body, bel, st } = command

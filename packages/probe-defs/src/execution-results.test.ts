@@ -2367,14 +2367,24 @@ it("uses SGR 4 as sgr.overline's handled phase when outerCommandLog is active", 
         tick += 1
         const isWitness = label.includes("paint witness") || label.includes("—")
         const key = isWitness
-          ? (++witnessTick % 2 === 1 ? "w1" : "w2")
+          ? ++witnessTick % 2 === 1
+            ? "w1"
+            : "w2"
           : label.includes("capture stability")
             ? "stable"
-            : label.split(":").at(-1)?.trim() ?? label
+            : (label.split(":").at(-1)?.trim() ?? label)
         const hex = Buffer.from(key).toString("hex").padEnd(64, "0").slice(0, 64)
         const digest = `sha256:${hex}`
         return {
-          frame: { kind: "pixels", role, label, capturedAt: tick, ref: digest, pixelsDigest: digest, regionDigest: digest },
+          frame: {
+            kind: "pixels",
+            role,
+            label,
+            capturedAt: tick,
+            ref: digest,
+            pixelsDigest: digest,
+            regionDigest: digest,
+          },
           trace: {},
         }
       },

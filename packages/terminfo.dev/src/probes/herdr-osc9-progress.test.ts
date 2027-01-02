@@ -247,10 +247,8 @@ describe("Piece 43 Step 6 & Piece 131 (b): Herdr 0.9.5 extensions.osc9-progress"
         .tests?.[0]?.reason,
     ).toContain("cursor-position answer")
     expect(
-      muxOsc9ProgressGrade(
-        { ...read, passedOn: undefined },
-        { pass: false, response: JSON.stringify(baseSeen) },
-      ).tests?.[0]?.reason,
+      muxOsc9ProgressGrade({ ...read, passedOn: undefined }, { pass: false, response: JSON.stringify(baseSeen) })
+        .tests?.[0]?.reason,
     ).toContain("window title arrived")
   })
 })

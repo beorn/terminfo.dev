@@ -31,7 +31,11 @@ function untestableCard(opts: {
 
 describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
   it("B2: stored Warp OSC 176/3008/666 runs name the missing parser debug log instead of claiming no readback exists", () => {
-    for (const featureId of ["extensions.osc176-app-id", "extensions.osc3008-context", "extensions.osc666-termprop"] as const) {
+    for (const featureId of [
+      "extensions.osc176-app-id",
+      "extensions.osc3008-context",
+      "extensions.osc666-termprop",
+    ] as const) {
       const { cause, card } = untestableCard({
         featureId,
         subjectKind: "term",
@@ -155,8 +159,14 @@ describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
 
   it("B7 & B9: stored ghostty-native, libvterm, vt100, and vt220 editing.decsace map to prereq-deccara-absent", () => {
     const storedReasons = [
-      ["Ghostty", "Untestable (no way): libghostty-vt 1.1.0 dispatches no CSI 2 * x handler and exposes no character-attribute extent to read."],
-      ["libvterm", "libvterm 0.3.3 drops CSI with intermediate # or * in on_csi before its public fallback, and has no other hook."],
+      [
+        "Ghostty",
+        "Untestable (no way): libghostty-vt 1.1.0 dispatches no CSI 2 * x handler and exposes no character-attribute extent to read.",
+      ],
+      [
+        "libvterm",
+        "libvterm 0.3.3 drops CSI with intermediate # or * in on_csi before its public fallback, and has no other hook.",
+      ],
       ["vt100", "vt100 exposes no DECSACE extent state or effect reader through its public Screen API."],
       ["vt220", "vt220 exposes no DECSACE extent state or effect reader through its public Screen API."],
     ] as const
@@ -177,7 +187,8 @@ describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
       featureId: "extensions.osc9-progress",
       subjectKind: "lib",
       shortSubjectName: "vterm.js",
-      rawReason: "vterm.js exposes getNotifications() and tapParser(), but no public OSC 9;4 progress state, getter or unhandled-sequence report",
+      rawReason:
+        "vterm.js exposes getNotifications() and tapParser(), but no public OSC 9;4 progress state, getter or unhandled-sequence report",
     })
     expect(cause).toBe("lib-progress-as-notification")
     expect(card.closing).toContain("plain notification")
@@ -213,8 +224,14 @@ describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
 
   it("B10: stored vt100 & vt220 extensions.kitty-graphics.display map to prereq-kitty-transmit-absent", () => {
     for (const [name, rawReason] of [
-      ["vt100", "vt100.js exposes createVt100Screen and is a strict DEC VT100 (1978) implementation, with no Kitty graphics reply writer"],
-      ["vt220", "vt220.js exposes createVt220Screen and declares sixel/Kitty graphics deliberately absent, with no Kitty graphics reply writer"],
+      [
+        "vt100",
+        "vt100.js exposes createVt100Screen and is a strict DEC VT100 (1978) implementation, with no Kitty graphics reply writer",
+      ],
+      [
+        "vt220",
+        "vt220.js exposes createVt220Screen and declares sixel/Kitty graphics deliberately absent, with no Kitty graphics reply writer",
+      ],
     ] as const) {
       const { cause, card } = untestableCard({
         featureId: "extensions.kitty-graphics.display",
@@ -223,7 +240,9 @@ describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
         rawReason,
       })
       expect(cause, name).toBe("prereq-kitty-transmit-absent")
-      expect(card.closing, name).toBe("The library didn’t confirm our test image, so we couldn’t test showing or animating it.")
+      expect(card.closing, name).toBe(
+        "The library didn’t confirm our test image, so we couldn’t test showing or animating it.",
+      )
     }
   })
 
@@ -262,7 +281,9 @@ describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
         rawReason,
       })
       expect(cause).toBe("lib-empty-keypad")
-      expect(card.closing).toBe("The library ignores the keypad commands, and our test setup can’t send it a keypad key.")
+      expect(card.closing).toBe(
+        "The library ignores the keypad commands, and our test setup can’t send it a keypad key.",
+      )
     }
   })
 

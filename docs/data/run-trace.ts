@@ -962,10 +962,7 @@ export function classifyUntestableCause(
   if (featureId === "extensions.osc555-flash") {
     return subjectKind === "lib" ? "lib-no-window-flash" : "brief-flash"
   }
-  if (
-    /^extensions\.osc1\d\d-reset-/.test(featureId) &&
-    rawReply?.includes("the target paints a third colour")
-  ) {
+  if (/^extensions\.osc1\d\d-reset-/.test(featureId) && rawReply?.includes("the target paints a third colour")) {
     return "color-changed-third-frame"
   }
   if (featureId === "extensions.osc112-reset-cursor" && cursorBaselineIsTestColor(rawReply)) {
@@ -1070,7 +1067,8 @@ export function classifyUntestableCause(
       return "lib-progress-as-notification"
     }
     if (featureId === "modes.decsclm" && r.includes("drawn by the app")) return "lib-app-draws-scrolling"
-    if (featureId === "modes.application-keypad" && r.includes("never uses application keypad")) return "lib-unused-keypad"
+    if (featureId === "modes.application-keypad" && r.includes("never uses application keypad"))
+      return "lib-unused-keypad"
     if (featureId === "extensions.osc99-kitty-notify" && r.includes("answers the capability question in its place")) {
       return "lib-adapter-answers-notify"
     }

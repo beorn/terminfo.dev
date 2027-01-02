@@ -2871,7 +2871,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               if (preflightPixelCapture) await preflightPixelCapture()
               const { lookAtConsoleTrace, parserTraceReading } = await import("./windows-console-trace.ts")
               const traced = [
-                ...new Set(selectedIds.flatMap((id) => TRACED_COMMANDS[id] ?? []).filter((cmd) => !cmd.startsWith("CSI "))),
+                ...new Set(
+                  selectedIds.flatMap((id) => TRACED_COMMANDS[id] ?? []).filter((cmd) => !cmd.startsWith("CSI ")),
+                ),
               ]
               const editorAppId: EditorLogAppId | undefined =
                 ownedTerminal?.hostedAppId === "com.microsoft.VSCode" || ownedTerminal?.hostedAppId === "cursor"

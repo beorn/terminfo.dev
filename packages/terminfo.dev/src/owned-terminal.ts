@@ -2047,11 +2047,7 @@ function formatMacLogShowStamp(epochMs: number, ceilSecond = false): string {
   return `${new Date(sec * 1000).toISOString().slice(0, 19).replace("T", " ")}+0000`
 }
 
-function defaultReadGhosttyUnifiedLog(
-  pid: number,
-  startMs: number,
-  endMs: number,
-): readonly GhosttyUnifiedLogEvent[] {
+function defaultReadGhosttyUnifiedLog(pid: number, startMs: number, endMs: number): readonly GhosttyUnifiedLogEvent[] {
   const predicate = `processID == ${pid} AND subsystem == "com.mitchellh.ghostty" AND category == "stream"`
   const raw = execFileSync(
     "/usr/bin/log",

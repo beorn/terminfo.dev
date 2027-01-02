@@ -60,10 +60,44 @@ describe("Piece 125 item 1: older version standing and version ordering", () => 
     const history = linearHistory(["r1", "r2"])
     const result = classifySetups(
       [
-        ctx("screen-502", { kind: "mux", id: "screen", os: "linux", osVersion: "7.0.0-34-generic", outerTerminal: "kitty", mux: "screen" }, "5.0.2", "r1"),
-        ctx("screen-503", { kind: "mux", id: "screen", os: "linux", osVersion: "7.0.0-48-generic", outerTerminal: "kitty", mux: "screen" }, "5.0.3", "r2"),
-        ctx("wez-lin-old", { id: "wezterm", os: "linux", osVersion: "7.0.0-34-generic" }, "0-unstable-2026-10-10", "r1"),
-        ctx("wez-lin-new", { id: "wezterm", os: "linux", osVersion: "7.0.0-48-generic" }, "0-unstable-2026-12-10", "r2"),
+        ctx(
+          "screen-502",
+          {
+            kind: "mux",
+            id: "screen",
+            os: "linux",
+            osVersion: "7.0.0-34-generic",
+            outerTerminal: "kitty",
+            mux: "screen",
+          },
+          "5.0.2",
+          "r1",
+        ),
+        ctx(
+          "screen-503",
+          {
+            kind: "mux",
+            id: "screen",
+            os: "linux",
+            osVersion: "7.0.0-48-generic",
+            outerTerminal: "kitty",
+            mux: "screen",
+          },
+          "5.0.3",
+          "r2",
+        ),
+        ctx(
+          "wez-lin-old",
+          { id: "wezterm", os: "linux", osVersion: "7.0.0-34-generic" },
+          "0-unstable-2026-10-10",
+          "r1",
+        ),
+        ctx(
+          "wez-lin-new",
+          { id: "wezterm", os: "linux", osVersion: "7.0.0-48-generic" },
+          "0-unstable-2026-12-10",
+          "r2",
+        ),
         ctx("wez-mac", { id: "wezterm", os: "macos", osVersion: "26.7.3" }, "20240203-110809-5046fc22", "r2"),
       ],
       history,
@@ -113,9 +147,7 @@ describe("Piece 125 item 1: older version standing and version ordering", () => 
     )
     expect(result.standings.get("rel")).toBe("current")
     expect(result.standings.get("nightly")).toBe("current")
-    expect(result.undecidable).toEqual([
-      "term:demo · linux: versions 0.17.0 and nightly-2026-12-10 cannot be ordered",
-    ])
+    expect(result.undecidable).toEqual(["term:demo · linux: versions 0.17.0 and nightly-2026-12-10 cannot be ordered"])
   })
 
   it("documents 'older version' in docs/api.md", () => {

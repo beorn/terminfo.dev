@@ -92,8 +92,12 @@ describe("Piece 129 points 1-2: CSI rows registered in console-facts and wrapped
       commands: [{ body: "CSI 2 * x", csi: "FAIL" }],
     }
     expect(gradeParserTrace(good).observation?.outcome).toBe("unsupported")
-    expect(gradeParserTrace({ ...good, known: { body: "CSI 0 m", csi: "FAIL", effect: true } }).observation).toBeUndefined()
-    expect(gradeParserTrace({ ...good, known: { body: "CSI 0 m", csi: "OK", effect: false } }).observation).toBeUndefined()
+    expect(
+      gradeParserTrace({ ...good, known: { body: "CSI 0 m", csi: "FAIL", effect: true } }).observation,
+    ).toBeUndefined()
+    expect(
+      gradeParserTrace({ ...good, known: { body: "CSI 0 m", csi: "OK", effect: false } }).observation,
+    ).toBeUndefined()
     expect(gradeParserTrace({ ...good, unknown: { body: "CSI 9999 * z", csi: "OK" } }).observation).toBeUndefined()
     expect(gradeParserTrace({ ...good, commands: [{ body: "CSI 2 * x", csi: "OK" }] }).observation).toBeUndefined()
     expect(gradeParserTrace({ ...good, commands: [{ body: "CSI 2 * x" }] }).observation).toBeUndefined()

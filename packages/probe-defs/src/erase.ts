@@ -239,7 +239,8 @@ export const eraseReadbackRows: readonly RegionReadbackRow[] = [
   {
     id: "erase.ed-scroll-region",
     textClaim: "characters",
-    expected: "ED0 inside a scroll region erases from the cursor through rows below the bottom margin while preserving rows above",
+    expected:
+      "ED0 inside a scroll region erases from the cursor through rows below the bottom margin while preserving rows above",
     seed: "\x1b[1;1HABOVE\x1b[3;1HINSID\x1b[6;1HBELOW",
     before: [
       ["A", "B", "O", "V", "E"],

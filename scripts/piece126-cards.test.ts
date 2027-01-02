@@ -254,7 +254,17 @@ describe("Piece 126 Part B: sentences that match what the test actually saw (Ite
       parserState: weztermState,
       traceEvidence: ["The library's state after the test is shown below."],
       exchange: {
-        writes: ["\x1b[?5h", "\x1b[?5$p", "\x1b[?5l", "\x1b[?5$p", "\x1b[?5l", "\x1b[?5h", "\x1b[?5l", "\x1b[?9999h", "\x1b[?5l"],
+        writes: [
+          "\x1b[?5h",
+          "\x1b[?5$p",
+          "\x1b[?5l",
+          "\x1b[?5$p",
+          "\x1b[?5l",
+          "\x1b[?5h",
+          "\x1b[?5l",
+          "\x1b[?9999h",
+          "\x1b[?5l",
+        ],
         assertions: [
           {
             kind: "positive",

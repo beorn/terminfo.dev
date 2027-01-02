@@ -20,12 +20,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { createCallLog, snapshotCallLog, withCallLog } from "viprobe"
 import { afterEach, describe, expect, test, vi } from "vitest"
-import {
-  ALL_PROBES,
-  MUX_CONTROLLED_KITTY_LOG_ROWS,
-  finalizeVisualResult,
-  type ProbeResult,
-} from "@terminfo/probe-defs"
+import { ALL_PROBES, MUX_CONTROLLED_KITTY_LOG_ROWS, finalizeVisualResult, type ProbeResult } from "@terminfo/probe-defs"
 import { beginMuxSgrCommandRead } from "./app-semantic-state.ts"
 import { TMUX_SET_TITLES_CONFIG } from "./disposable-receipt.ts"
 
@@ -47,12 +42,7 @@ interface MeasureOpts {
   extraLog?: readonly string[]
   controls?: (name: string) => string[]
   cpr?: { row: number; col: number } | null
-  controlRecord?:
-    | "valid"
-    | "unset"
-    | "wrong-version"
-    | "command-absent"
-    | "missing-error"
+  controlRecord?: "valid" | "unset" | "wrong-version" | "command-absent" | "missing-error"
 }
 
 async function measureControlledRow(featureId: string, opts: MeasureOpts) {
@@ -142,138 +132,146 @@ async function measureControlledRow(featureId: string, opts: MeasureOpts) {
 }
 
 describe("Piece 127 controlled Kitty-log multiplexer rows (#34529 Items 1, 3, 5)", () => {
-  test("every declared (mux, featureId) pair grades Unsupported (buffer_state) when all four gates hold", { timeout: 30_000 }, async () => {
-    const pairs: Array<[MuxId, string]> = [
-      // Item 1: Screen-only 104, 110, 112, 30001, 30101
-      ["screen", "extensions.osc104-reset-palette"],
-      ["screen", "extensions.osc110-reset-fg"],
-      ["screen", "extensions.osc112-reset-cursor"],
-      ["screen", "extensions.osc30001-color-stack-push"],
-      ["screen", "extensions.osc30101-color-stack-pop"],
-      // Item 5: Screen and tmux Kitty graphics transmit
-      ["screen", "extensions.kitty-graphics.transmit"],
-      ["tmux", "extensions.kitty-graphics.transmit"],
-      // Item 3: Zellij 112
-      ["zellij", "extensions.osc112-reset-cursor"],
-      // Item 3: OSC 117 and 119 on all four muxes
-      ["screen", "extensions.osc117-reset-highlight-bg"],
-      ["tmux", "extensions.osc117-reset-highlight-bg"],
-      ["zellij", "extensions.osc117-reset-highlight-bg"],
-      ["herdr", "extensions.osc117-reset-highlight-bg"],
-      ["screen", "extensions.osc119-reset-highlight-fg"],
-      ["tmux", "extensions.osc119-reset-highlight-fg"],
-      ["zellij", "extensions.osc119-reset-highlight-fg"],
-      ["herdr", "extensions.osc119-reset-highlight-fg"],
-    ]
-    const results = await Promise.all(pairs.map(([mux, id]) => measureControlledRow(id, { mux })))
-    results.forEach((res, idx) => {
-      const [mux, id] = pairs[idx]!
-      expect(res.status, `${mux} ${id}`).toBe("unsupported")
-      expect(res.assertionType, `${mux} ${id}`).toBe("buffer_state")
-      expect(res.reason, `${mux} ${id}`).toContain(CONTROL_RUN_ID)
-    })
-  })
+  test(
+    "every declared (mux, featureId) pair grades Unsupported (buffer_state) when all four gates hold",
+    { timeout: 30_000 },
+    async () => {
+      const pairs: Array<[MuxId, string]> = [
+        // Item 1: Screen-only 104, 110, 112, 30001, 30101
+        ["screen", "extensions.osc104-reset-palette"],
+        ["screen", "extensions.osc110-reset-fg"],
+        ["screen", "extensions.osc112-reset-cursor"],
+        ["screen", "extensions.osc30001-color-stack-push"],
+        ["screen", "extensions.osc30101-color-stack-pop"],
+        // Item 5: Screen and tmux Kitty graphics transmit
+        ["screen", "extensions.kitty-graphics.transmit"],
+        ["tmux", "extensions.kitty-graphics.transmit"],
+        // Item 3: Zellij 112
+        ["zellij", "extensions.osc112-reset-cursor"],
+        // Item 3: OSC 117 and 119 on all four muxes
+        ["screen", "extensions.osc117-reset-highlight-bg"],
+        ["tmux", "extensions.osc117-reset-highlight-bg"],
+        ["zellij", "extensions.osc117-reset-highlight-bg"],
+        ["herdr", "extensions.osc117-reset-highlight-bg"],
+        ["screen", "extensions.osc119-reset-highlight-fg"],
+        ["tmux", "extensions.osc119-reset-highlight-fg"],
+        ["zellij", "extensions.osc119-reset-highlight-fg"],
+        ["herdr", "extensions.osc119-reset-highlight-fg"],
+      ]
+      const results = await Promise.all(pairs.map(([mux, id]) => measureControlledRow(id, { mux })))
+      results.forEach((res, idx) => {
+        const [mux, id] = pairs[idx]!
+        expect(res.status, `${mux} ${id}`).toBe("unsupported")
+        expect(res.assertionType, `${mux} ${id}`).toBe("buffer_state")
+        expect(res.reason, `${mux} ${id}`).toContain(CONTROL_RUN_ID)
+      })
+    },
+  )
 
-  test("stays Open (probe-todo) whenever ANY gate fails: command arrived, missing control, wrong version, missing CPR, missing text/title", { timeout: 30_000 }, async () => {
-    const cases: Array<{ label: string; id: string; opts: MeasureOpts; match: RegExp }> = [
-      {
-        label: "104 arrived in Kitty log",
-        id: "extensions.osc104-reset-palette",
-        opts: { mux: "screen", extraLog: ["set_color_table_color 104 0"] },
-        match: /passed OSC 104 on to kitty/,
-      },
-      {
-        label: "110 arrived in Kitty log",
-        id: "extensions.osc110-reset-fg",
-        opts: { mux: "screen", extraLog: ["set_dynamic_color 110 "] },
-        match: /passed OSC 110 on to kitty/,
-      },
-      {
-        label: "112 arrived in Kitty log (Zellij)",
-        id: "extensions.osc112-reset-cursor",
-        opts: { mux: "zellij", extraLog: ["set_dynamic_color 112 "] },
-        match: /passed OSC 112 on to kitty/,
-      },
-      {
-        label: "117 arrived in Kitty log (tmux)",
-        id: "extensions.osc117-reset-highlight-bg",
-        opts: { mux: "tmux", extraLog: ["set_dynamic_color 117 "] },
-        match: /passed OSC 117 on to kitty/,
-      },
-      {
-        label: "119 arrived in Kitty log (Herdr)",
-        id: "extensions.osc119-reset-highlight-fg",
-        opts: { mux: "herdr", extraLog: ["set_dynamic_color 119 "] },
-        match: /passed OSC 119 on to kitty/,
-      },
-      {
-        label: "30001 arrived in Kitty log",
-        id: "extensions.osc30001-color-stack-push",
-        opts: { mux: "screen", extraLog: ["screen_push_dynamic_colors"] },
-        match: /passed OSC 30001 on to kitty/,
-      },
-      {
-        label: "30101 arrived in Kitty log",
-        id: "extensions.osc30101-color-stack-pop",
-        opts: { mux: "screen", extraLog: ["screen_pop_dynamic_colors"] },
-        match: /passed OSC 30101 on to kitty/,
-      },
-      {
-        label: "kitty-graphics transmit arrived in Kitty log",
-        id: "extensions.kitty-graphics.transmit",
-        opts: { mux: "screen", extraLog: ['graphics_command {"action": "t", "format": 24, "image_number": 31}'] },
-        match: /passed Kitty graphics transmit on to kitty/,
-      },
-      {
-        label: "no direct Kitty control record (unset) -> Open",
-        id: "extensions.osc104-reset-palette",
-        opts: { mux: "screen", controlRecord: "unset" },
-        match: /TERMINFO_OUTER_KITTY_COMMANDS_CONTROL_RECORD unset/,
-      },
-      {
-        label: "direct Kitty control version mismatch -> Open",
-        id: "extensions.osc117-reset-highlight-bg",
-        opts: { mux: "tmux", controlRecord: "wrong-version" },
-        match: /differs from outer Kitty/,
-      },
-      {
-        label: "direct Kitty control lacks this command -> Open",
-        id: "extensions.osc112-reset-cursor",
-        opts: { mux: "zellij", controlRecord: "command-absent" },
-        match: /did not confirm extensions\.osc112-reset-cursor/,
-      },
-      {
-        label: "direct Kitty control reports missing error -> Open",
-        id: "extensions.kitty-graphics.transmit",
-        opts: { mux: "screen", controlRecord: "missing-error" },
-        match: /daemon\.log is missing or unreadable/,
-      },
-      {
-        label: "CPR fence unanswered -> Open",
-        id: "extensions.osc110-reset-fg",
-        opts: { mux: "screen", cpr: null },
-        match: /cursor-position answer/,
-      },
-      {
-        label: "title missing in Kitty log -> Open",
-        id: "extensions.osc119-reset-highlight-fg",
-        opts: { mux: "screen", controls: (n) => [`draw ${n}`] },
-        match: /not the title sent with it/,
-      },
-      {
-        label: "printed text missing in Kitty log -> Open",
-        id: "extensions.osc30001-color-stack-push",
-        opts: { mux: "screen", controls: (n) => [`set_title ${n}`] },
-        match: /doesn't show the text printed/,
-      },
-    ]
-    const results = await Promise.all(cases.map((c) => measureControlledRow(c.id, c.opts)))
-    results.forEach((res, idx) => {
-      const c = cases[idx]!
-      expect(res.status, c.label).toBe("probe-todo")
-      expect(res.reason, c.label).toMatch(c.match)
-    })
-  })
+  test(
+    "stays Open (probe-todo) whenever ANY gate fails: command arrived, missing control, wrong version, missing CPR, missing text/title",
+    { timeout: 30_000 },
+    async () => {
+      const cases: Array<{ label: string; id: string; opts: MeasureOpts; match: RegExp }> = [
+        {
+          label: "104 arrived in Kitty log",
+          id: "extensions.osc104-reset-palette",
+          opts: { mux: "screen", extraLog: ["set_color_table_color 104 0"] },
+          match: /passed OSC 104 on to kitty/,
+        },
+        {
+          label: "110 arrived in Kitty log",
+          id: "extensions.osc110-reset-fg",
+          opts: { mux: "screen", extraLog: ["set_dynamic_color 110 "] },
+          match: /passed OSC 110 on to kitty/,
+        },
+        {
+          label: "112 arrived in Kitty log (Zellij)",
+          id: "extensions.osc112-reset-cursor",
+          opts: { mux: "zellij", extraLog: ["set_dynamic_color 112 "] },
+          match: /passed OSC 112 on to kitty/,
+        },
+        {
+          label: "117 arrived in Kitty log (tmux)",
+          id: "extensions.osc117-reset-highlight-bg",
+          opts: { mux: "tmux", extraLog: ["set_dynamic_color 117 "] },
+          match: /passed OSC 117 on to kitty/,
+        },
+        {
+          label: "119 arrived in Kitty log (Herdr)",
+          id: "extensions.osc119-reset-highlight-fg",
+          opts: { mux: "herdr", extraLog: ["set_dynamic_color 119 "] },
+          match: /passed OSC 119 on to kitty/,
+        },
+        {
+          label: "30001 arrived in Kitty log",
+          id: "extensions.osc30001-color-stack-push",
+          opts: { mux: "screen", extraLog: ["screen_push_dynamic_colors"] },
+          match: /passed OSC 30001 on to kitty/,
+        },
+        {
+          label: "30101 arrived in Kitty log",
+          id: "extensions.osc30101-color-stack-pop",
+          opts: { mux: "screen", extraLog: ["screen_pop_dynamic_colors"] },
+          match: /passed OSC 30101 on to kitty/,
+        },
+        {
+          label: "kitty-graphics transmit arrived in Kitty log",
+          id: "extensions.kitty-graphics.transmit",
+          opts: { mux: "screen", extraLog: ['graphics_command {"action": "t", "format": 24, "image_number": 31}'] },
+          match: /passed Kitty graphics transmit on to kitty/,
+        },
+        {
+          label: "no direct Kitty control record (unset) -> Open",
+          id: "extensions.osc104-reset-palette",
+          opts: { mux: "screen", controlRecord: "unset" },
+          match: /TERMINFO_OUTER_KITTY_COMMANDS_CONTROL_RECORD unset/,
+        },
+        {
+          label: "direct Kitty control version mismatch -> Open",
+          id: "extensions.osc117-reset-highlight-bg",
+          opts: { mux: "tmux", controlRecord: "wrong-version" },
+          match: /differs from outer Kitty/,
+        },
+        {
+          label: "direct Kitty control lacks this command -> Open",
+          id: "extensions.osc112-reset-cursor",
+          opts: { mux: "zellij", controlRecord: "command-absent" },
+          match: /did not confirm extensions\.osc112-reset-cursor/,
+        },
+        {
+          label: "direct Kitty control reports missing error -> Open",
+          id: "extensions.kitty-graphics.transmit",
+          opts: { mux: "screen", controlRecord: "missing-error" },
+          match: /daemon\.log is missing or unreadable/,
+        },
+        {
+          label: "CPR fence unanswered -> Open",
+          id: "extensions.osc110-reset-fg",
+          opts: { mux: "screen", cpr: null },
+          match: /cursor-position answer/,
+        },
+        {
+          label: "title missing in Kitty log -> Open",
+          id: "extensions.osc119-reset-highlight-fg",
+          opts: { mux: "screen", controls: (n) => [`draw ${n}`] },
+          match: /not the title sent with it/,
+        },
+        {
+          label: "printed text missing in Kitty log -> Open",
+          id: "extensions.osc30001-color-stack-push",
+          opts: { mux: "screen", controls: (n) => [`set_title ${n}`] },
+          match: /doesn't show the text printed/,
+        },
+      ]
+      const results = await Promise.all(cases.map((c) => measureControlledRow(c.id, c.opts)))
+      results.forEach((res, idx) => {
+        const c = cases[idx]!
+        expect(res.status, c.label).toBe("probe-todo")
+        expect(res.reason, c.label).toMatch(c.match)
+      })
+    },
+  )
 
   test("isolation: Screen-only and Screen+Zellij rows never declare outer-log readers on other multiplexers", () => {
     const disallowed: Array<[MuxId, string]> = [
@@ -327,7 +325,9 @@ describe("Piece 127 controlled Kitty-log multiplexer rows (#34529 Items 1, 3, 5)
       reason: "sentinel" as const,
       sentinel: { atMs: 4, graceMs: 250 },
     }
-    const raw = await (definition.term as (ctx: unknown) => Promise<{ observation?: { outcome: string; assertionType: string } }>)({
+    const raw = await (
+      definition.term as (ctx: unknown) => Promise<{ observation?: { outcome: string; assertionType: string } }>
+    )({
       kind: "live",
       mux: "tmux",
       backendName: "tmux",
@@ -341,80 +341,97 @@ describe("Piece 127 controlled Kitty-log multiplexer rows (#34529 Items 1, 3, 5)
     expect(raw.observation?.assertionType).toBe("query_reply")
   })
 
-  test("Item 3 (C13) & Piece 131 (a): Herdr 0.9.5 underline-colour rows (SGR 58/59) read outer Kitty log and pass finalizeVisualResult", { timeout: 20_000 }, async () => {
-    const runHerdrUnderline = async (featureId: string, extra: string[]) => {
-      const definition = ALL_PROBES.find((probe) => probe.id === featureId)!
-      const writes: string[] = []
-      const log = createCallLog()
-      const recorded = withCallLog(
-        {
-          kind: "live",
-          mux: undefined,
-          backendName: "herdr",
-          backendVersion: "0.9.5",
-          insideMultiplexer: true,
-          outerCommandLog: true,
-          randomUUID: () => "01234567-89ab-cdef-0123-456789abcdef",
-          write: (bytes: string) => void writes.push(bytes),
-        },
-        { mode: "record", log },
-      )
-      const dir = mkdtempSync(join(tmpdir(), "piece127-herdr-ul-"))
-      try {
-        mkdirSync(join(dir, "artifacts"))
-        writeFileSync(join(dir, "daemon.log"), "")
-        vi.stubEnv("TERMINFO_CAPTURE_DIRECTORY", join(dir, "artifacts"))
-        vi.stubEnv("TERMINFO_RUN_ID", RUN_ID)
-        vi.stubEnv("TERMINFO_MUX_KIND", "herdr")
-        vi.stubEnv("TERMINFO_TARGET_ID", "kitty")
-        vi.stubEnv("TERMINFO_TARGET_VERSION", "0.51.1")
-        const subject = { kind: "mux" as const, id: "herdr", version: "0.9.5", os: "linux", outerTerminal: "kitty", config: "empty" }
-        const read = beginMuxSgrCommandRead({
-          featureId,
-          subject,
-          proof: { platform: "linux", mux: "herdr", launchRunId: RUN_ID, collector: { pid: process.pid } } as never,
-        })
-        if (read.status !== "ready") throw new Error(read.reason)
-        const raw = await (definition.term as (ctx: unknown) => Promise<{ criterionBranch?: string }>)(recorded.context)
-        recorded.finish()
-        expect(raw.criterionBranch).toBe(definition.outerCommands!.branch)
-        const name = /tdv-title-[0-9a-f]{24}/.exec(writes.join(""))![0]
-        writeFileSync(join(dir, "daemon.log"), [...extra, ...defaultControls("herdr", name), ""].join("\n"))
-        const outer = await read.read(JSON.stringify(snapshotCallLog(log)))
-        const graded = definition.outerCommands!.grade(outer as never, raw as never)
-        const status = graded.observation?.outcome ?? graded.tests?.[0]?.status ?? "open"
-        const finalized = finalizeVisualResult(
+  test(
+    "Item 3 (C13) & Piece 131 (a): Herdr 0.9.5 underline-colour rows (SGR 58/59) read outer Kitty log and pass finalizeVisualResult",
+    { timeout: 20_000 },
+    async () => {
+      const runHerdrUnderline = async (featureId: string, extra: string[]) => {
+        const definition = ALL_PROBES.find((probe) => probe.id === featureId)!
+        const writes: string[] = []
+        const log = createCallLog()
+        const recorded = withCallLog(
           {
-            featureId,
-            status: status as ProbeResult["status"],
-            criterionBranch: graded.criterionBranch,
-            assertionType: graded.observation?.assertionType,
-            attempt: { scope: "probe" },
-            reason: graded.observation?.note ?? graded.tests?.[0]?.reason,
-            tests: (graded.tests ?? []).map((t) => ({ ...t, attempt: { scope: "probe" as const }, assertionRefs: t.assertionRefs ?? [] })),
+            kind: "live",
+            mux: undefined,
+            backendName: "herdr",
+            backendVersion: "0.9.5",
+            insideMultiplexer: true,
+            outerCommandLog: true,
+            randomUUID: () => "01234567-89ab-cdef-0123-456789abcdef",
+            write: (bytes: string) => void writes.push(bytes),
           },
-          subject,
-          [],
+          { mode: "record", log },
         )
-        return finalized.status
-      } finally {
-        rmSync(dir, { recursive: true, force: true })
+        const dir = mkdtempSync(join(tmpdir(), "piece127-herdr-ul-"))
+        try {
+          mkdirSync(join(dir, "artifacts"))
+          writeFileSync(join(dir, "daemon.log"), "")
+          vi.stubEnv("TERMINFO_CAPTURE_DIRECTORY", join(dir, "artifacts"))
+          vi.stubEnv("TERMINFO_RUN_ID", RUN_ID)
+          vi.stubEnv("TERMINFO_MUX_KIND", "herdr")
+          vi.stubEnv("TERMINFO_TARGET_ID", "kitty")
+          vi.stubEnv("TERMINFO_TARGET_VERSION", "0.51.1")
+          const subject = {
+            kind: "mux" as const,
+            id: "herdr",
+            version: "0.9.5",
+            os: "linux",
+            outerTerminal: "kitty",
+            config: "empty",
+          }
+          const read = beginMuxSgrCommandRead({
+            featureId,
+            subject,
+            proof: { platform: "linux", mux: "herdr", launchRunId: RUN_ID, collector: { pid: process.pid } } as never,
+          })
+          if (read.status !== "ready") throw new Error(read.reason)
+          const raw = await (definition.term as (ctx: unknown) => Promise<{ criterionBranch?: string }>)(
+            recorded.context,
+          )
+          recorded.finish()
+          expect(raw.criterionBranch).toBe(definition.outerCommands!.branch)
+          const name = /tdv-title-[0-9a-f]{24}/.exec(writes.join(""))![0]
+          writeFileSync(join(dir, "daemon.log"), [...extra, ...defaultControls("herdr", name), ""].join("\n"))
+          const outer = await read.read(JSON.stringify(snapshotCallLog(log)))
+          const graded = definition.outerCommands!.grade(outer as never, raw as never)
+          const status = graded.observation?.outcome ?? graded.tests?.[0]?.status ?? "open"
+          const finalized = finalizeVisualResult(
+            {
+              featureId,
+              status: status as ProbeResult["status"],
+              criterionBranch: graded.criterionBranch,
+              assertionType: graded.observation?.assertionType,
+              attempt: { scope: "probe" },
+              reason: graded.observation?.note ?? graded.tests?.[0]?.reason,
+              tests: (graded.tests ?? []).map((t) => ({
+                ...t,
+                attempt: { scope: "probe" as const },
+                assertionRefs: t.assertionRefs ?? [],
+              })),
+            },
+            subject,
+            [],
+          )
+          return finalized.status
+        } finally {
+          rmSync(dir, { recursive: true, force: true })
+        }
       }
-    }
-    for (const [featureId, forwardedLine] of [
-      ["sgr.underline.color", "select_graphic_rendition 58:2::255:0:128"],
-      ["sgr.underline-color-indexed", "select_graphic_rendition 58:5:2"],
-      ["sgr.underline-color-rgb", "select_graphic_rendition 58:2::255:0:128"],
-      ["sgr.underline-color-reset", "select_graphic_rendition 59"],
-    ] as const) {
-      const [dropped, forwarded] = await Promise.all([
-        runHerdrUnderline(featureId, []),
-        runHerdrUnderline(featureId, [forwardedLine]),
-      ])
-      expect(dropped, `${featureId} dropped`).toBe("unsupported")
-      expect(forwarded, `${featureId} forwarded`).toBe("probe-todo")
-    }
-  })
+      for (const [featureId, forwardedLine] of [
+        ["sgr.underline.color", "select_graphic_rendition 58:2::255:0:128"],
+        ["sgr.underline-color-indexed", "select_graphic_rendition 58:5:2"],
+        ["sgr.underline-color-rgb", "select_graphic_rendition 58:2::255:0:128"],
+        ["sgr.underline-color-reset", "select_graphic_rendition 59"],
+      ] as const) {
+        const [dropped, forwarded] = await Promise.all([
+          runHerdrUnderline(featureId, []),
+          runHerdrUnderline(featureId, [forwardedLine]),
+        ])
+        expect(dropped, `${featureId} dropped`).toBe("unsupported")
+        expect(forwarded, `${featureId} forwarded`).toBe("probe-todo")
+      }
+    },
+  )
 
   test("Item 1 (B1): finalizeVisualResult never blames outer Kitty for Screen's five color reset/stack rows", () => {
     const fiveIds = [

@@ -362,8 +362,18 @@ export function parseEditorParserLogEvents(text: string): {
         if (active && active.identifier === chunk.identifier && active.mode === chunk.mode) {
           const entry: UnknownOscLogEntry =
             active.mode === "text"
-              ? { identifier: active.identifier, match: "text", data: active.chunks.join(""), completed: chunk.completed }
-              : { identifier: active.identifier, match: "length", dataLength: active.length, completed: chunk.completed }
+              ? {
+                  identifier: active.identifier,
+                  match: "text",
+                  data: active.chunks.join(""),
+                  completed: chunk.completed,
+                }
+              : {
+                  identifier: active.identifier,
+                  match: "length",
+                  dataLength: active.length,
+                  completed: chunk.completed,
+                }
           entries.push(entry)
           events.push({ kind: "osc", entry })
           active = undefined

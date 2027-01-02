@@ -809,8 +809,7 @@ export function warpParserTraceReading(
     const knownCsi = observeKnownCsiSlot(look.entries, look.csiControls.knownCsi)
     const unknownInterCsi = observeUnhandledCsiSlot(look.entries, look.csiControls.unknownIntermediateCsi)
     const unknownSgrCsi = observeUnhandledCsiSlot(look.entries, look.csiControls.unknownSgrCsi)
-    const unknownCsi: "FAIL" | undefined =
-      unknownInterCsi === "FAIL" && unknownSgrCsi === "FAIL" ? "FAIL" : undefined
+    const unknownCsi: "FAIL" | undefined = unknownInterCsi === "FAIL" && unknownSgrCsi === "FAIL" ? "FAIL" : undefined
     const tracedCsi: TracedCommand[] = commands.map((body) => {
       const slot = csiSlotByBody.get(body)
       if (!slot) return { body }

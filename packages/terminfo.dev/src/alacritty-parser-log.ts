@@ -209,11 +209,7 @@ export function parseAlacrittyVteLogEntries(rawLog: string): {
 }
 
 function isFenceEntry(entry: AlacrittyVteLogEntry, fence: AlacrittyFenceMarker): boolean {
-  return (
-    entry.params.length === 2 &&
-    entry.params[0] === String(fence.id) &&
-    entry.params[1] === fence.label
-  )
+  return entry.params.length === 2 && entry.params[0] === String(fence.id) && entry.params[1] === fence.label
 }
 
 function findFenceIndex(entries: readonly AlacrittyVteLogEntry[], fence: AlacrittyFenceMarker, fromIndex = 0): number {

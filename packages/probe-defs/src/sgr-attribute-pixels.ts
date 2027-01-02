@@ -839,7 +839,8 @@ export function attributePixelCapture(
       // real SGR attribute command (`sgrPaintMatcher` accepts `4` or `7`).
       {
         name: "handled",
-        sequence: id === "sgr.inverse" || (id === "sgr.overline" && ctx.outerCommandLog === true) ? "\x1b[4m" : "\x1b[7m",
+        sequence:
+          id === "sgr.inverse" || (id === "sgr.overline" && ctx.outerCommandLog === true) ? "\x1b[4m" : "\x1b[7m",
         sample,
       },
       // The second round only asks whether light text gets dimmer. The first one has ruled out inverse.
