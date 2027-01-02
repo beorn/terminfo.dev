@@ -1994,18 +1994,18 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
 
   rgbUnderlineProbe("sgr.underline-color-rgb"),
 
-  // SGR 59 — compare its actual reset value with an earlier reset-state control.
+  // SGR 59 — compare its reset value with a plain underlined baseline written BEFORE any SGR 59.
   {
     ...probe(
       "sgr.underline-color-reset",
       withUnhandledSgrReport("sgr.underline-color-reset", "\x1b[59m", (ctx) => {
         const encoding = "SGR 59 after setup SGR 58:2::255:0:128 (colon form)"
-        ctx.feed("\x1b[4m\x1b[59mC\x1b[58:2::255:0:128mX\x1b[59mY")
+        ctx.feed("\x1b[4mC\x1b[58:2::255:0:128mX\x1b[59mY")
         const baseline = ctx.getCell(0, 0)
         const before = ctx.getCell(0, 1)
         const after = ctx.getCell(0, 2)
         const state = { baseline, before, after }
-        const expected = `${encoding}: X has explicit underline rgb(255,0,128); SGR 59 restores Y to the measured reset-state C colour`
+        const expected = `${encoding}: X has explicit underline rgb(255,0,128); SGR 59 restores Y to the plain underlined baseline C colour`
         const framed = baseline.char === "C" && before.char === "X" && after.char === "Y"
         if (framed && before.underlineColor == null) {
           // libvterm 0.3.3 has no SGR 59 report, and the same-run arm shows SGR 58 does not work there, so the
@@ -2075,10 +2075,10 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
             )
           }
           return parserStateResult(
-            null,
+            false,
             expected,
             state,
-            `${encoding}: reset-state colour readback changed representation`,
+            `${encoding}: reset did not restore the plain underlined baseline colour`,
           )
         }
         const restored = sameRgb(baseline.underlineColor, after.underlineColor)

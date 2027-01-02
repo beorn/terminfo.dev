@@ -755,6 +755,49 @@ test.each(["wrong requested color", "baseline already requested color"])(
   },
 )
 
+test("SGR59 prints baseline C before any ESC [ 59 m and grades a white-setting reset as unsupported (#45888 Piece 120)", () => {
+  const probe = sgrProbes.find((entry) => entry.id === "sgr.underline-color-reset")!
+  // Simulate xterm.js#6462: plain SGR 4 leaves underlineColor null, SGR 58:2 sets pink, SGR 59 sets explicit white.
+  let underline: "single" | null = null
+  let underlineColor: { r: number; g: number; b: number } | null = null
+  const written: string[] = []
+  const rowCells: TableCell[] = []
+  const source = libProbeSource({
+    cols: 40,
+    feed(data: string) {
+      written.push(data)
+      let i = 0
+      while (i < data.length) {
+        if (data[i] === "\x1b" && data[i + 1] === "[") {
+          const end = data.indexOf("m", i + 2)
+          if (end >= 0) {
+            const param = data.slice(i + 2, end)
+            if (param === "4") underline = "single"
+            else if (param === "59") underlineColor = { r: 255, g: 255, b: 255 }
+            else if (param === "58:2::255:0:128") underlineColor = { r: 255, g: 0, b: 128 }
+            else if (param === "0") {
+              underline = null
+              underlineColor = null
+            }
+            i = end + 1
+            continue
+          }
+        }
+        rowCells.push({ char: data[i]!, underline, underlineColor })
+        i++
+      }
+    },
+    getCell(_row: number, col: number) {
+      return { ...INERT_CELL, ...rowCells[col] }
+    },
+    getCursor: () => ({ x: rowCells.length, y: 0, visible: true, style: null }),
+  })
+  const result = probe.lib!(source)
+  expect(written[0]).toBe("\x1b[4mC\x1b[58:2::255:0:128mX\x1b[59mY")
+  expect(result.pass).toBe(false)
+  expect(result.observation?.outcome).toBe("unsupported")
+})
+
 /** @failure Missing cell attributes are falsely graded from an unqualified DECRQSS facility or DECSTBM fallback. @level l2 @consumer Group2 libvterm SGR effect readback */
 test.each([
   ["1", "2", "supported"],
