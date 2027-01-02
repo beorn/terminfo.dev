@@ -1840,10 +1840,11 @@ function applySupplements(
 }
 
 /**
- * No silent drop of a decided supplement answer (#34529 Piece 116, @cpo/term ff55ae5e, 47297721 & e467ba4a):
+ * No silent drop of a decided supplement answer (#34529 Piece 116, @cpo/term ff55ae5e, 47297721, e467ba4a & 7686d266):
  * collects every finding where a supplement run holds a Yes, No or Untestable for a row outside its supplement's
  * `featureIds`, AND that supplement run is newer than the newest default run that really tried the row
- * (`attempt.scope !== "none"`; none = always newer), AND the context shows no result or Untestable there.
+ * (`attempt.scope !== "none"`; none = always newer), AND the context shows a different status that is open or
+ * Untestable (matching statuses, such as both Untestable, hide nothing and are skipped).
  * `compatibilitySubjects` stops the build only for the picked context that the site actually shows.
  */
 function findHiddenSupplementAnswers(
@@ -1872,7 +1873,7 @@ function findHiddenSupplementAnswers(
       if (newestTriedMs !== undefined && supMs <= newestTriedMs) continue
       const shown =
         cells[result.featureId]?.featureResult?.status ?? cells[result.featureId]?.result.status ?? "probe-todo"
-      if (decided.has(shown) && shown !== "untestable") continue
+      if (shown === result.status || (decided.has(shown) && shown !== "untestable")) continue
       findings.push({
         runId: run.runId,
         measuredAt: run.measuredAt,

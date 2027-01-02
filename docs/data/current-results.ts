@@ -5,6 +5,7 @@ import { derivedSuiteManifest, probeSuiteSnapshot } from "../../packages/admin/v
 import { collectGarbage } from "../../packages/admin/corpus-placement.ts"
 // Scripts reach the collector through this module: an isolated script copy carries docs/ but not packages/admin.
 export { collectGarbage }
+import { supplementOf } from "./context-supplements.ts"
 import {
   loadSelectedResults,
   type SelectedProjection,
@@ -236,7 +237,7 @@ export function classifyProjectionSetups(
 export function contributingRuns(summary: SelectedContextSummary): LineageRun[] {
   const runs = new Map<string, LineageRun>()
   for (const cell of Object.values(summary.cells)) {
-    if (cell.supplement?.runId === cell.run.runId) continue
+    if (supplementOf(cell.run.subject) !== undefined) continue
     runs.set(cell.run.runId, {
       runId: cell.run.runId,
       version: cell.run.subject.version || null,

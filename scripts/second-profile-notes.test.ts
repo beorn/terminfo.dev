@@ -30,7 +30,7 @@ import {
   checkSupplement,
   supplementOf,
 } from "../docs/data/context-supplements.ts"
-import { compatibilitySubjects, joinedAppCells } from "../docs/data/current-results.ts"
+import { compatibilitySubjects, contributingRuns, joinedAppCells } from "../docs/data/current-results.ts"
 import { secondProfileNote, testedWithSentence } from "../docs/data/non-default-setting.ts"
 import { loadClientProbes } from "../docs/data/probes.data.ts"
 import { publicResults } from "../docs/data/public-results.ts"
@@ -560,6 +560,42 @@ describe("no silent drop of hidden supplement answers and mux clipboard suppleme
     expect(() => compatibilitySubjects(project([defaultLater, olderHidden]), CONTENT_DIR)).not.toThrow()
   }, 60_000)
 
+  test("both untestable on an unlisted row does not stop, while a Yes or No against untestable still stops", () => {
+    const base = placedRun(TMUX_DEFAULT)
+    const titles = placedRun(TMUX_SET_TITLES)
+    const no = titles.results?.find((entry) => entry.featureId === POINTER)!
+    const untestable = base.results?.find((entry) => entry.featureId === POINTER)!
+    expect(no.status).toBe("unsupported")
+    expect(untestable.status).toBe("untestable")
+    const defaultUntestable: LoadedRun = {
+      ...base,
+      results: base.results?.map((entry) =>
+        entry.featureId === UNLISTED_ROW ? { ...untestable, featureId: UNLISTED_ROW } : entry,
+      ),
+    }
+    const newerBothUntestable: LoadedRun = {
+      ...titles,
+      runId: HIDDEN_NEWER_RUN,
+      measuredAt: new Date(Date.parse(base.measuredAt) + 60_000).toISOString(),
+      results: titles.results?.map((entry) =>
+        entry.featureId === UNLISTED_ROW ? { ...untestable, featureId: UNLISTED_ROW } : entry,
+      ),
+    }
+    expect(() => compatibilitySubjects(project([defaultUntestable, newerBothUntestable]), CONTENT_DIR)).not.toThrow()
+
+    const newerNoAgainstUntestable: LoadedRun = {
+      ...titles,
+      runId: HIDDEN_NEWER_RUN,
+      measuredAt: new Date(Date.parse(base.measuredAt) + 60_000).toISOString(),
+      results: titles.results?.map((entry) =>
+        entry.featureId === UNLISTED_ROW ? { ...no, featureId: UNLISTED_ROW } : entry,
+      ),
+    }
+    expect(() => compatibilitySubjects(project([defaultUntestable, newerNoAgainstUntestable]), CONTENT_DIR)).toThrow(
+      new RegExp(`${HIDDEN_NEWER_RUN}.*${UNLISTED_ROW}|${UNLISTED_ROW}.*${HIDDEN_NEWER_RUN}`),
+    )
+  }, 60_000)
+
   test("a newer default run that skipped the row (attempt scope none) does not hide an older supplement answer", () => {
     const base = placedRun(TMUX_DEFAULT)
     const titles = placedRun(TMUX_SET_TITLES)
@@ -610,9 +646,7 @@ describe("no silent drop of hidden supplement answers and mux clipboard suppleme
       measuredAt: new Date(Date.parse(base.measuredAt) + 60_000).toISOString(),
       subject: { ...titles.subject, osVersion: "7.0.0-43-generic" },
       results: base.results?.map((entry) =>
-        entry.featureId === HIDDEN_ROW
-          ? osc2
-          : { ...notTried, featureId: entry.featureId },
+        entry.featureId === HIDDEN_ROW ? osc2 : { ...notTried, featureId: entry.featureId },
       ),
     }
     const laterRev = placedRun(TMUX_NOT_TRIED).sourceRevision
@@ -703,7 +737,9 @@ describe("no silent drop of hidden supplement answers and mux clipboard suppleme
     expect(zellij.cells[READ]?.supplement?.filled).toBe(true)
     expect(zellij.cells[CLIP]?.featureResult?.status).toBe("unsupported")
     // Mux itself is as delivered: no false "Tested with <mux setting>." sentence.
-    expect(testedWithSentence(zellij.cells[READ]?.featureResult?.status, zellij.cells[READ]?.supplement)).toBeUndefined()
+    expect(
+      testedWithSentence(zellij.cells[READ]?.featureResult?.status, zellij.cells[READ]?.supplement),
+    ).toBeUndefined()
 
     const hDefault = placedRun(HERDR_DEFAULT)
     const run121 = makeMuxAllowRun(hDefault, HERDR_ALLOW_RUN, "supported")
@@ -728,7 +764,9 @@ describe("no silent drop of hidden supplement answers and mux clipboard suppleme
         evidence: ["The terminal sent back terminfo-osc52-1."],
         writes: [],
         events: [],
-        assertions: [{ kind: "positive", expected: "OSC 52 c returns the independently written nonce", observed: "ok" }],
+        assertions: [
+          { kind: "positive", expected: "OSC 52 c returns the independently written nonce", observed: "ok" },
+        ],
       },
     } as never)
     expect(cardYes.received?.words).toBe(
@@ -797,5 +835,9 @@ describe("no silent drop of hidden supplement answers and mux clipboard suppleme
     expect(secondProfileNote(both.cells[READ]?.featureResult?.status, both.cells[READ]?.supplement)).toBe(
       "off by default, passed with dangerously_enable_paste_buffer_read true",
     )
+    // Neither the filling supplement run (119) nor the noting supplement run (123) may enter contributingRuns.
+    const contributingIds = contributingRuns(both).map((run) => run.runId)
+    expect(contributingIds).not.toContain(ZELLIJ_ALLOW_RUN)
+    expect(contributingIds).not.toContain(ZELLIJ_CLIP_CFG_RUN)
   }, 60_000)
 })
