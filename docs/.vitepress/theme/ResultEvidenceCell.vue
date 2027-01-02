@@ -482,6 +482,7 @@ const card = computed(() => ({ expected: cardModel.value.expected, actual: cardM
 const withoutCode = (text: string) =>
   text.replace(/\s*\([^()]*\)$/, "").replace(/^[A-Z0-9][A-Z0-9 ]*\s—\s(\S)/, (_, first: string) => first.toUpperCase())
 const cardTitle = computed(() => withoutCode(props.featureName))
+const cardTitleParts = computed(() => cardTitle.value.split(/(?<=_)/))
 const stateText = computed(() =>
   storedScreenText(props.featureId, (cellTrace.value?.cell.parserState as { after?: unknown } | undefined)?.after),
 )
@@ -1162,8 +1163,13 @@ onBeforeUnmount(() => {
   <div v-if="inline" class="rc-card rc-card--inline" @keydown="onInlineKeydown">
     <div class="rc-top">
       <p class="rc-title">
-        <a v-if="titleHref" class="rc-title-link" :href="titleHref" @click="emit('title', $event)">{{ cardTitle }}</a
-        ><template v-else>{{ cardTitle }}</template>
+        <a v-if="titleHref" class="rc-title-link" :href="titleHref" @click="emit('title', $event)"
+          ><template v-for="(part, index) in cardTitleParts" :key="index"
+            >{{ part }}<wbr v-if="index < cardTitleParts.length - 1" /></template></a
+        ><template v-else
+          ><template v-for="(part, index) in cardTitleParts" :key="index"
+            >{{ part }}<wbr v-if="index < cardTitleParts.length - 1" /></template
+        ></template>
       </p>
       <div class="rc-top-right">
         <span class="rc-state" :class="pillClass"><span aria-hidden="true">{{ pillIcon }}</span> {{ pillLabel }}</span>

@@ -5335,6 +5335,17 @@ describe("Piece 117 Fault 1: no card title overflows its box on phones (#34529)"
     expect(rule(".rc-title-link,\n.vp-doc .rc-title-link {")).toContain("min-width: 0")
     expect(rule(".rc-title-link,\n.vp-doc .rc-title-link {")).toContain("overflow-wrap: anywhere")
   })
+
+  it("inserts <wbr> after each underscore when drawing the card title so names break cleanly on phones", () => {
+    const vue = readFileSync(join(process.cwd(), "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
+    expect(vue).toContain("cardTitleParts")
+    expect(vue).toContain("split(/(?<=_)/)")
+    expect(vue.match(/<wbr v-if="index < cardTitleParts\.length - 1"/g)?.length).toBe(2)
+    expect("Kitty keyboard: REPORT_ALTERNATE".split(/(?<=_)/)).toEqual(["Kitty keyboard: REPORT_", "ALTERNATE"])
+    expect("Kitty keyboard: REPORT_ALL_KEYS".split(/(?<=_)/)).toEqual(["Kitty keyboard: REPORT_", "ALL_", "KEYS"])
+    expect("Bold".split(/(?<=_)/)).toEqual(["Bold"])
+    expect("Kitty keyboard: REPORT_ALTERNATE".split(/(?<=_)/).join("")).toBe("Kitty keyboard: REPORT_ALTERNATE")
+  })
 })
 
 describe("Piece 117 Fault 2 (point 2): screenshot card without a cropped picture says why (#34529)", () => {
