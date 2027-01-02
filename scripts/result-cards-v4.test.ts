@@ -5435,3 +5435,39 @@ describe("Piece 117 Fault 2 (point 3): fixed allowlist and rewrites for screensh
     expect(vue).toContain("methodDetailsTextFor(cellTrace.value?.cell.evidence)")
   })
 })
+
+describe("Piece 120 Point 3: /baseline/legacy describes its actual 17 features and doc sources (#45888)", () => {
+  it("names all 17 scored legacy features and drops the 4 untested families", () => {
+    const baselines = JSON.parse(readFileSync(join(process.cwd(), "content/baselines.json"), "utf8")) as Record<
+      string,
+      { description: string; forTerminalAuthors: string }
+    >
+    const legacy = baselines.legacy!
+    for (const removed of ["Double-height", "National character sets", "DECUDK", "ReGIS", "Tektronix", "DECSCA"]) {
+      expect(legacy.description).not.toContain(removed)
+    }
+    for (const kept of [
+      "DECFRA",
+      "DECERA",
+      "DECSERA",
+      "DECCRA",
+      "DECCARA",
+      "DECRARA",
+      "DECSACE",
+      "DECRQCRA",
+      "DECCOLM",
+      "DECSCLM",
+      "DECSSCLS",
+      "701",
+      "702",
+      "710",
+      "720",
+      "776",
+      "440",
+    ]) {
+      expect(legacy.description, kept).toContain(kept)
+    }
+    expect(legacy.forTerminalAuthors).toContain("rxvt(7)")
+    expect(legacy.forTerminalAuthors).toContain("Mintty")
+  })
+})
