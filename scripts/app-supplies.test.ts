@@ -122,6 +122,10 @@ describe("what a library leaves to its app, in the words of its cards (page revi
     expect(words).toBe("The library doesn’t handle OSC 7. An app can add its own handler for it")
     expect(noteFromSource(xtermjs, "extensions.osc9-progress", "unsupported")).toMatch(/@xterm\/addon-progress/)
     expect(noteFromSource(xtermjs, "extensions.osc9-progress", "supported")).toBeUndefined()
+    for (const id of ["extensions.osc52-write", "extensions.osc52-read", "extensions.osc52-clipboard"]) {
+      expect(noteFromSource(xtermjs, id, "unsupported"), id).toMatch(/@xterm\/addon-clipboard/)
+      expect(noteFromSource(xtermjs, id, "supported"), id).toBeUndefined()
+    }
     const ghostty = { kind: "lib", id: "ghostty-native" }
     expect(noteFromSource(ghostty, "extensions.osc5-special-color", "unsupported")).toContain("own handler")
   })

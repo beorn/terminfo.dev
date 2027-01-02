@@ -185,7 +185,9 @@ export const MUX_OUTER_UNDERLINE_COLOUR_ROWS: Readonly<Record<string, MuxOuterRo
   "sgr.underline-color-reset": {
     branch: "underline-color-reset-mux-outer-command",
     label: "SGR 59 (underline colour reset)",
-    write: "\u001b[4m\u001b[58:2::255:0:128m\u001b[59m",
+    // #34529 Piece 124 item 8: draw one character between SGR 58 and SGR 59 and one after so a cell-based
+    // multiplexer cannot legitimately coalesce both SGRs away before painting.
+    write: "\u001b[4m\u001b[58:2::255:0:128mX\u001b[59mY",
   },
 }
 

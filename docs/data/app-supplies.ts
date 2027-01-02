@@ -162,9 +162,12 @@ const FROM_SOURCE: Readonly<Record<string, Readonly<Record<string, string>>>> = 
   "lib alacritty": {
     "sgr.underline.double": "The library reads this code as “bold off”. ESC [ 4:2 m sets a double underline.",
   },
-  // @xterm/addon-progress 0.2.0, src/ProgressAddon.ts: registerOscHandler(9, …), part of xterm.js's own repository.
+  // @xterm/addon-progress 0.2.0, src/ProgressAddon.ts: registerOscHandler(9, …); @xterm/addon-clipboard handles OSC 52.
   "lib xtermjs": {
     "extensions.osc9-progress": "The official add-on @xterm/addon-progress handles it.",
+    "extensions.osc52-write": "The official add-on @xterm/addon-clipboard handles it.",
+    "extensions.osc52-read": "The official add-on @xterm/addon-clipboard handles it.",
+    "extensions.osc52-clipboard": "The official add-on @xterm/addon-clipboard handles it.",
   },
   "lib ghostty-native": {
     "extensions.sixel-da1":

@@ -306,8 +306,9 @@ test.skipIf(!OWNED_LAYOUT || !isGhosttyNativeAvailable()).each(["real", "other c
       "device.dsr-996-color-scheme",
       "extensions.osc7501-query",
     ]
-    const own = "extensions.osc5522-clipboard"
-    const definitions = registryDefinitions([...silent, own]).map((definition) => ({
+    const own = "extensions.osc633-a"
+    const osc5522 = "extensions.osc5522-clipboard"
+    const definitions = registryDefinitions([...silent, own, osc5522]).map((definition) => ({
       ...definition,
       lib(ctx: LibProbeSource) {
         const result = definition.lib!(ctx)
@@ -342,6 +343,7 @@ test.skipIf(!OWNED_LAYOUT || !isGhosttyNativeAvailable()).each(["real", "other c
       }
     }
     expect(row(own).status).toBe("unsupported")
+    expect(row(osc5522).status).toBe("untestable")
   },
 )
 
@@ -1080,7 +1082,7 @@ test("libvterm input.xtest-key is graded through its native key encoder", async 
 
 test("xterm key-encoder absence survives actual adapter collection", async () => {
   const ids = ["input.modify-other-keys", "input.modify-other-keys-3", "input.xtest-key"]
-  const batch = await collectBatch(backend, "xtermjs", registryDefinitions(ids))
+  const batch = await collectBatch(async () => silentXterm(), "xtermjs", registryDefinitions(ids))
   expect(batch.ungradedDiagnostics).toEqual({})
   expect(batch.results.map(({ featureId, status }) => ({ featureId, status }))).toEqual(
     ids.map((featureId) => ({ featureId, status: "untestable" })),
@@ -2472,28 +2474,26 @@ test.skipIf(!isKittyAvailable())(
       feed("\x1b]2;original-window\x07")
       expect(value.getTitle()).toBe("original-window")
       const source = createLibProbeSource(value, undefined, undefined, undefined)
-      for (const id of ["extensions.osc1-icon", "extensions.osc0-icon-title"]) {
-        const result = registryDefinitions([id])[0]!.lib!(source)
-        expect(result.observation, id).toMatchObject({ outcome: "supported", assertionType: "buffer_state" })
-        expect(value.getTitle(), id).toBe("original-window")
-      }
+      // #34529 Piece 124 item 1: Kitty's Window.icon_changed is `pass` (bridge.py stores icon_label in its place),
+      // so extensions.osc1-icon is Untestable via library-app-rows.ts while extensions.osc0-icon-title stays unchanged.
+      const osc1 = registryDefinitions(["extensions.osc1-icon"])[0]!.lib!(source)
+      expect(isDeclaredUntestable(osc1)).toBe(true)
+      expect(value.getTitle(), "extensions.osc1-icon").toBe("original-window")
+      const osc0 = registryDefinitions(["extensions.osc0-icon-title"])[0]!.lib!(source)
+      expect(osc0.observation, "extensions.osc0-icon-title").toMatchObject({
+        outcome: "supported",
+        assertionType: "buffer_state",
+      })
+      expect(value.getTitle(), "extensions.osc0-icon-title").toBe("original-window")
       feed("\x1b]1;previous-icon\x07")
       value.reset()
       const result = registryDefinitions(["extensions.osc1-icon"])[0]!.lib!(source)
-      expect(result.observation).toMatchObject({ outcome: "supported" })
-      const observed = JSON.parse(result.response!) as {
-        requested: string
-        control: string
-        after: { icon: string; title: string }
-      }
-      expect(observed.after).toEqual({ icon: observed.requested, title: observed.control })
-      expect(observed.after.icon).not.toBe("previous-icon")
+      expect(isDeclaredUntestable(result)).toBe(true)
       value.init({ cols: 80, rows: 24 })
       const fresh = registryDefinitions(["extensions.osc1-icon"])[0]!.lib!(
         createLibProbeSource(value, undefined, undefined, undefined),
       )
-      expect(JSON.parse(fresh.response!)).toMatchObject({ before: { icon: "", title: "" } })
-      expect(fresh.observation).toMatchObject({ outcome: "supported" })
+      expect(isDeclaredUntestable(fresh)).toBe(true)
     } finally {
       value.destroy()
     }
@@ -3957,7 +3957,7 @@ test("separates mode readback from headless OS-input review without fabricating 
     if (!found) throw new Error(`Missing registry definition ${id}`)
     return found
   })
-  const batch = await collectBatch(backend, "xtermjs", definitions)
+  const batch = await collectBatch(async () => silentXterm(), "xtermjs", definitions)
   expect(batch.results).toHaveLength(ids.length)
   expect(batch.observations).toMatchObject([
     { featureId: "modes.application-keypad", outcome: "supported", assertionType: "buffer_state" },
@@ -5525,7 +5525,7 @@ test("real qualified OSC callbacks survive pending and unit-reviewed sealed read
   }
   identityBackend.destroy()
   vi.spyOn(headlessIdentity, "headlessRuntimeIdentity").mockResolvedValue(identity)
-  const batch = await collectBatch(backend, "xtermjs", registryDefinitions(ids), draft, undefined, {
+  const batch = await collectBatch(async () => silentXterm(), "xtermjs", registryDefinitions(ids), draft, undefined, {
     identity,
     adapterPath: Bun.resolveSync("@termless/xtermjs", fileURLToPath(import.meta.url)),
     adapterPackage: "@termless/xtermjs",

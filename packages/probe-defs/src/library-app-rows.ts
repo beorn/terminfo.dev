@@ -51,6 +51,14 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
       stands: "yes or no",
     },
     {
+      // #34529 Piece 124 item 1: InputHandler.ts:123,2948-2954 stores _iconName privately ("Note: Icon name is not
+      // exposed.") with no event or public getter; Termless reads _core._inputHandler._iconName.
+      reason:
+        "Untestable: @xterm/headless stores the icon name in a private field and exposes no API for an app to read it.",
+      ids: ["extensions.osc1-icon"],
+      stands: "neither",
+    },
+    {
       // Like the write, which the package hands to the app: it has no clipboard to read from (page review of Dec 27).
       reason: XTERM_NO_CLIPBOARD,
       ids: ["extensions.osc52-read"],
@@ -60,7 +68,7 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
   "ghostty-native": [
     // stream_terminal.zig, Effects: functions of the app's, null by default; our adapter gives reply delivery and the
     // size only, as DA1's row already says. "(app, no reply)" is the mark by which the collector keeps an answer that
-    // only its two repeat passes could prove (headless-batch.ts). OSC 5522 is no such row: the library answers its mode question itself.
+    // only its two repeat passes could prove (headless-batch.ts).
     {
       reason:
         "Untestable (app, no reply): libghostty-vt asks the app for this answer, and our test's app gives it none.",
@@ -72,6 +80,15 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
         "Untestable (app, no reply): libghostty-vt answers this only when the app takes the reports, and our test's doesn't.",
       ids: ["extensions.osc7501-query"],
       stands: "all but silence",
+    },
+    {
+      // #34529 Piece 124 item 2: libghostty-vt 1.1.0 implements OSC 5522 (stream_terminal.zig:1168-1649) and marks
+      // mode 5522 .not_recognized at stream_terminal.zig:2028-2034 only because headless main.zig leaves
+      // effects.clipboard_read == null.
+      reason:
+        "Untestable: libghostty-vt reports mode 5522 as not recognized unless the app supplies a clipboard reader, and our adapter gives it none.",
+      ids: ["extensions.osc5522-clipboard"],
+      stands: "neither",
     },
   ],
   libvterm: [
@@ -98,6 +115,14 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
     {
       reason: "Untestable: Kitty's library keeps no title stack; its app does.",
       ids: ["device.xtwinops-22", "device.xtwinops-23"],
+      stands: "neither",
+    },
+    {
+      // #34529 Piece 124 item 1: screen.c:3849 invokes callbacks.icon_changed and kitty/window.py:1741-1742 is `pass`;
+      // Termless bridge.py stores self.icon_label in the app's place.
+      reason:
+        "Untestable: Kitty's library passes icon changes to the app, whose handler does nothing; our adapter stores the label in its place.",
+      ids: ["extensions.osc1-icon"],
       stands: "neither",
     },
     {
