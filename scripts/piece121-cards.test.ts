@@ -270,9 +270,9 @@ describe("Piece 121 point 1: cards never claim something the test didn't see", (
       expectedSentence: "",
       untestableCause: cause,
     } as never)
-    expect(card.closing).toContain("mode 2026 as known but off")
-    expect(card.closing).toContain("multiplexer holds synchronized output")
-    expect(card.closing).not.toContain("no function")
+    expect(card.closing).toBe(
+      "The library leaves this to WezTerm, which holds the output back before it reaches the library.",
+    )
   })
 })
 
@@ -281,7 +281,14 @@ describe("Piece 121 point 2: Supported means and Not tested (#1, #10, #19)", () 
     expect(NOT_TESTED["extensions.osc0-icon-title"]).toContain("macOS and Windows")
     expect(NOT_TESTED["extensions.semantic-prompts"]).toContain("in tmux")
     expect(NOT_TESTED["scrollback.total-lines"]).toContain("Warp")
-    expect(meansOf("scrollback.total-lines", "app")).not.toContain("Older lines can be scrolled back into view")
+    expect(meansOf("extensions.osc133-c", "mux")).toContain("The command is recorded as running")
+    expect(meansOf("extensions.osc133-c", "app")).not.toContain("The command is recorded as running")
+    expect(meansOf("extensions.semantic-prompts", "mux")).toContain(
+      "Both rounds are recorded: at the prompt, running, finished",
+    )
+    expect(meansOf("extensions.semantic-prompts", "app")).not.toContain(
+      "Both rounds are recorded: at the prompt, running, finished",
+    )
   })
 })
 

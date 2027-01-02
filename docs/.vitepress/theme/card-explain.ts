@@ -2486,7 +2486,7 @@ function untestableCauseExplanation(
     case "lib-delegated-to-app":
       return "The library hands this command to the app that uses it, so there’s no result of its own to check."
     case "lib-mux-holds-output":
-      return "The library answered mode 2026 as known but off, and output appeared right away; its multiplexer holds synchronized output before it reaches this library."
+      return "The library leaves this to WezTerm, which holds the output back before it reaches the library."
     case "lib-wasm-omits-reply":
       return "This WASM build of the library omits the host-app reply handler for this query."
     case "lib-no-cell-attr":

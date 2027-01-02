@@ -6,17 +6,20 @@
  */
 import list from "./supported-means.json" with { type: "json" }
 
-type Side = "app" | "lib"
+type Side = "app" | "lib" | "mux"
 const SUPPORTED_MEANS: Readonly<Record<string, Readonly<Partial<Record<Side, readonly string[]>>>>> = list
 
 /** The sentence as the list keeps it: a multiplexer's card says "the multiplexer" where a terminal's says "the terminal". */
 export const asListed = (sentence: string): string => sentence.replace(/^The multiplexer /, "The terminal ")
 
-export const meansOf = (featureId: string, side: Side): readonly string[] => SUPPORTED_MEANS[featureId]?.[side] ?? []
+export const meansOf = (featureId: string, side: Side): readonly string[] =>
+  side === "mux"
+    ? (SUPPORTED_MEANS[featureId]?.mux ?? SUPPORTED_MEANS[featureId]?.app ?? [])
+    : (SUPPORTED_MEANS[featureId]?.[side] ?? [])
 
 /** One line for the page, or nothing for a feature that is green nowhere. */
 export function supportedMeans(featureId: string): string {
-  const said = (side: Side) =>
+  const said = (side: "app" | "lib") =>
     meansOf(featureId, side)
       .map((one, i) => (i === 0 ? one : one[0]!.toLowerCase() + one.slice(1)))
       .join(", or ")

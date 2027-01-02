@@ -2434,9 +2434,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       "abcd-g012",
     ])
     expect(tot.evidence[1]).toBe("We read back 12 lines of history; we didn't reach the end of the history.")
-    expect(tot.model.received?.words).toBe(
-      "At least one older line can be scrolled back into view (with the mouse wheel; total cap not reached)",
-    )
+    expect(tot.model.received?.words).toBe("Older lines can be scrolled back into view")
 
     expect(() =>
       evidenceFacts(storedFor("scrollback.total-lines", "supported", { ...readBackCb, endOfHistoryReached: true })),
@@ -4902,7 +4900,7 @@ describe("Piece 82 Point 8: Zellij shell marks record and 133;Z / 633;Z sent pat
       '["Running","cmd-0"]',
       '["Running","cmd-0"]',
       "\x1b]133;Z\x07",
-      ["\x1b]133;C\x07", "\x1b]133;C\x07"],
+      ["\x1b]133;A\x07", "\x1b]133;C\x07", "\x1b]133;D;0\x07", "\x1b]133;A\x07", "\x1b]133;C\x07"],
     )
     expect(c.model.expected?.words).toBe("Both commands are recorded as running")
     expect(c.model.received?.words).toBe("Both commands are recorded as running")
@@ -4913,7 +4911,7 @@ describe("Piece 82 Point 8: Zellij shell marks record and 133;Z / 633;Z sent pat
       '["Running","cmd-0"]',
       '["Running","cmd-0"]',
       "\x1b]633;Z\x07",
-      ["\x1b]633;C\x07", "\x1b]633;C\x07"],
+      ["\x1b]633;A\x07", "\x1b]633;C\x07", "\x1b]633;D;0\x07", "\x1b]633;A\x07", "\x1b]633;C\x07"],
     )
     expect(c633.model.expected?.words).toBe("Both commands are recorded as running")
   })

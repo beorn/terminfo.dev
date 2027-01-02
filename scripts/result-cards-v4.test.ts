@@ -2686,6 +2686,14 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "lib",
       '{"blankA":false,"blankB":false,"seedShown":true}',
       '{"mark":"ALT-MARK","restoredA":"PRIMARY-A"}',
+      "The library stayed on the first screen",
+      0,
+    ],
+    [
+      "modes.altscreen-1047",
+      "lib",
+      '{"blankA":false,"blankB":false,"seedShown":false}',
+      '{"mark":"ALT-MARK","restoredA":"PRIMARY-A"}',
       "The second screen isn\u2019t empty at first",
       0,
     ],
@@ -2731,7 +2739,11 @@ describe("card-explain #38777 — command under test, deciding values, library s
     const read = runSentence(card, test, kind, own)
     expect(read.received?.words).toBe(said)
     expect(read.expected?.words).toBe(
-      test === "modes.altscreen-1047" ? "The second screen is empty at first" : "What the test expects",
+      test === "modes.altscreen-1047"
+        ? own.includes('"seedShown":true')
+          ? "The library switches to an empty second screen"
+          : "The second screen is empty at first"
+        : "What the test expects",
     )
     expect(read.steps.findIndex((one) => one.result === "fail")).toBe(step)
     expect(runSentence(card, test, kind, other)).toBe(card)
@@ -3844,7 +3856,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(bare.received).toEqual({
         ownSentence: true,
         value:
-          "Compared pictures of the whole window at 37% and 73% progress, after clearing, and after a made-up command and a plain OSC 9 notice",
+          "At 37% and 73% the window looked different, 37% repeated the same way, clearing restored the window every time, and neither the made-up command nor the plain notice changed it",
         words: "The window looks different at 37% and 73%, and as before once it’s cleared",
       })
     })
@@ -5105,7 +5117,26 @@ describe("every measured card with steps knows the step its result stands under 
   it("shows a mark on at least one step of each Supported/Unsupported card that has steps", async () => {
     const { projection } = await loadCurrentResults(contentDir)
     const reviewed = compatibilitySubjects(projection, contentDir)
-    const published = publicResults(projection, reviewed, joinedAppCells(projection, reviewed, contentDir))
+    const joined = joinedAppCells(projection, reviewed, contentDir)
+    // Piece 121 point 4b (@cpo/term e26dcfc8): only these four Alacritty cells may move from older primary
+    // untestable to a newer context's Yes/No; a fifth one must fail loudly so it is reviewed first.
+    const untestableReplacedByNewer = [...joined.entries()]
+      .flatMap(([subjectKey, app]) =>
+        Object.entries(app.cells)
+          .filter(
+            ([, cell]) =>
+              cell.primary?.status === "untestable" && (cell.status === "supported" || cell.status === "unsupported"),
+          )
+          .map(([featureId]) => `${subjectKey}:${featureId}`),
+      )
+      .sort()
+    expect(untestableReplacedByNewer).toEqual([
+      "app-alacritty:extensions.osc113-reset-pointer-fg",
+      "app-alacritty:extensions.osc114-reset-pointer-bg",
+      "app-alacritty:extensions.osc117-reset-highlight-bg",
+      "app-alacritty:extensions.osc119-reset-highlight-fg",
+    ])
+    const published = publicResults(projection, reviewed, joined)
     const featuresJson = loadFeatures(contentDir)
     const allFeatureIds = new Set(publicFeatureIds(featuresJson))
     const runMetaByTraceUrl = new Map<string, { runId: string; subjectName: string; subjectKind?: string }>()
@@ -5165,7 +5196,7 @@ describe("every measured card with steps knows the step its result stands under 
         if (cell.status === "supported" && meta && shown.has(`${meta.runId}#${featureId}`)) {
           greenCards++
           const means = asListed(model.expected?.words || model.received?.words || "")
-          const side = meta.subjectKind === "lib" ? "lib" : "app"
+          const side = meta.subjectKind === "lib" ? "lib" : meta.subjectKind === "mux" ? "mux" : "app"
           if (!meansOf(featureId, side).includes(means)) unlisted.add(`${featureId} ${side}: ${means || "nothing"}`)
         }
         if (model.steps.length === 0) continue

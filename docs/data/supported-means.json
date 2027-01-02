@@ -895,7 +895,7 @@
   "scrollback.total-lines": {
     "app": [
       "The scroll history grows by at least 10 lines",
-      "At least one older line can be scrolled back into view (with the mouse wheel; total cap not reached)"
+      "Older lines can be scrolled back into view"
     ],
     "lib": [
       "The scroll history grows by at least 10 lines"
@@ -1073,12 +1073,15 @@
     "app": [
       "The prompt marks are recorded",
       "The command’s end and exit code are recorded",
-      "Both rounds are recorded: at the prompt, typing, running, finished",
-      "Both rounds are recorded: at the prompt, running, finished",
       "The prompt, the command, the output and the end are each marked"
     ],
     "lib": [
       "The prompt marks are recorded"
+    ],
+    "mux": [
+      "Both rounds are recorded: at the prompt, typing, running, finished",
+      "Both rounds are recorded: at the prompt, running, finished",
+      "The prompt, the command, the output and the end are each marked"
     ]
   },
   "extensions.osc-633-vscode": {
@@ -1107,14 +1110,16 @@
   },
   "extensions.osc133-c": {
     "app": [
-      "The start of the output is marked",
-      "The command is recorded as running",
-      "Both commands are recorded as running",
-      "When the pane gets narrower, the text after the mark stays"
+      "The start of the output is marked"
     ],
     "lib": [
       "The next letter is stored as output text",
       "Each of the two marks is stored where the cursor is"
+    ],
+    "mux": [
+      "The command is recorded as running",
+      "Both commands are recorded as running",
+      "When the pane gets narrower, the text after the mark stays"
     ]
   },
   "extensions.osc133-d": {

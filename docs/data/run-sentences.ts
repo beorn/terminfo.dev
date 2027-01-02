@@ -1852,8 +1852,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "scrollback.total-lines",
     check: /^a line written more than one screen above the bottom is seen again after the wheel$/,
-    expected: "At least one older line can be scrolled back into view (with the mouse wheel; total cap not reached)",
-    yes: "At least one older line can be scrolled back into view (with the mouse wheel; total cap not reached)",
+    expected: "Older lines can be scrolled back into view",
+    yes: "Older lines can be scrolled back into view",
     value: false,
   },
   {
