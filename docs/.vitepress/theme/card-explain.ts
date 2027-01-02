@@ -2485,6 +2485,10 @@ function untestableCauseExplanation(
       return "Our test couldn’t see whether the multiplexer passes our command to the terminal around it."
     case "mux-no-icon":
       return "The multiplexer keeps no icon label apart from the window title, so there’s nothing to read."
+    case "mux-screen-icon-sets-title":
+      return featureId === "extensions.osc0-icon-title"
+        ? "Screen sets the window title and keeps no separate icon name: it turns an icon name into a new window title."
+        : "Screen turns an icon name into a new window title instead of keeping a separate icon name."
     case "renderer-ligatures-only":
       return "Font ligature shaping happens in the terminal’s renderer, not in a headless parser or multiplexer."
     case "font-without-ligatures":
@@ -2618,6 +2622,11 @@ function untestableCauseExplanation(
       return "The terminal sends these notifications only after a setting is changed, and we test with default settings."
     case "outer-terminal-unsupported":
       return "The outer terminal did not support this feature, so the multiplexer’s own handling could not be isolated."
+    case "mux-screen-color-setup-blocked":
+      return featureId === "extensions.osc30001-color-stack-push" ||
+        featureId === "extensions.osc30101-color-stack-pop"
+        ? "Even the plain text color change our test starts with didn’t get through Screen, so there was nothing to save or restore. Kitty supports this command; Screen dropped it."
+        : "Even the plain color change our test starts with didn’t get through Screen, so there was nothing to reset. Kitty supports this command; Screen dropped it."
     case "mux-or-outer-no-change":
       return "Even the plain color change our test starts with didn’t reach the screen. Either the multiplexer or its outer terminal could have dropped it."
     case "no-readback-surface":

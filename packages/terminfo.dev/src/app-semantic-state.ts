@@ -27,6 +27,7 @@ import {
   MUX_FOCUS_ROW,
   MUX_OSC633E_ROW,
   SCREEN_KITTY_LOG_ROWS,
+  MUX_CONTROLLED_KITTY_LOG_ROWS,
   MUX_OSC720_ROW,
   MUX_OUTER_LOG_ROWS,
   MUX_SMOOTH_SCROLL_ROW,
@@ -233,7 +234,13 @@ export const declarations: readonly AppSemanticCapability[] = [
     ...TMUX_LINUX_BUILDS.map(({ version }) => ({
       id: "tmux",
       version,
-      more: ["editing.decrqcra", "extensions.osc633-e", "modes.decsclm"],
+      more: [
+        "editing.decrqcra",
+        "extensions.osc633-e",
+        "modes.decsclm",
+        "extensions.osc117-reset-highlight-bg",
+        "extensions.osc119-reset-highlight-fg",
+      ],
     })),
     {
       id: "screen",
@@ -256,6 +263,7 @@ export const declarations: readonly AppSemanticCapability[] = [
         "modes.xtpushcolors",
         "modes.xtpopcolors",
         ...Object.keys(SCREEN_KITTY_LOG_ROWS),
+        ...Object.keys(MUX_CONTROLLED_KITTY_LOG_ROWS),
       ],
     },
     {
@@ -265,6 +273,9 @@ export const declarations: readonly AppSemanticCapability[] = [
         "extensions.osc22-pointer",
         "extensions.osc9-progress",
         "extensions.osc12-cursor-color",
+        "extensions.osc112-reset-cursor",
+        "extensions.osc117-reset-highlight-bg",
+        "extensions.osc119-reset-highlight-fg",
         "extensions.osc5522-clipboard",
         "extensions.osc720-scroll-up",
         "modes.alt-scroll-1007",
@@ -282,12 +293,15 @@ export const declarations: readonly AppSemanticCapability[] = [
         "extensions.osc9-progress",
         "extensions.osc22-pointer",
         "extensions.osc633-e",
+        "extensions.osc117-reset-highlight-bg",
+        "extensions.osc119-reset-highlight-fg",
         "modes.decsclm",
         "sgr.hidden",
         "sgr.overline",
         "sgr.underline.color",
         "sgr.underline-color-indexed",
         "sgr.underline-color-rgb",
+        "sgr.underline-color-reset",
       ],
     },
   ].flatMap(({ id, version, more }) =>
@@ -2266,6 +2280,56 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
         ]
       }),
   ),
+  // #34529 Piece 127: controlled Kitty --dump-commands log matchers (Kitty 0.51.1 vt-parser.c).
+  ...Object.fromEntries(
+    Object.entries(MUX_CONTROLLED_KITTY_LOG_ROWS).map(([id, row]) => {
+      const patterns: Readonly<Record<string, { match: RegExp; otherForm: RegExp }>> = {
+        "extensions.osc104-reset-palette": {
+          match: /^set_color_table_color 104\b/,
+          otherForm: /set_color_table_color 104|OSC escape code: 104/,
+        },
+        "extensions.osc110-reset-fg": {
+          match: /^set_dynamic_color 110\b/,
+          otherForm: /set_dynamic_color 110|OSC escape code: 110/,
+        },
+        "extensions.osc112-reset-cursor": {
+          match: /^set_dynamic_color 112\b/,
+          otherForm: /set_dynamic_color 112|OSC escape code: 112/,
+        },
+        "extensions.osc117-reset-highlight-bg": {
+          match: /^set_dynamic_color 117\b/,
+          otherForm: /set_dynamic_color 117|OSC escape code: 117/,
+        },
+        "extensions.osc119-reset-highlight-fg": {
+          match: /^set_dynamic_color 119\b/,
+          otherForm: /set_dynamic_color 119|OSC escape code: 119/,
+        },
+        "extensions.osc30001-color-stack-push": {
+          match: /^screen_push_dynamic_colors\b/,
+          otherForm: /push_dynamic_colors|OSC escape code: 30001/,
+        },
+        "extensions.osc30101-color-stack-pop": {
+          match: /^screen_pop_dynamic_colors\b/,
+          otherForm: /pop_dynamic_colors|OSC escape code: 30101/,
+        },
+        "extensions.kitty-graphics.transmit": {
+          match: /^graphics_command \{.*"action": "t"/,
+          otherForm: /^(?:Malformed )?[Gg]raphics/,
+        },
+      }
+      const spec = patterns[id]
+      if (!spec) throw new Error(`No controlled Kitty log pattern for ${id}`)
+      return [
+        id,
+        controlTargetMatcher({
+          label: row.label,
+          target: { write: row.write, match: spec.match },
+          otherForm: spec.otherForm,
+          artifact: "mux-outer-row",
+        }),
+      ]
+    }),
+  ),
   "extensions.osc22-pointer": controlTargetMatcher({
     label: "OSC 22",
     target: { write: "\x1b]22;pointer\x1b\\", line: "set_dynamic_color 22 pointer" },
@@ -2464,6 +2528,76 @@ function readKittyControlRecord(
     record: bytes
       ? { ...base, bytesFileLength: obj.bytesFileLength as number, bytesFileSha256: hashValue }
       : { ...base, daemonLogSha256: hashValue },
+  }
+}
+
+/**
+ * Piece 127 (#34529): reads the direct Kitty commands control record produced by
+ * `extract_outer_kitty_commands_control_record` and verifies that Kitty logged `featureId`'s command.
+ * Missing, unreadable, version-mismatched, or unconfirmed command -> `ok: false`, so the row stays Open.
+ */
+function readKittyCommandsControlRecord(
+  recordPath: string | undefined,
+  outerVersion: string,
+  featureId: string,
+): { ok: true; record: KittySyncControlRecord } | { ok: false; reason: string } {
+  const envVar = "TERMINFO_OUTER_KITTY_COMMANDS_CONTROL_RECORD"
+  const prefix = `Direct Kitty commands control (${featureId})`
+  if (!recordPath || recordPath.trim().length === 0) {
+    return {
+      ok: false,
+      reason: `No direct Kitty commands control record (${envVar} unset); keeping ${featureId} open.`,
+    }
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(recordPath.trim(), "utf8"))
+  } catch (error) {
+    return {
+      ok: false,
+      reason: `${prefix} record is unreadable (${error instanceof Error ? error.message : String(error)}).`,
+    }
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return { ok: false, reason: `${prefix} record is not a JSON object.` }
+  }
+  const obj = parsed as Record<string, unknown>
+  if (typeof obj.missing === "string" && obj.missing.length > 0) {
+    return { ok: false, reason: `${prefix} unavailable: ${obj.missing}.` }
+  }
+  if (obj.terminalId !== "kitty") {
+    return { ok: false, reason: `${prefix} record is not for Kitty.` }
+  }
+  if (typeof obj.controlRunId !== "string" || obj.controlRunId.length === 0) {
+    return { ok: false, reason: `${prefix} record lacks controlRunId.` }
+  }
+  if (obj.version !== outerVersion) {
+    return {
+      ok: false,
+      reason: `${prefix} version (${String(obj.version)}) differs from outer Kitty ${outerVersion}.`,
+    }
+  }
+  if (typeof obj.daemonLogSha256 !== "string" || !KITTY_CONTROL_SHA256.test(obj.daemonLogSha256)) {
+    return { ok: false, reason: `${prefix} record has invalid daemonLogSha256.` }
+  }
+  const commands = obj.commands
+  if (!commands || typeof commands !== "object" || (commands as Record<string, unknown>)[featureId] !== true) {
+    return {
+      ok: false,
+      reason: `Direct Kitty control run ${obj.controlRunId} did not confirm ${featureId} in Kitty's log.`,
+    }
+  }
+  return {
+    ok: true,
+    record: {
+      terminalId: "kitty",
+      controlRunId: obj.controlRunId,
+      version: obj.version,
+      executableSha256:
+        typeof obj.executableSha256 === "string" && obj.executableSha256.length > 0 ? obj.executableSha256 : null,
+      daemonLogSha256: obj.daemonLogSha256,
+      commandPresent: true,
+    },
   }
 }
 
@@ -2798,6 +2932,18 @@ export function beginMuxSgrCommandRead(input: {
                 ? env.TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD
                 : env.TERMINFO_OUTER_KITTY_COLOR_SCHEME_CONTROL_RECORD,
               outer.version,
+            )
+            if (directControl.ok) detail.directControl = directControl.record
+            else detail.directControlError = directControl.reason
+            mergedFindings = {
+              ...(findings ?? {}),
+              directKittyControlVerified: directControl.ok,
+            }
+          } else if (Object.hasOwn(MUX_CONTROLLED_KITTY_LOG_ROWS, input.featureId)) {
+            const directControl = readKittyCommandsControlRecord(
+              env.TERMINFO_OUTER_KITTY_COMMANDS_CONTROL_RECORD,
+              outer.version,
+              input.featureId,
             )
             if (directControl.ok) detail.directControl = directControl.record
             else detail.directControlError = directControl.reason

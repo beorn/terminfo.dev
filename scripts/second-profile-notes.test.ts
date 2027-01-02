@@ -321,13 +321,16 @@ test("tmux's set-titles profile also decides the five results read from the oute
   expect(tmux.cells[DECIDED]?.origin).toEqual({ runId: TMUX_DEFAULT, resultId: DECIDED })
   expect(tmux.cells[DECIDED]?.featureResult?.status).toBe("supported")
   expect(tmux.cells[DECIDED]?.supplement).toMatchObject({ runId: TITLES_RUN, filled: false, noted: "unsupported" })
-  // The profile's rows by name: pointer, checksum, OSC 633 E, DECSCLM, and both outer-record lists, no other (#34529 Piece 116).
+  // The profile's rows by name: pointer, checksum, OSC 633 E, DECSCLM, OSC 1/117/119 (Piece 127), and both outer-record lists, no other (#34529 Piece 116 / Piece 127).
   expect([...SET_TITLES_ON.featureIds].sort()).toEqual(
     [
       POINTER,
       "editing.decrqcra",
       "extensions.osc633-e",
       "modes.decsclm",
+      "extensions.osc1-icon",
+      "extensions.osc117-reset-highlight-bg",
+      "extensions.osc119-reset-highlight-fg",
       ...Object.keys(MUX_OUTER_ROWS),
       ...Object.keys(MUX_OUTER_LOG_ROWS),
     ].sort(),
