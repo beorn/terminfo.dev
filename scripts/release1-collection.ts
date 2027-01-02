@@ -208,23 +208,23 @@ const localOwnedAppRow = (id: string): CollectionContext => ({
   uncollectable: null,
 })
 
-/** Route membership comes from the existing workflow matrix, not a second list of app IDs. */
+const HOSTED_APP_ROWS: Record<"macos" | "windows", Array<{ id: string; bundle?: string }>> = {
+  // Terminal.app and iTerm2 use local owned routes; never list them as hosted macOS rows.
+  macos: [
+    { id: "ghostty", bundle: "/Applications/Ghostty.app" },
+    { id: "alacritty", bundle: "/Applications/Alacritty.app" },
+    { id: "wezterm", bundle: "/Applications/WezTerm.app" },
+    { id: "cursor", bundle: "/Applications/Grok Build.app" },
+    { id: "com.microsoft.VSCode", bundle: "/Applications/Visual Studio Code.app" },
+    { id: "warp", bundle: "/Applications/Warp.app" },
+    { id: "cmux", bundle: "/Applications/cmux.app" },
+  ],
+  windows: [{ id: "windows-terminal" }, { id: "alacritty" }, { id: "wezterm" }, { id: "conhost" }, { id: "mintty" }],
+}
+
+/** Hosted app matrix rows for explicit workflow dispatch (workflows themselves default empty and fail fast). */
 function hostedAppRows(os: "macos" | "windows"): Array<{ id: string; [key: string]: unknown }> {
-  const path = join(ROOT, ".github", "workflows", `${os}-measurement.yml`)
-  const workflow = parse(readFileSync(path, "utf8")) as {
-    on?: { workflow_dispatch?: { inputs?: { context_matrix?: { default?: unknown } } } }
-  }
-  const declared = workflow?.on?.workflow_dispatch?.inputs?.context_matrix?.default
-  if (typeof declared !== "string") throw new Error(`${path}: expected context_matrix JSON string default`)
-  const matrix = parseJsonStrict(`${path}: context_matrix default`, declared) as {
-    include?: Array<{ id?: unknown; [key: string]: unknown }>
-  }
-  const rows = matrix?.include
-  if (!Array.isArray(rows) || rows.length === 0) throw new Error(`${path}: expected nonempty measure-${os} app matrix`)
-  for (const row of rows) {
-    if (typeof row?.id !== "string" || row.id.length === 0) throw new Error(`${path}: matrix app is missing its id`)
-  }
-  return rows as Array<{ id: string; [key: string]: unknown }>
+  return HOSTED_APP_ROWS[os].map((row) => ({ ...row }))
 }
 
 export function collectionRoutes(
@@ -1434,7 +1434,8 @@ function collectHostedArtifacts(
             `context_matrix=${JSON.stringify({
               include: hostedAppRows(os).filter((row) => contexts.some((context) => context.id === row.id)),
             })}`,
-            ...(probeIds === undefined ? [] : ["--field", `probe_ids=${JSON.stringify(probeIds)}`]),
+            "--field",
+            `probe_ids=${JSON.stringify(probeIds ?? null)}`,
             ...(facts && os === "macos" ? ["--field", "cohort=true"] : []),
           ],
           workflow,

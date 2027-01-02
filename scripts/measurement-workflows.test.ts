@@ -2455,43 +2455,80 @@ test("hosted editor caller writes the TTY command before launch and retains no i
   expect(events.at(-1)).toBe("close")
 })
 
-// Selected hosted collection must use one matrix-data owner and omit empty work before expansion.
-// Existing step-condition fixtures neither read dispatch defaults nor check the job-level input wiring.
-test.each(["macos", "windows"])("%s workflow keeps the full matrix in its dispatch default", (os) => {
-  const workflow = parse(readFileSync(join(root, `.github/workflows/${os}-measurement.yml`), "utf8"))
-  const inputs = workflow.on.workflow_dispatch.inputs
-  const job = workflow.jobs[`measure-${os}`]
-  expect(inputs.context_matrix).toMatchObject({ type: "string", required: false })
-  expect(inputs.probe_ids).toMatchObject({ type: "string", required: false, default: "null" })
-  const matrix = JSON.parse(inputs.context_matrix.default) as { include: Array<{ id: string; bundle?: string }> }
-  expect(Object.keys(matrix)).toEqual(["include"])
-  if (os === "windows") {
-    expect(matrix.include).toEqual([
-      { id: "windows-terminal" },
-      { id: "alacritty" },
-      { id: "wezterm" },
-      { id: "conhost" },
-      { id: "mintty" },
-    ])
-  } else {
-    // The two owned apps must never also dispatch a hosted window.
-    expect(matrix.include).toHaveLength(7)
-    expect(matrix.include.map((row: { id: string }) => row.id)).not.toContain("terminal-app")
-    expect(matrix.include.map((row: { id: string }) => row.id)).not.toContain("iterm2")
-    expect(matrix.include.every((row: { id: string; bundle?: string }) => row.id && row.bundle)).toBe(true)
-    expect(inputs.cohort).toMatchObject({ type: "boolean", required: false, default: false })
-    expect(workflow.concurrency).toEqual({
-      group:
-        "${{ github.workflow }}-${{ github.ref }}${{ inputs.cohort && format('-cohort-{0}', github.run_id) || '' }}",
-      "cancel-in-progress": true,
-    })
-  }
-  expect(job.strategy.matrix).toBe("${{ fromJSON(inputs.context_matrix) }}")
-  expect(job.if).toBe(
-    "${{ toJSON(fromJSON(inputs.context_matrix).include) != '[]' && toJSON(fromJSON(inputs.probe_ids)) != '[]' }}",
-  )
-  expect(job.env.PROBE_IDS).toBe("${{ inputs.probe_ids }}")
-})
+// Unparameterized workflow dispatches must default to empty/off and fail fast before installing anything.
+test.each(["macos", "windows"] as const)(
+  "%s workflow defaults to empty targets, empty rows, and safe switches, and fails fast unless both are given",
+  (os) => {
+    const workflow = parse(readFileSync(join(root, `.github/workflows/${os}-measurement.yml`), "utf8"))
+    const inputs = workflow.on.workflow_dispatch.inputs
+    const validate = workflow.jobs["validate-inputs"]
+    const job = workflow.jobs[`measure-${os}`]
+    expect(inputs.context_matrix).toMatchObject({ type: "string", required: false, default: '{"include":[]}' })
+    expect(inputs.probe_ids).toMatchObject({ type: "string", required: false, default: "[]" })
+    expect(inputs.capture_run_ids).toMatchObject({ type: "string", required: false, default: "{}" })
+    if (os === "windows") {
+      expect(inputs.windows_input).toMatchObject({ type: "boolean", required: false, default: false })
+      expect(inputs.conhost_input).toMatchObject({ type: "boolean", required: false, default: false })
+      expect(inputs.conhost_clipboard).toMatchObject({ type: "boolean", required: false, default: false })
+    } else {
+      expect(inputs.cohort).toMatchObject({ type: "boolean", required: false, default: false })
+      expect(inputs.sha).toMatchObject({ type: "string", required: false, default: "" })
+      expect(inputs.warp_block_chrome).toMatchObject({ type: "boolean", required: false, default: false })
+      expect(inputs.iterm_keypad_allowed).toMatchObject({ type: "boolean", required: false, default: false })
+      expect(inputs.setting).toMatchObject({ type: "string", required: false, default: "" })
+      expect(workflow.concurrency).toEqual({
+        group:
+          "${{ github.workflow }}-${{ github.ref }}${{ inputs.cohort && format('-cohort-{0}', github.run_id) || '' }}",
+        "cancel-in-progress": true,
+      })
+    }
+    expect(validate, "validate-inputs job runs first before any install").toBeDefined()
+    expect(validate["runs-on"]).toBe("ubuntu-latest")
+    expect(job.needs).toBe("validate-inputs")
+    expect(job.strategy.matrix).toBe("${{ fromJSON(inputs.context_matrix) }}")
+    expect(job.if).toBe(
+      "${{ toJSON(fromJSON(inputs.context_matrix).include) != '[]' && toJSON(fromJSON(inputs.probe_ids)) != '[]' }}",
+    )
+    expect(job.env.PROBE_IDS).toBe("${{ inputs.probe_ids }}")
+
+    const script = validate.steps[0].run as string
+    const runValidate = (contextMatrix: string, probeIds: string) =>
+      spawnSync("bash", ["-c", script], {
+        env: { PATH: process.env.PATH ?? "", CONTEXT_MATRIX: contextMatrix, PROBE_IDS: probeIds },
+        encoding: "utf8",
+      })
+    const validMatrix =
+      os === "windows"
+        ? '{"include":[{"id":"conhost"}]}'
+        : '{"include":[{"id":"warp","bundle":"/Applications/Warp.app"}]}'
+    const validProbes = '["extensions.osc112-reset-cursor","extensions.osc5522-clipboard"]'
+
+    // 1. No inputs at all (workflow defaults): fails with one clear sentence.
+    const empty = runValidate(inputs.context_matrix.default, inputs.probe_ids.default)
+    expect(empty.status).toBe(1)
+    expect(empty.stderr.trim()).toBe(
+      "No terminal and no test row were chosen; pass context_matrix and probe_ids explicitly.",
+    )
+
+    // 2. Terminal without row: fails with one clear sentence.
+    const noRow = runValidate(validMatrix, inputs.probe_ids.default)
+    expect(noRow.status).toBe(1)
+    expect(noRow.stderr.trim()).toBe("No test row was chosen; pass probe_ids with at least one probe id or null.")
+
+    // 3. Row without terminal: fails with one clear sentence.
+    const noTerm = runValidate(inputs.context_matrix.default, validProbes)
+    expect(noTerm.status).toBe(1)
+    expect(noTerm.stderr.trim()).toBe("No terminal was chosen; pass context_matrix with at least one terminal row.")
+
+    // 4. Full explicit inputs (both selected rows and explicit null for full suite): passes cleanly.
+    const full = runValidate(validMatrix, validProbes)
+    expect(full.status, full.stderr).toBe(0)
+    expect(full.stderr).toBe("")
+    const explicitAll = runValidate(validMatrix, "null")
+    expect(explicitAll.status, explicitAll.stderr).toBe(0)
+    expect(explicitAll.stderr).toBe("")
+  },
+)
 
 // The native Windows child is PowerShell. Execute its actual bash producer, then inspect the
 // generated child; Linux does not prove PowerShell execution or hosted scheduler behavior.
@@ -3346,7 +3383,7 @@ test.each([
     const declared = workflow.on.workflow_dispatch.inputs.windows_input
     expect(declared, "windows_input is a dispatch input").toBeDefined()
     expect(declared.type).toBe("boolean")
-    expect(declared.default).toBe(true)
+    expect(declared.default).toBe(false)
     const step = workflow.jobs["measure-windows"].steps.find((s: { id?: string }) => s.id === "collect")
     expect(step.env.WINDOWS_INPUT).toBe("${{ inputs.windows_input }}")
     expect(workflow.on.workflow_dispatch.inputs.conhost_input.default).toBe(false)

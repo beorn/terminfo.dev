@@ -4,24 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       context_matrix:
-        description: "Collection target rows; defaults to every hosted macOS terminal (Terminal.app and iTerm2 use owned routes)"
+        description: "Collection target rows; defaults to empty so unparameterized starts fail before installing"
         type: string
         required: false
-        default: >-
-          {"include":[
-            {"id":"ghostty","bundle":"/Applications/Ghostty.app"},
-            {"id":"alacritty","bundle":"/Applications/Alacritty.app"},
-            {"id":"wezterm","bundle":"/Applications/WezTerm.app"},
-            {"id":"cursor","bundle":"/Applications/Grok Build.app"},
-            {"id":"com.microsoft.VSCode","bundle":"/Applications/Visual Studio Code.app"},
-            {"id":"warp","bundle":"/Applications/Warp.app"},
-            {"id":"cmux","bundle":"/Applications/cmux.app"}
-          ]}
+        default: '{"include":[]}'
       probe_ids:
-        description: "JSON probe IDs; null collects the full suite"
+        description: "JSON probe IDs array (or null for the full suite); defaults to empty so unparameterized starts fail before installing"
         type: string
         required: false
-        default: "null"
+        default: "[]"
       capture_run_ids:
         description: "Existing coordinator draft run IDs by matrix target; empty object for standalone collection"
         type: string
@@ -62,8 +53,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  validate-inputs:
+    name: Validate inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CONTEXT_MATRIX: ${{ inputs.context_matrix }}
+      PROBE_IDS: ${{ inputs.probe_ids }}
+    steps:
+      - name: Require explicit terminal and probe selection
+        run: |
+          set -euo pipefail
+          has_terminal=yes
+          if ! printf '%s\n' "$CONTEXT_MATRIX" | jq -e 'type == "object" and (.include | type == "array") and ((.include | length) > 0) and all(.include[]; type == "object" and (.id | type == "string") and (.id | length > 0) and (.bundle | type == "string") and (.bundle | length > 0))' >/dev/null 2>&1; then
+            has_terminal=no
+          fi
+          has_probe=yes
+          if ! printf '%s\n' "$PROBE_IDS" | jq -e '(. == null) or (type == "array" and length > 0 and all(.[]; type == "string" and length > 0))' >/dev/null 2>&1; then
+            has_probe=no
+          fi
+          if [ "$has_terminal" = no ] && [ "$has_probe" = no ]; then
+            echo "No terminal and no test row were chosen; pass context_matrix and probe_ids explicitly." >&2
+            exit 1
+          fi
+          if [ "$has_terminal" = no ]; then
+            echo "No terminal was chosen; pass context_matrix with at least one terminal row." >&2
+            exit 1
+          fi
+          if [ "$has_probe" = no ]; then
+            echo "No test row was chosen; pass probe_ids with at least one probe id or null." >&2
+            exit 1
+          fi
+
   measure-macos:
     name: macOS ${{ matrix.id }}
+    needs: validate-inputs
     if: ${{ toJSON(fromJSON(inputs.context_matrix).include) != '[]' && toJSON(fromJSON(inputs.probe_ids)) != '[]' }}
     runs-on: macos-latest
     # 70, not 35: cursor and VS Code need ~50-60 min for the full suite at the measured
