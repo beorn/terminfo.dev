@@ -2868,7 +2868,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               // names the refusal in its row, and the suite completes (28785). Only a timeout aborts.
               if (preflightPixelCapture) await preflightPixelCapture()
               const { lookAtConsoleTrace, parserTraceReading } = await import("./windows-console-trace.ts")
-              const traced = [...new Set(selectedIds.flatMap((id) => TRACED_COMMANDS[id] ?? []))]
+              const traced = [
+                ...new Set(selectedIds.flatMap((id) => TRACED_COMMANDS[id] ?? []).filter((cmd) => !cmd.startsWith("CSI "))),
+              ]
               const editorAppId: EditorLogAppId | undefined =
                 ownedTerminal?.hostedAppId === "com.microsoft.VSCode" || ownedTerminal?.hostedAppId === "cursor"
                   ? ownedTerminal.hostedAppId

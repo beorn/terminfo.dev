@@ -53,6 +53,10 @@ export const TRACED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   "extensions.osc3008-context": ["3008;start=terminfo-probe;type=command"],
   "extensions.notifications": ["9;terminfo-notification"],
   "extensions.osc9-progress": ["9;4;0"],
+  // #34529 Piece 129 C11 & C12: CSI commands traced via Warp / VS Code / Cursor parser debug logs.
+  // Prefix "CSI " keeps CSI commands distinct from OSC commands (which are numeric-headed and tested with BEL + ESC \).
+  "editing.decsace": ["CSI 2 * x"],
+  "sgr.underline-color-reset": ["CSI 59 m"],
 }
 
 /** The macOS editor rows decided from VS Code's and Cursor's own parser log (#34529). */
@@ -64,6 +68,8 @@ export const EDITOR_LOG_TRACED_PROBES: readonly string[] = [
   "extensions.osc666-termprop",
   "extensions.osc777-notify",
   "extensions.osc3008-context",
+  // #34529 Piece 129 C12: xterm.js logs Unknown CSI code for DECSACE (CSI 2 * x).
+  "editing.decsace",
 ]
 
 export const NOT_HANDLED = "The console itself reports this command as not handled."
@@ -109,11 +115,14 @@ export const WARP_DEBUG_LOG_PROBES: readonly string[] = [
   "extensions.osc176-app-id",
   "extensions.osc3008-context",
   "extensions.osc666-termprop",
+  // #34529 Piece 129 C11: Warp's csi_dispatch logs [Unhandled CSI] for DECSACE (CSI 2 * x) and SGR 59 (CSI 59 m).
+  "editing.decsace",
+  "sgr.underline-color-reset",
 ]
 
 /**
  * Only a FAIL decides, and only as Unsupported: OK says that the parser called something, not that anything follows.
- * Programs end a command with BEL or with ESC \, so both forms are needed, and they have to agree.
+ * OSC commands end with BEL or with ESC \, so both forms are needed and have to agree; CSI commands have one form.
  */
 export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResult {
   const open = (reason: string) => notTestedResult(`Open: ${reason}`, reading)
@@ -121,16 +130,23 @@ export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResu
   const { source, cardNote, known, unknown, commands } = reading
   const subject = source ?? "the console"
   const record = source ? `${source}'s own log` : "the console's trace"
-  const both = (command: (typeof commands)[number], verdict: "OK" | "FAIL") =>
-    command.bel === verdict && command.st === verdict
-  if (!both(known, "OK") || !known.effect) {
+  const isCsi = (command: (typeof commands)[number]) => command.body.startsWith("CSI ")
+  const matches = (command: (typeof commands)[number], verdict: "OK" | "FAIL") =>
+    isCsi(command) ? command.csi === verdict : command.bel === verdict && command.st === verdict
+  if (!matches(known, "OK") || !known.effect) {
     return open(`${record} doesn't show its known command ${known.body} as handled and in effect`)
   }
-  if (!both(unknown, "FAIL")) {
+  if (!matches(unknown, "FAIL")) {
     return open(`${record} doesn't report a made-up command as not handled, so it can't decide this one`)
   }
   if (commands.length === 0) return open(`${subject} was sent no command of this row`)
-  for (const { body, bel, st } of commands) {
+  for (const command of commands) {
+    if (isCsi(command)) {
+      if (!command.csi) return open(`${record} lacks ${command.body}`)
+      if (command.csi === "OK") return open(`${subject} handles ${command.body}, which doesn't show that it has an effect`)
+      continue
+    }
+    const { body, bel, st } = command
     if (!bel || !st) return open(`${record} lacks OSC ${body}`)
     if (bel !== st) return open(`${record} says ${bel} for OSC ${body} with BEL and ${st} with ESC \\`)
     if (bel === "OK") return open(`${subject} handles OSC ${body}, which doesn't show that it has an effect`)

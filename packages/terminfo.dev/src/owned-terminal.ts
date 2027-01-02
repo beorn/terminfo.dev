@@ -16,6 +16,7 @@ import { homedir } from "node:os"
 import { dirname, isAbsolute, join, win32 } from "node:path"
 import {
   OSC7577_MUX_SENTINEL_TOKEN,
+  type AppSemanticReading,
   type DarwinMuxAttachmentProof,
   type MuxAttachmentProof,
   type OwnerBasisScope,
@@ -1972,6 +1973,278 @@ async function readHostedCmuxSemanticCwd(input: {
   }
 }
 
+/**
+ * Ghostty 1.4.0 on macOS emits `log.warn("resetting dynamic color {s} not implemented", ...)` (`stream_handler.zig:1706-1715`)
+ * through `main_ghostty.logFn` (`main_ghostty.zig:118-149`, `main_c.zig:32`, `global.zig:395-402`, `apprt/runtime.zig:22`)
+ * into Apple unified logging (`subsystem == "com.mitchellh.ghostty"`, `category == "stream"`, `OS_LOG_TYPE_ERROR`)
+ * unredacted via `os_log_with_type(log, type, "%{public}s", message)` (`pkg/macos/os/zig_macos.c:10`) with zero
+ * workflow or environment changes. Uses the exact same handled (`110`) and sentinel (`116` for `113`, `113` for
+ * `114`/`117`/`119`) controls as Linux Ghostty 1.4.0 (`app-semantic-state.ts:391-416`).
+ */
+export const GHOSTTY_MACOS_DYNAMIC_COLOR_ROWS: Readonly<
+  Record<
+    string,
+    {
+      readonly code: string
+      readonly targetLine: string
+      readonly sentinel: { readonly code: string; readonly body: string; readonly line: string }
+    }
+  >
+> = {
+  "extensions.osc113-reset-pointer-fg": {
+    code: "113",
+    targetLine: "resetting dynamic color pointer_foreground not implemented",
+    sentinel: {
+      code: "116",
+      body: "116",
+      line: "resetting dynamic color tektronix_background not implemented",
+    },
+  },
+  "extensions.osc114-reset-pointer-bg": {
+    code: "114",
+    targetLine: "resetting dynamic color pointer_background not implemented",
+    sentinel: {
+      code: "113",
+      body: "113",
+      line: "resetting dynamic color pointer_foreground not implemented",
+    },
+  },
+  "extensions.osc117-reset-highlight-bg": {
+    code: "117",
+    targetLine: "resetting dynamic color highlight_background not implemented",
+    sentinel: {
+      code: "113",
+      body: "113",
+      line: "resetting dynamic color pointer_foreground not implemented",
+    },
+  },
+  "extensions.osc119-reset-highlight-fg": {
+    code: "119",
+    targetLine: "resetting dynamic color highlight_foreground not implemented",
+    sentinel: {
+      code: "113",
+      body: "113",
+      line: "resetting dynamic color pointer_foreground not implemented",
+    },
+  },
+}
+
+const GHOSTTY_MACOS_HANDLED_DYNAMIC_COLOR = {
+  code: "110",
+  body: "110",
+  line: "resetting dynamic color foreground not implemented",
+} as const
+
+export interface GhosttyUnifiedLogEvent {
+  readonly processID?: number
+  readonly subsystem?: string
+  readonly category?: string
+  readonly eventMessage?: string
+}
+
+function formatMacLogShowStamp(epochMs: number, ceilSecond = false): string {
+  const sec = ceilSecond ? Math.ceil(epochMs / 1000) : Math.floor(epochMs / 1000)
+  return `${new Date(sec * 1000).toISOString().slice(0, 19).replace("T", " ")}+0000`
+}
+
+function defaultReadGhosttyUnifiedLog(
+  pid: number,
+  startMs: number,
+  endMs: number,
+): readonly GhosttyUnifiedLogEvent[] {
+  const predicate = `processID == ${pid} AND subsystem == "com.mitchellh.ghostty" AND category == "stream"`
+  const raw = execFileSync(
+    "/usr/bin/log",
+    [
+      "show",
+      "--style",
+      "json",
+      "--start",
+      formatMacLogShowStamp(startMs, false),
+      "--end",
+      formatMacLogShowStamp(endMs, true),
+      "--predicate",
+      predicate,
+    ],
+    {
+      encoding: "utf8",
+      timeout: 8_000,
+      maxBuffer: 4 * 1024 * 1024,
+      env: { ...process.env, TZ: "UTC" },
+    },
+  )
+  const parsed: unknown = JSON.parse(raw)
+  if (!Array.isArray(parsed)) throw new Error("macOS log show did not return a JSON array")
+  return parsed.filter(
+    (entry): entry is GhosttyUnifiedLogEvent => typeof entry === "object" && entry !== null && !Array.isArray(entry),
+  )
+}
+
+function countGhosttyDynamicColorLines(
+  events: readonly GhosttyUnifiedLogEvent[],
+  pid: number,
+  lines: { readonly handled: string; readonly target: string; readonly sentinel: string },
+): { readonly handled: number; readonly target: number; readonly sentinel: number } {
+  let handled = 0
+  let target = 0
+  let sentinel = 0
+  for (const event of events) {
+    if (event.processID !== pid || event.subsystem !== "com.mitchellh.ghostty" || event.category !== "stream") continue
+    const msg = event.eventMessage
+    if (typeof msg !== "string" || !msg.includes("resetting dynamic color ")) continue
+    if (msg.endsWith(lines.handled)) handled += 1
+    if (msg.endsWith(lines.target)) target += 1
+    if (msg.endsWith(lines.sentinel)) sentinel += 1
+  }
+  return { handled, target, sentinel }
+}
+
+/**
+ * Read Ghostty 1.4.0's default macOS unified log for OSC 113/114/117/119 (#34529 Piece 129 pt 3).
+ * Never retains raw system log entries — only exact fixed-string match counts for this Ghostty PID.
+ */
+export async function readHostedGhosttyDynamicColorLog(input: {
+  readonly featureId: string
+  readonly write: (text: string) => void
+  readonly appPid: number | undefined
+  readonly expectedLaunchRunId: string
+  readonly muxAttachmentProof: MuxAttachmentProof | undefined
+  readonly isOwnerLive: () => boolean
+  readonly targetVersion?: string
+  readonly envRunId?: string
+  readonly envMuxKind?: string
+  readonly readUnifiedLog?: (pid: number, startMs: number, endMs: number) => readonly GhosttyUnifiedLogEvent[]
+  readonly now?: () => number
+  readonly sleepMs?: (ms: number) => Promise<void>
+  readonly waitMs?: number
+  readonly pollMs?: number
+}): Promise<AppSemanticReading> {
+  const row = GHOSTTY_MACOS_DYNAMIC_COLOR_ROWS[input.featureId]
+  if (!row) {
+    return {
+      status: "unavailable",
+      reason: "No Ghostty macOS unified-log reader for this feature",
+    }
+  }
+  const targetVersion = input.targetVersion ?? process.env.TERMINFO_TARGET_VERSION
+  const envRunId = input.envRunId ?? process.env.TERMINFO_RUN_ID
+  const envMuxKind = input.envMuxKind ?? process.env.TERMINFO_MUX_KIND
+  const launchValid =
+    targetVersion === "1.4.0" &&
+    envRunId === input.expectedLaunchRunId &&
+    input.muxAttachmentProof === undefined &&
+    !envMuxKind
+  if (!launchValid) {
+    return {
+      status: "invalid",
+      reason: "Ghostty macOS dynamic-color log has no reviewed 1.4.0 version bound to this App launch",
+    }
+  }
+  if (input.appPid === undefined || !Number.isSafeInteger(input.appPid) || input.appPid < 2) {
+    return {
+      status: "invalid",
+      reason: "Ghostty macOS dynamic-color log needs a verified owned Ghostty PID",
+    }
+  }
+  const pid = input.appPid
+  const readLog = input.readUnifiedLog ?? defaultReadGhosttyUnifiedLog
+  const now = input.now ?? Date.now
+  const sleepMs = input.sleepMs ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)))
+  const waitMs = input.waitMs ?? 5_000
+  const pollMs = input.pollMs ?? 150
+  const lines = {
+    handled: GHOSTTY_MACOS_HANDLED_DYNAMIC_COLOR.line,
+    target: row.targetLine,
+    sentinel: row.sentinel.line,
+  }
+  const runPhase = async (name: "handled" | "target", feed: string) => {
+    if (!input.isOwnerLive()) throw new Error("Ghostty macOS log ownership is no longer live")
+    const windowStart = now() - 2_000
+    const before = countGhosttyDynamicColorLines(readLog(pid, windowStart, now() + 1_000), pid, lines)
+    input.write(`${feed}\x1b]${row.sentinel.body}\x07`)
+    const deadline = now() + waitMs
+    let after = before
+    while (true) {
+      if (!input.isOwnerLive()) throw new Error("Ghostty macOS log ownership lost during phase")
+      after = countGhosttyDynamicColorLines(readLog(pid, windowStart, now() + 1_000), pid, lines)
+      if (after.sentinel >= before.sentinel + 1) {
+        return {
+          complete: true as const,
+          name,
+          deltas: {
+            handled: after.handled - before.handled,
+            target: after.target - before.target,
+            sentinel: after.sentinel - before.sentinel,
+          },
+        }
+      }
+      if (now() >= deadline) {
+        return {
+          complete: false as const,
+          name,
+          deltas: {
+            handled: after.handled - before.handled,
+            target: after.target - before.target,
+            sentinel: after.sentinel - before.sentinel,
+          },
+        }
+      }
+      await sleepMs(pollMs)
+    }
+  }
+  try {
+    const handledPhase = await runPhase("handled", `\x1b]${GHOSTTY_MACOS_HANDLED_DYNAMIC_COLOR.body}\x07`)
+    if (!handledPhase.complete) {
+      return {
+        status: "unavailable",
+        reason: `Ghostty macOS unified log did not emit sentinel OSC ${row.sentinel.code} during handled phase`,
+        detail: { source: "macos-unified-log", subsystem: "com.mitchellh.ghostty", category: "stream", handledPhase },
+      }
+    }
+    if (handledPhase.deltas.handled > 0) {
+      return {
+        status: "invalid",
+        reason: `Ghostty handled OSC ${GHOSTTY_MACOS_HANDLED_DYNAMIC_COLOR.code} reported a refusal`,
+        detail: { source: "macos-unified-log", subsystem: "com.mitchellh.ghostty", category: "stream", handledPhase },
+      }
+    }
+    const targetPhase = await runPhase("target", `\x1b]${row.code}\x07`)
+    if (!targetPhase.complete) {
+      return {
+        status: "unavailable",
+        reason: `Ghostty macOS unified log did not emit sentinel OSC ${row.sentinel.code} during target phase`,
+        detail: {
+          source: "macos-unified-log",
+          subsystem: "com.mitchellh.ghostty",
+          category: "stream",
+          handledPhase,
+          targetPhase,
+        },
+      }
+    }
+    return {
+      status: "measured",
+      reader: "report",
+      runId: input.expectedLaunchRunId,
+      unknown: { code: row.sentinel.code, reports: [row.sentinel.code] },
+      handled: { applied: true, reports: [] },
+      target: { code: row.code, reports: targetPhase.deltas.target > 0 ? [row.code] : [] },
+      detail: {
+        source: "macos-unified-log",
+        subsystem: "com.mitchellh.ghostty",
+        category: "stream",
+        handledPhase,
+        targetPhase,
+      },
+    }
+  } catch (error) {
+    return {
+      status: "unavailable",
+      reason: `Ghostty macOS unified log read failed: ${error instanceof Error ? error.message : String(error)}`,
+    }
+  }
+}
+
 async function readHostedGhosttySemanticCwd(input: {
   readonly featureId: string
   readonly write: (text: string) => void
@@ -3393,6 +3666,8 @@ export async function createOwnedTerminal(options: {
                   "extensions.osc633-p",
                   // 34646: WezTerm's bundle CLI get-text --escapes reads OSC 8 state, as on Linux.
                   ...(ownedAppId === "wezterm" ? ["extensions.osc8"] : []),
+                  // #34529 Piece 129 pt 3: Ghostty 1.4.0 on macOS logs dynamic color reset warnings to os_log.
+                  ...(ownedAppId === "ghostty" ? Object.keys(GHOSTTY_MACOS_DYNAMIC_COLOR_ROWS) : []),
                 ],
           ),
         }),
@@ -3469,8 +3744,19 @@ export async function createOwnedTerminal(options: {
               isOwnerLive: () => verifiedTerminalOwners.has(owner),
             })
           }
-          // 34601: Ghostty 1.4.0 on macOS reads cwd through its AppleScript terminal of the owned tab's TTY.
+          // 34601 & #34529 Piece 129 pt 3: Ghostty 1.4.0 on macOS reads dynamic-color reset warnings from its
+          // default macOS unified log (OSC 113/114/117/119) and cwd through its AppleScript terminal (OSC 7/633;P).
           if (binding.platform === "darwin" && ownedAppId === "ghostty") {
+            if (Object.hasOwn(GHOSTTY_MACOS_DYNAMIC_COLOR_ROWS, featureId)) {
+              return readHostedGhosttyDynamicColorLog({
+                featureId,
+                write,
+                appPid,
+                expectedLaunchRunId,
+                muxAttachmentProof,
+                isOwnerLive: () => verifiedTerminalOwners.has(owner),
+              })
+            }
             return readHostedGhosttySemanticCwd({
               featureId,
               write,

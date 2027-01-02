@@ -7456,7 +7456,7 @@ export function consoleReportNamesItsFailure(model: CardModel, evidence: readonl
  */
 const OWN_WORD: readonly { says: RegExp; app: string; no: (several: boolean) => string }[] = [
   {
-    says: /^It lists ESC \].* as unknown, just like a made-up command/,
+    says: /^It lists ESC (?:\[|\]).* as unknown, just like a made-up command/,
     app: "The editor",
     no: (several) => `The editor’s own log lists the ${several ? "commands" : "command"} as unknown`,
   },
@@ -7466,7 +7466,7 @@ const OWN_WORD: readonly { says: RegExp; app: string; no: (several: boolean) => 
     no: (several) => `iTerm2’s own debug log lists the ${several ? "commands" : "command"} as not supported`,
   },
   {
-    says: /^It lists ESC \].* as unhandled, just like a made-up command/,
+    says: /^It lists ESC (?:\[|\]).* as unhandled, just like a made-up command/,
     app: "Warp",
     no: (several) => `Warp’s own debug log lists the ${several ? "commands" : "command"} as unhandled`,
   },

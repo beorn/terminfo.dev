@@ -1,11 +1,16 @@
 /**
- * What Warp's own ANSI parser debug log records about handled prompt markers and unhandled OSC commands
- * (#34529 Piece 62).
+ * What Warp's own ANSI parser debug log records about handled prompt markers and unhandled OSC/CSI commands
+ * (#34529 Piece 62 & Piece 129 C11).
  *
  * Verified in warpdotdev/warp:
  * - `crates/warp_terminal/src/model/ansi/mod.rs:797-815` (`unhandled`) logs
  *   `debug!("[unhandled osc_dispatch]: [{}] at line {}", format_params(params), line!())` where
  *   `format_params` writes each `;`-separated OSC parameter as `[<bytes>],`.
+ * - `crates/warp_terminal/src/model/ansi/mod.rs:1294-1301` (`csi_dispatch` `unhandled!`) logs
+ *   `debug!("[Unhandled CSI] action={:?}, params={:?}, intermediates={:?}", action, params, intermediates)`.
+ *   DECSACE (`CSI 2 * x`, `action='x', params=[2], intermediates=[42]`) hits `_ => unhandled!()` at `:1538`;
+ *   SGR 59 (`CSI 59 m`, `action='m', params=[59], intermediates=[]`) hits `None => unhandled!()` at `:1430`
+ *   (`control_sequence_parameters.rs:517-595` has no `[59]` arm).
  * - `crates/warp_terminal/src/model/ansi/mod.rs:824-837` handles `b"0" | b"2"` and returns before `unhandled`.
  * - `crates/warp_terminal/src/model/ansi/mod.rs:845-858` handles `b"7"` (so `extensions.osc7-cwd` is NOT
  *   decided by this log).
@@ -15,8 +20,8 @@
  *   Note: `app/src/terminal/model/blocks.rs:4061-4069` drops prompt markers while `state != BlockState::BeforeExecution`,
  *   so `Received prompt marker` is neither a Yes nor a No for `133 A/B/P` — those rows stay Open while recording
  *   what the log says.
- * - `crates/warp_terminal/src/model/ansi/mod.rs:821-1282` has no `b"440"`, `b"555"`, `b"633"`, `b"5522"`, or `b"7999"` arm,
- *   so all of those fall through to `_ => unhandled(params)` at `:1281`.
+ * - `crates/warp_terminal/src/model/ansi/mod.rs:821-1282` has no `b"176"`, `b"440"`, `b"555"`, `b"633"`, `b"666"`,
+ *   `b"3008"`, `b"5522"`, or `b"7999"` arm, so all of those fall through to `_ => unhandled(params)` at `:1281`.
  * - `crates/warp_logging/src/native.rs:600-632` initializes `env_logger` at `LevelFilter::Info`, overlays
  *   `RUST_LOG` via `parse_default_env()`, and writes to `stderr` when `CI` is set (or `~/Library/Logs/warp.log`
  *   otherwise). Neither `Cargo.toml` nor `app/Cargo.toml` sets `release_max_level_*`.
@@ -41,7 +46,36 @@ export type WarpPromptMarkerValue = "StartPrompt { kind: Initial }" | "StartProm
 
 export type WarpAnsiLogEntry =
   | { readonly kind: "unhandled"; readonly params: readonly string[] }
+  | {
+      readonly kind: "unhandled-csi"
+      readonly action: string
+      readonly params: string
+      readonly intermediates: readonly number[]
+    }
   | { readonly kind: "prompt-marker"; readonly marker: WarpPromptMarkerValue }
+
+export interface WarpCsiSpec {
+  readonly body: string
+  readonly sequence: string
+  readonly action: string
+  readonly params: string
+  readonly intermediates: readonly number[]
+}
+
+export interface WarpCsiLogSlot {
+  readonly body: string
+  readonly action: string
+  readonly params: string
+  readonly intermediates: readonly number[]
+  readonly start: WarpFenceMarker
+  readonly end: WarpFenceMarker
+}
+
+export interface WarpCsiLogControlSlots {
+  readonly knownCsi: WarpCsiLogSlot
+  readonly unknownIntermediateCsi: WarpCsiLogSlot
+  readonly unknownSgrCsi: WarpCsiLogSlot
+}
 
 export interface WarpFenceMarker {
   readonly id: number
@@ -82,6 +116,8 @@ export interface WarpParserLogPlan {
   readonly fences: readonly WarpFenceMarker[]
   readonly controls: WarpLogControlSlots
   readonly slots: readonly WarpLogSlot[]
+  readonly csiControls?: WarpCsiLogControlSlots
+  readonly csiSlots?: readonly WarpCsiLogSlot[]
   readonly positionAnswersOk: boolean
   readonly positionAnswerCount: number
 }
@@ -97,6 +133,8 @@ export interface WarpParserLogLook {
   readonly finalFence?: WarpFenceMarker
   readonly controls?: WarpLogControlSlots
   readonly slots?: readonly WarpLogSlot[]
+  readonly csiControls?: WarpCsiLogControlSlots
+  readonly csiSlots?: readonly WarpCsiLogSlot[]
   /** Parsed `warp_terminal::model::ansi` entries strictly between this run's start and final fences, for sent commands only. */
   readonly entries?: readonly WarpAnsiLogEntry[]
   readonly matchedLineCount?: number
@@ -125,7 +163,12 @@ const ANSI_SGR_RE = /\x1b\[[0-9;]*m/g
 const WARP_DEBUG_PREFIX_RE = /^(?:\S+\s+)?\[DEBUG\]\s+(?:\[([^\]]+)\]\s+)?(.*)$/
 
 const UNHANDLED_OSC_RE = /^\[unhandled osc_dispatch\]: \[([^\n]*)\](?:\s+at line \d+)?$/
+const UNHANDLED_CSI_RE = /^\[Unhandled CSI\] action='([^'\\])', params=\[([0-9;:]*)\], intermediates=\[([0-9, ]*)\]$/
 const PROMPT_MARKER_RE = /^Received prompt marker: (StartPrompt \{ kind: (?:Initial|Right) \}|EndPrompt)$/
+
+const WARP_KNOWN_CSI_BODY = "CSI 0 m"
+const WARP_UNKNOWN_INTERMEDIATE_CSI_BODY = "CSI 9999 * z"
+const WARP_UNKNOWN_SGR_CSI_BODY = "CSI 9999 m"
 
 const SEMANTIC_PROMPTS_COMMANDS = ["133;A", "133;B", "133;C", "133;D;0"] as const
 const OSC633_VSCODE_COMMANDS = ["633;A", "633;B", "633;C", "633;D;0"] as const
@@ -151,6 +194,44 @@ function paramsEqual(left: readonly string[], right: readonly string[]): boolean
 
 function paramsKey(params: readonly string[]): string {
   return JSON.stringify(params)
+}
+
+function csiKey(action: string, params: string, intermediates: readonly number[]): string {
+  return JSON.stringify([action, params, intermediates])
+}
+
+/**
+ * Parse a CSI command label (`"CSI 2 * x"`, `"CSI 59 m"`, `"CSI 0 m"`, `"CSI 9999 * z"`) into its exact wire bytes
+ * and the `vte::Perform::csi_dispatch` signature Warp logs in `[Unhandled CSI]`.
+ */
+export function parseWarpCsiCommand(body: string): WarpCsiSpec | undefined {
+  const match = /^CSI (?:([0-9;:]+)\s+)?(?:([\x20-\x2f]+)\s+)?([\x40-\x7e])$/.exec(body)
+  if (!match) return undefined
+  const params = match[1] ?? ""
+  const intermediateText = match[2] ?? ""
+  const action = match[3]!
+  const intermediates = [...intermediateText].map((ch) => ch.charCodeAt(0))
+  return {
+    body,
+    sequence: `\x1b[${params}${intermediateText}${action}`,
+    action,
+    params,
+    intermediates,
+  }
+}
+
+function parseWarpCsiIntermediates(raw: string): readonly number[] | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return []
+  const bytes: number[] = []
+  for (const part of trimmed.split(",")) {
+    const token = part.trim()
+    if (!/^\d+$/.test(token)) return undefined
+    const value = Number(token)
+    if (!Number.isInteger(value) || value < 0 || value > 255) return undefined
+    bytes.push(value)
+  }
+  return bytes
 }
 
 /**
@@ -198,6 +279,19 @@ export function parseWarpAnsiLogEntries(rawLog: string): {
     if (unhandled) {
       const params = parseWarpUnhandledParams(unhandled[1]!)
       if (params) entries.push({ kind: "unhandled", params })
+      continue
+    }
+    const unhandledCsi = UNHANDLED_CSI_RE.exec(body)
+    if (unhandledCsi) {
+      const intermediates = parseWarpCsiIntermediates(unhandledCsi[3]!)
+      if (intermediates !== undefined) {
+        entries.push({
+          kind: "unhandled-csi",
+          action: unhandledCsi[1]!,
+          params: unhandledCsi[2]!,
+          intermediates,
+        })
+      }
       continue
     }
     const marker = PROMPT_MARKER_RE.exec(body)
@@ -259,6 +353,8 @@ export function extractWarpParserLogLook(rawLog: string, plan: WarpParserLogPlan
       finalFence: plan.finalFence,
       controls: plan.controls,
       slots: plan.slots,
+      ...(plan.csiControls && { csiControls: plan.csiControls }),
+      ...(plan.csiSlots && { csiSlots: plan.csiSlots }),
       matchedLineCount,
       note: `this run's fence markers did not appear in order among ${matchedLineCount} warp_terminal::model::ansi debug lines`,
     }
@@ -273,9 +369,34 @@ export function extractWarpParserLogLook(rawLog: string, plan: WarpParserLogPlan
     paramsKey(plan.controls.osc7999.params),
     ...plan.slots.map((slot) => paramsKey(slot.params)),
   ])
+  const allowedCsi = new Set<string>([
+    ...(plan.csiControls
+      ? [
+          csiKey(
+            plan.csiControls.knownCsi.action,
+            plan.csiControls.knownCsi.params,
+            plan.csiControls.knownCsi.intermediates,
+          ),
+          csiKey(
+            plan.csiControls.unknownIntermediateCsi.action,
+            plan.csiControls.unknownIntermediateCsi.params,
+            plan.csiControls.unknownIntermediateCsi.intermediates,
+          ),
+          csiKey(
+            plan.csiControls.unknownSgrCsi.action,
+            plan.csiControls.unknownSgrCsi.params,
+            plan.csiControls.unknownSgrCsi.intermediates,
+          ),
+        ]
+      : []),
+    ...(plan.csiSlots ?? []).map((slot) => csiKey(slot.action, slot.params, slot.intermediates)),
+  ])
 
   const scoped = entries.slice(startIdx, endIdx + 1).filter((entry) => {
     if (entry.kind === "prompt-marker") return true
+    if (entry.kind === "unhandled-csi") {
+      return allowedCsi.has(csiKey(entry.action, entry.params, entry.intermediates))
+    }
     return allowedParams.has(paramsKey(entry.params))
   })
 
@@ -290,6 +411,8 @@ export function extractWarpParserLogLook(rawLog: string, plan: WarpParserLogPlan
     finalFence: plan.finalFence,
     controls: plan.controls,
     slots: plan.slots,
+    ...(plan.csiControls && { csiControls: plan.csiControls }),
+    ...(plan.csiSlots && { csiSlots: plan.csiSlots }),
     entries: scoped,
     matchedLineCount,
   }
@@ -370,6 +493,26 @@ export async function lookAtWarpParserLog(options: {
       }
     }
 
+    const sendFencedCsiSlot = async (
+      spec: WarpCsiSpec,
+      prev: WarpFenceMarker,
+    ): Promise<{ slot: WarpCsiLogSlot; last: WarpFenceMarker }> => {
+      const start = prev
+      await sendChecked(spec.sequence)
+      const end = await emitFence("\x07")
+      return {
+        slot: {
+          body: spec.body,
+          action: spec.action,
+          params: spec.params,
+          intermediates: spec.intermediates,
+          start,
+          end,
+        },
+        last: end,
+      }
+    }
+
     const startFence = await emitFence("\x07")
     const c133a = await sendFencedSlot("133;A", startFence)
 
@@ -387,11 +530,37 @@ export async function lookAtWarpParserLog(options: {
 
     let previous = c7999.last
     const uniqueCommands = [...new Set(commands)]
+    const oscCommands = uniqueCommands.filter((body) => !body.startsWith("CSI "))
+    const csiCommands = uniqueCommands.filter((body) => body.startsWith("CSI "))
     const slots: WarpLogSlot[] = []
-    for (const body of uniqueCommands) {
+    for (const body of oscCommands) {
       const sent = await sendFencedSlot(body, previous)
       slots.push(sent.slot)
       previous = sent.last
+    }
+    let csiControls: WarpCsiLogControlSlots | undefined
+    let csiSlots: WarpCsiLogSlot[] | undefined
+    if (csiCommands.length > 0) {
+      const knownSpec = parseWarpCsiCommand(WARP_KNOWN_CSI_BODY)!
+      const unknownInterSpec = parseWarpCsiCommand(WARP_UNKNOWN_INTERMEDIATE_CSI_BODY)!
+      const unknownSgrSpec = parseWarpCsiCommand(WARP_UNKNOWN_SGR_CSI_BODY)!
+      const knownSent = await sendFencedCsiSlot(knownSpec, previous)
+      const unknownInterSent = await sendFencedCsiSlot(unknownInterSpec, knownSent.last)
+      const unknownSgrSent = await sendFencedCsiSlot(unknownSgrSpec, unknownInterSent.last)
+      csiControls = {
+        knownCsi: knownSent.slot,
+        unknownIntermediateCsi: unknownInterSent.slot,
+        unknownSgrCsi: unknownSgrSent.slot,
+      }
+      previous = unknownSgrSent.last
+      csiSlots = []
+      for (const body of csiCommands) {
+        const spec = parseWarpCsiCommand(body)
+        if (!spec) continue
+        const sent = await sendFencedCsiSlot(spec, previous)
+        csiSlots.push(sent.slot)
+        previous = sent.last
+      }
     }
     const finalFence = previous
 
@@ -418,6 +587,8 @@ export async function lookAtWarpParserLog(options: {
         osc7999: c7999.slot,
       },
       slots,
+      ...(csiControls && { csiControls }),
+      ...(csiSlots && { csiSlots }),
       positionAnswersOk,
       positionAnswerCount,
     }
@@ -434,6 +605,8 @@ export async function lookAtWarpParserLog(options: {
         finalFence,
         controls: plan.controls,
         slots,
+        ...(csiControls && { csiControls }),
+        ...(csiSlots && { csiSlots }),
         note: "Warp did not return a CSI 6 n position answer after every debug-log sequence",
       }
     }
@@ -546,6 +719,33 @@ function observeNotUnhandledSlot(
   return sawUnhandled ? "FAIL" : "OK"
 }
 
+function csiMatchesSlot(
+  entry: Extract<WarpAnsiLogEntry, { kind: "unhandled-csi" }>,
+  slot: Pick<WarpCsiLogSlot, "action" | "params" | "intermediates">,
+): boolean {
+  return (
+    entry.action === slot.action &&
+    entry.params === slot.params &&
+    entry.intermediates.length === slot.intermediates.length &&
+    entry.intermediates.every((byte, idx) => byte === slot.intermediates[idx])
+  )
+}
+
+function observeUnhandledCsiSlot(entries: readonly WarpAnsiLogEntry[], slot: WarpCsiLogSlot): "FAIL" | undefined {
+  const slice = sliceBetweenFences(entries, slot.start, slot.end)
+  if (!slice) return undefined
+  const sawUnhandled = slice.some((entry) => entry.kind === "unhandled-csi" && csiMatchesSlot(entry, slot))
+  // Missing line for a target or made-up CSI = Open, never a No.
+  return sawUnhandled ? "FAIL" : undefined
+}
+
+function observeKnownCsiSlot(entries: readonly WarpAnsiLogEntry[], slot: WarpCsiLogSlot): "OK" | "FAIL" | undefined {
+  const slice = sliceBetweenFences(entries, slot.start, slot.end)
+  if (!slice) return undefined
+  const sawUnhandled = slice.some((entry) => entry.kind === "unhandled-csi" && csiMatchesSlot(entry, slot))
+  return sawUnhandled ? "FAIL" : "OK"
+}
+
 function commandsEqual(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index])
 }
@@ -598,6 +798,43 @@ export function warpParserTraceReading(
   }
 
   const slotByBody = new Map(look.slots.map((slot) => [slot.body, slot]))
+  if (commands.length > 0 && commands.every((cmd) => cmd.startsWith("CSI "))) {
+    if (!look.csiControls || !look.csiSlots) {
+      return fail("Warp's debug log was not asked about CSI commands")
+    }
+    const csiSlotByBody = new Map(look.csiSlots.map((slot) => [slot.body, slot]))
+    if (!commands.every((body) => csiSlotByBody.has(body))) {
+      return fail("Warp's debug log was not asked about this command")
+    }
+    const knownCsi = observeKnownCsiSlot(look.entries, look.csiControls.knownCsi)
+    const unknownInterCsi = observeUnhandledCsiSlot(look.entries, look.csiControls.unknownIntermediateCsi)
+    const unknownSgrCsi = observeUnhandledCsiSlot(look.entries, look.csiControls.unknownSgrCsi)
+    const unknownCsi: "FAIL" | undefined =
+      unknownInterCsi === "FAIL" && unknownSgrCsi === "FAIL" ? "FAIL" : undefined
+    const tracedCsi: TracedCommand[] = commands.map((body) => {
+      const slot = csiSlotByBody.get(body)
+      if (!slot) return { body }
+      const verdict = observeUnhandledCsiSlot(look.entries!, slot)
+      return { body, ...(verdict && { csi: verdict }) }
+    })
+    return {
+      source: "Warp",
+      cardNote: WARP_LOG_NOT_HANDLED,
+      logSwitch: WARP_LOG_SWITCH,
+      logFile: look.logFile,
+      known: {
+        body: look.csiControls.knownCsi.body,
+        ...(knownCsi && { csi: knownCsi }),
+        effect: knownCsi === "OK" && look.positionAnswersOk,
+      },
+      unknown: {
+        body: `${look.csiControls.unknownIntermediateCsi.body} & ${look.csiControls.unknownSgrCsi.body}`,
+        ...(unknownCsi && { csi: unknownCsi }),
+      },
+      commands: tracedCsi,
+    }
+  }
+
   const isSemanticPrompts = commandsEqual(commands, SEMANTIC_PROMPTS_COMMANDS)
   const isOsc633Vscode = commandsEqual(commands, OSC633_VSCODE_COMMANDS)
 

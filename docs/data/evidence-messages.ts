@@ -177,6 +177,7 @@ export type EvidenceFacts =
       editor?: readonly string[]
       iterm2?: true
       warp?: true
+      csi?: true
     }
   | { kind: "app-state"; read: "own-trace"; bodies: readonly string[]; parser?: true; noText?: true }
   /** Clicks on a word that carries the link, and on the same word without it (plain left click or Ctrl held, #34529). */
@@ -2470,13 +2471,18 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
 function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
   const commands = at(stored.callback, "commands")
   if (!Array.isArray(commands) || at(stored.callback, "known.effect") === undefined) return undefined
-  const both = (entry: unknown, answer: string) => at(entry, "bel") === answer && at(entry, "st") === answer
+  const isCsiEntry = (entry: unknown) => {
+    const body = at(entry, "body")
+    return typeof body === "string" && body.startsWith("CSI ")
+  }
+  const matches = (entry: unknown, answer: string) =>
+    isCsiEntry(entry) ? at(entry, "csi") === answer : at(entry, "bel") === answer && at(entry, "st") === answer
   if (
     commands.length === 0 ||
-    !commands.every((entry) => both(entry, "FAIL")) ||
-    !both(at(stored.callback, "known"), "OK") ||
+    !commands.every((entry) => matches(entry, "FAIL")) ||
+    !matches(at(stored.callback, "known"), "OK") ||
     at(stored.callback, "known.effect") !== true ||
-    !both(at(stored.callback, "unknown"), "FAIL")
+    !matches(at(stored.callback, "unknown"), "FAIL")
   ) {
     fail(stored, "app-state", "a console report that doesn't prove the command unhandled")
   }
@@ -2486,8 +2492,10 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
   }
   // The commands as they went out for the log, from the test's own fixed list. Anything else is not for the page.
   const bodies = commands.map((entry) => at(entry, "body"))
-  const plain = (body: unknown): body is string => typeof body === "string" && /^\d+(?:;[\x20-\x7e]+)?$/.test(body)
+  const plain = (body: unknown): body is string =>
+    typeof body === "string" && (/^\d+(?:;[\x20-\x7e]+)?$/.test(body) || /^CSI [\x20-\x7e]+$/.test(body))
   if (source !== undefined && !bodies.every(plain)) fail(stored, "app-state", "a command without its plain text")
+  const csi = bodies.some((body) => typeof body === "string" && body.startsWith("CSI "))
   return {
     kind: "app-state",
     read: "console-trace",
@@ -2495,6 +2503,7 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
     ...(source !== undefined && { editor: bodies.filter(plain) }),
     ...(source === "iTerm2" && { iterm2: true as const }),
     ...(source === "Warp" && { warp: true as const }),
+    ...(csi && { csi: true as const }),
   }
 }
 
@@ -5378,7 +5387,9 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     if (facts.read === "console-trace" && facts.editor && facts.warp) {
       return [
         "Read Warp's own debug log, which we switched on for this run.",
-        `It lists ${oscList(facts.editor)} as unhandled, just like a made-up command; it does handle the mark that starts a prompt.`,
+        facts.csi
+          ? `It lists ${oscList(facts.editor)} as unhandled, just like a made-up command; a known CSI command isn't listed.`
+          : `It lists ${oscList(facts.editor)} as unhandled, just like a made-up command; it does handle the mark that starts a prompt.`,
       ]
     }
     if (facts.read === "console-trace" && facts.editor) {
@@ -5530,9 +5541,9 @@ export function replyFailureSentence(featureId: string, replyFailure: ReplyFailu
   return evidenceSentences(featureId, evidenceFacts(stored)).join(" ")
 }
 
-/** "ESC ]633;A BEL, ESC ]633;C BEL and ESC ]633;D;0 BEL" */
+/** "ESC ]633;A BEL, ESC ]633;C BEL and ESC ]633;D;0 BEL", or "ESC [2 * x" for CSI bodies ("CSI 2 * x"). */
 function oscList(bodies: readonly string[]): string {
-  const commands = bodies.map((body) => `ESC ]${body} BEL`)
+  const commands = bodies.map((body) => (body.startsWith("CSI ") ? `ESC [${body.slice(4)}` : `ESC ]${body} BEL`))
   return commands.length < 2 ? commands.join("") : listed(commands)
 }
 

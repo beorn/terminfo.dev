@@ -896,10 +896,10 @@
     "note": "OSC 52 clipboard read not implemented in xterm.js"
   },
   "xtermjs:extensions.osc10-fg-color": {
-    "note": "OSC 10 foreground color query not implemented in xterm.js"
+    "note": "OSC 10 foreground color query is implemented in browser @xterm/xterm 6.0.0, but @xterm/headless 6.0.0 does not wire color queries and has no theme palette to query"
   },
   "xtermjs:extensions.osc11-bg-color": {
-    "note": "OSC 11 background color query not implemented in xterm.js"
+    "note": "OSC 11 background color query is implemented in browser @xterm/xterm 6.0.0, but @xterm/headless 6.0.0 does not wire color queries and has no theme palette to query"
   },
   "xtermjs:extensions.osc21-kitty-color": {
     "note": "Kitty color protocol (OSC 21) not implemented in xterm.js"

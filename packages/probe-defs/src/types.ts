@@ -2186,11 +2186,12 @@ export type AppSemanticReading =
       reader?: "link-click" | "mac-osc0" | "mac-osc1" | "mac-osc7" | "warp-new-tab-osc7"
     }
 
-/** One OSC command in the console parser's trace: its verdict when it ended with BEL and with ESC \. Absent: not there. */
+/** One OSC or CSI command in a terminal parser's trace: OSC has BEL and ESC \ verdicts; CSI has one verdict. Absent: not there. */
 export type TracedCommand = {
   readonly body: string
   readonly bel?: "OK" | "FAIL"
   readonly st?: "OK" | "FAIL"
+  readonly csi?: "OK" | "FAIL"
 }
 
 /** What a terminal's own parser trace or log reported about a row's commands and its two controls (#34529). */

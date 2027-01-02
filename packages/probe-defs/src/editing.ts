@@ -6,6 +6,7 @@ import type {
   TerminalQueryOutcome,
 } from "./types.ts"
 import { frameDigests } from "./types.ts"
+import { withConsoleFacts } from "./console-facts.ts"
 import {
   MUX_CHECKSUM_MADE_UP,
   MUX_CHECKSUM_ROW,
@@ -1211,5 +1212,6 @@ function checksumThroughMux(definition: ProbeDefinition): ProbeDefinition {
 }
 
 export const editingProbes: ProbeDefinition[] = editingProbeDefinitions
+  .map(withConsoleFacts)
   .map(withMuxOuterUnreadableRow("editing.decrqcra", DECRQCRA_REQUEST))
   .map(checksumThroughMux)

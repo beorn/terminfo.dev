@@ -16,6 +16,7 @@ import {
   editorLogMarkerBase,
   editorParserTraceReading,
   lookAtEditorParserLog,
+  parseEditorCsiCommand,
   parseUnknownOscLogEntries,
   type EditorLogAppId,
 } from "./editor-parser-log.ts"
@@ -530,5 +531,164 @@ describe("lookAtEditorParserLog and editorParserTraceReading", () => {
     ).rejects.toThrow("write failed")
     expect(sent.at(-1)).toBe("\x1b]104;200\x07")
     expect(color200).toBe("rgb:0000/0000/0000")
+  })
+})
+
+describe("Piece 129 C12: VS Code & Cursor CSI parser log (DECSACE CSI 2 * x)", () => {
+  function xtermLogCsi(identifier: string, params: readonly number[], format: LogWireFormat): string {
+    if (format === "cursor") {
+      const redacted = { identifier: `<${identifier.length} chars>`, params }
+      return `2026-12-31 04:34:39.902 [debug] Unknown CSI code:  ${JSON.stringify([JSON.stringify(redacted)])}`
+    }
+    return `2026-12-31 04:33:54.682 [debug] Unknown CSI code:  ${JSON.stringify([{ identifier, params }])}`
+  }
+
+  async function runCsiEditor(options: {
+    readonly appId: EditorLogAppId
+    readonly format?: LogWireFormat
+    readonly logKnownCsi?: boolean
+    readonly unknownCsiLines?: readonly string[]
+    readonly targetCsiLines?: readonly string[]
+  }) {
+    const format: LogWireFormat = options.format ?? (options.appId === "cursor" ? "cursor" : "vscode")
+    const nonce = "deadbeef"
+    const markerBase = editorLogMarkerBase(nonce)
+    let color200 = "rgb:0000/0000/0000"
+    const logLines: string[] = [xtermLogCsi("*x", [2], format)]
+
+    const look = await lookAtEditorParserLog({
+      appId: options.appId,
+      nonce,
+      commands: ["CSI 2 * x"],
+      editorRunDirectory: undefined,
+      launchRunId: undefined,
+      logLevel: "debug",
+      waitMs: 100,
+      pollMs: 10,
+      readLogs: () => [`${logLines.join("\n")}\n`],
+      send: async (output) => {
+        if (output === "\x1b[0m") {
+          if (options.logKnownCsi) logLines.push(xtermLogCsi("m", [0], format))
+          return
+        }
+        if (output === "\x1b[9999*z") {
+          const lines = options.unknownCsiLines ?? [xtermLogCsi("*z", [9999], format)]
+          logLines.push(...lines)
+          return
+        }
+        if (output === "\x1b[2*x") {
+          const lines = options.targetCsiLines ?? [xtermLogCsi("*x", [2], format)]
+          logLines.push(...lines)
+          return
+        }
+        const oscMatch = /^\x1b\](\d+)(?:;([\s\S]*?))?(\x07|\x1b\\)$/.exec(output)
+        if (!oscMatch) return
+        const id = Number(oscMatch[1])
+        const data = oscMatch[2] ?? ""
+        if (id === 4) {
+          const rgb = /^200;(rgb:[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{2})$/.exec(data)?.[1]
+          if (rgb) color200 = rgb.replace(/([0-9a-f]{2})/g, "$1$1")
+          return
+        }
+        if (id === 104) {
+          color200 = "rgb:0000/0000/0000"
+          return
+        }
+        if (id === markerBase || (id > markerBase && id < markerBase + 100)) {
+          logLines.push(xtermLogOsc(id, data, { format }))
+        }
+      },
+      queryColor200: async () => color200,
+    })
+    return { look, graded: gradeParserTrace(editorParserTraceReading(look, ["CSI 2 * x"])) }
+  }
+
+  test("parseEditorCsiCommand parses CSI 2 * x, CSI 0 m, CSI 9999 * z and rejects OSC strings", () => {
+    expect(parseEditorCsiCommand("CSI 2 * x")).toEqual({
+      body: "CSI 2 * x",
+      sequence: "\x1b[2*x",
+      identifier: "*x",
+      params: [2],
+    })
+    expect(parseEditorCsiCommand("CSI 0 m")).toEqual({
+      body: "CSI 0 m",
+      sequence: "\x1b[0m",
+      identifier: "m",
+      params: [0],
+    })
+    expect(parseEditorCsiCommand("22;pointer")).toBeUndefined()
+  })
+
+  test("VS Code text log grades DECSACE unsupported when controls and single *x [2] line match", async () => {
+    const { look, graded } = await runCsiEditor({ appId: "com.microsoft.VSCode" })
+    expect(look.payloadMatch).toBe("text")
+    expect(outcome(graded)).toBe("unsupported")
+    expect(graded.note).toBe(EDITOR_LOG_NOT_HANDLED)
+  })
+
+  test("Cursor length log grades DECSACE unsupported ONLY when exactly one 2-letter params [2] line sits between OSC fences", async () => {
+    const good = await runCsiEditor({ appId: "cursor" })
+    expect(good.look.payloadMatch).toBe("length")
+    expect(outcome(good.graded)).toBe("unsupported")
+    expect(good.graded.note).toBe(EDITOR_LOG_NOT_HANDLED)
+
+    // 0 unknown CSI lines -> Open (handled / missing).
+    const zero = await runCsiEditor({ appId: "cursor", targetCsiLines: [] })
+    expect(outcome(zero.graded)).toBe("open")
+
+    // 2 unknown CSI lines between the two OSC fences -> Open (even when one matches <2 chars> + [2]).
+    const two = await runCsiEditor({
+      appId: "cursor",
+      targetCsiLines: [xtermLogCsi("*x", [2], "cursor"), xtermLogCsi("?q", [1], "cursor")],
+    })
+    expect(outcome(two.graded)).toBe("open")
+
+    // Wrong letter count (<3 chars> or <1 chars>) -> Open.
+    const threeLetters = await runCsiEditor({
+      appId: "cursor",
+      targetCsiLines: [xtermLogCsi("*$x", [2], "cursor")],
+    })
+    expect(outcome(threeLetters.graded)).toBe("open")
+
+    // Wrong params ([0] or [2, 0]) -> Open.
+    const wrongParams = await runCsiEditor({
+      appId: "cursor",
+      targetCsiLines: [xtermLogCsi("*x", [2, 0], "cursor")],
+    })
+    expect(outcome(wrongParams.graded)).toBe("open")
+
+    // Known CSI control logged unknown -> Open.
+    const badKnown = await runCsiEditor({ appId: "cursor", logKnownCsi: true })
+    expect(outcome(badKnown.graded)).toBe("open")
+
+    // Made-up CSI control missing or doubled -> Open.
+    const missingUnknown = await runCsiEditor({ appId: "cursor", unknownCsiLines: [] })
+    expect(outcome(missingUnknown.graded)).toBe("open")
+    const doubledUnknown = await runCsiEditor({
+      appId: "cursor",
+      unknownCsiLines: [xtermLogCsi("*z", [9999], "cursor"), xtermLogCsi("*z", [9999], "cursor")],
+    })
+    expect(outcome(doubledUnknown.graded)).toBe("open")
+  })
+
+  test("VS Code stays open on wrong identifier, doubled lines, or mixed text/length mode and redacts unexpected identifiers", async () => {
+    const wrongIdent = await runCsiEditor({
+      appId: "com.microsoft.VSCode",
+      targetCsiLines: [xtermLogCsi("*y", [2], "vscode")],
+    })
+    expect(outcome(wrongIdent.graded)).toBe("open")
+    expect(JSON.stringify(wrongIdent.look)).not.toContain("*y")
+
+    const doubled = await runCsiEditor({
+      appId: "com.microsoft.VSCode",
+      targetCsiLines: [xtermLogCsi("*x", [2], "vscode"), xtermLogCsi("*x", [2], "vscode")],
+    })
+    expect(outcome(doubled.graded)).toBe("open")
+
+    const mixedMode = await runCsiEditor({
+      appId: "com.microsoft.VSCode",
+      targetCsiLines: [xtermLogCsi("*x", [2], "cursor")],
+    })
+    expect(outcome(mixedMode.graded)).toBe("open")
   })
 })

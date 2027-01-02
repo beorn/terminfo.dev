@@ -1,21 +1,27 @@
 /**
- * What VS Code's and Cursor's own xterm.js parser logs about unknown OSC sequences (#34529).
+ * What VS Code's and Cursor's own xterm.js parser logs about unknown OSC and CSI sequences (#34529).
  *
- * When launched with `--log debug`, xterm.js's InputHandler logs each unhandled OSC through the editor's
+ * When launched with `--log debug`, xterm.js's InputHandler logs each unhandled OSC/CSI through the editor's
  * terminalLogService into `<editorRunDirectory>/<vscode|cursor>-<runId>/logs/<timestamp>/terminal.log`:
  * - VS Code: `Unknown OSC code:  [{"identifier":...,"action":"START"|"PUT"|"END",...}]` (readable text)
+ *            `Unknown CSI code:  [{"identifier":"*x","params":[2]}]` (readable text)
  * - Cursor:  `Unknown OSC code:  ["{\"identifier\":...,\"action\":\"<5 chars>\"|\"<3 chars>\",...}"]`
+ *            `Unknown CSI code:  ["{\"identifier\":\"<2 chars>\",\"params\":[2]}"]`
  *            (JSON string inside a 1-element list, with every string value redacted to `"<N chars>"`).
  *
  * Because xterm.js never logs the terminator (BEL vs ESC \) and Cursor redacts string payloads, BOTH
  * editors use one marker scheme: unique per-run made-up integer OSC numbers (`markerBase + 1 + k`)
- * bracketing every BEL and ST send, plus a distinct made-up unknown command (`markerBase`). For each
- * entry, readable `"text"` logs must match the exact payload string and redacted `"length"` logs must
- * match the exact payload length; the retained record states which mode was read (`"text"` or `"length"`).
+ * bracketing every send, plus distinct made-up unknown controls (`markerBase` for OSC, `CSI 9999 * z` for CSI).
+ * For OSC, readable `"text"` logs must match the exact payload string and redacted `"length"` logs must match
+ * the exact payload length. For CSI (e.g. DECSACE `CSI 2 * x`), a target or made-up CSI slot counts ONLY when
+ * **exactly one** unknown CSI line stands between its two OSC fences, with the exact expected `params` array
+ * and either the exact `identifier` string (`"text"`) or its exact character length (`"length"`, e.g. `2` for
+ * `"*x"` / `"*z"`), and both the known (`CSI 0 m`) and made-up (`CSI 9999 * z`) CSI controls behave as expected.
+ * Otherwise the row stays Open.
  *
- * Privacy: the retained record keeps ONLY parsed unknown-OSC entries between this run's first and last
- * fence markers for OSC numbers this test itself sent, never unrelated log lines and never host paths.
- * The rules that turn this into a result live in probe-defs (`console-facts.ts`).
+ * Privacy: the retained record keeps ONLY parsed entries between this run's first and last fence markers for
+ * commands this test itself sent (with any unexpected CSI identifier redacted to its length), never unrelated
+ * log lines and never host paths. The rules that turn this into a result live in probe-defs (`console-facts.ts`).
  */
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
@@ -39,6 +45,40 @@ export type UnknownOscLogEntry =
       readonly dataLength: number
       readonly completed: boolean
     }
+
+export type UnknownCsiLogEntry =
+  | {
+      readonly kind: "csi"
+      readonly match: "text"
+      readonly identifier: string
+      readonly params: readonly number[]
+    }
+  | {
+      readonly kind: "csi"
+      readonly match: "length"
+      readonly identifierLength: number
+      readonly params: readonly number[]
+    }
+
+export interface EditorCsiSpec {
+  readonly body: string
+  readonly sequence: string
+  readonly identifier: string
+  readonly params: readonly number[]
+}
+
+export interface EditorParserLogCsiSlot {
+  readonly body: string
+  readonly identifier: string
+  readonly params: readonly number[]
+  readonly start: number
+  readonly end: number
+}
+
+export interface EditorParserLogCsiControls {
+  readonly known: EditorParserLogCsiSlot
+  readonly unknown: EditorParserLogCsiSlot
+}
 
 export interface EditorParserLogSlot {
   readonly body: string
@@ -82,11 +122,21 @@ export interface EditorParserLogLook {
   readonly slots?: readonly EditorParserLogSlot[]
   /** Fence slot for the bare (no-content) made-up unknown OSC, sent whenever any target command has no content (e.g. OSC 555). */
   readonly emptyUnknownSlot?: EditorParserLogEmptyUnknownSlot
+  /** Fence slots for known and made-up CSI controls, sent whenever any target command is a CSI command. */
+  readonly csiControls?: EditorParserLogCsiControls
+  /** Fence slots for CSI target commands (e.g. `CSI 2 * x`). */
+  readonly csiSlots?: readonly EditorParserLogCsiSlot[]
+  /** Unknown CSI entries found strictly between each CSI slot's two OSC fences (`"known"`, `"unknown"`, or target body). */
+  readonly csiSlotEntries?: Readonly<Record<string, readonly UnknownCsiLogEntry[]>>
   readonly unknownOscLineCount?: number
+  readonly unknownCsiLineCount?: number
   /** Up to 2 redacted shapes of `Unknown OSC code:` lines when lines appeared but our final fence did not parse. */
   readonly shape?: readonly string[]
   readonly note?: string
 }
+
+const EDITOR_KNOWN_CSI_BODY = "CSI 0 m"
+const EDITOR_UNKNOWN_CSI_BODY = "CSI 9999 * z"
 
 const KNOWN_COLOR_INDEX = 200
 const KNOWN_CANDIDATES = [
@@ -208,46 +258,137 @@ function parseUnknownOscPayload(tail: string): ParsedUnknownOscChunk | undefined
   return undefined
 }
 
+function parseUnknownCsiPayload(tail: string): UnknownCsiLogEntry | undefined {
+  const trimmed = tail.trim()
+  if (!trimmed) return undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    return undefined
+  }
+  if (!Array.isArray(parsed) || parsed.length !== 1) return undefined
+  const elem: unknown = parsed[0]
+  let record: Record<string, unknown>
+  let redacted = false
+  if (isPlainObject(elem)) {
+    record = elem
+  } else if (typeof elem === "string") {
+    let inner: unknown
+    try {
+      inner = JSON.parse(elem)
+    } catch {
+      return undefined
+    }
+    if (!isPlainObject(inner)) return undefined
+    record = inner
+    redacted = true
+  } else {
+    return undefined
+  }
+  if (typeof record.identifier !== "string" || !Array.isArray(record.params)) return undefined
+  const params: number[] = []
+  for (const item of record.params) {
+    if (typeof item !== "number" || !Number.isInteger(item) || item < 0) return undefined
+    params.push(item)
+  }
+  if (redacted) {
+    const lenMatch = REDACTED_LEN_RE.exec(record.identifier)
+    if (!lenMatch) return undefined
+    return { kind: "csi", match: "length", identifierLength: Number(lenMatch[1]), params }
+  }
+  return { kind: "csi", match: "text", identifier: record.identifier, params }
+}
+
+/**
+ * Parse a CSI command label (`"CSI 2 * x"`, `"CSI 0 m"`, `"CSI 9999 * z"`) into wire bytes and the
+ * `{ identifier, params }` shape xterm.js logs in `InputHandler.ts` (`identToString(ident)`, `params.toArray()`).
+ */
+export function parseEditorCsiCommand(body: string): EditorCsiSpec | undefined {
+  const match = /^CSI (?:([0-9;]+)\s+)?(?:([\x20-\x2f]+)\s+)?([\x40-\x7e])$/.exec(body)
+  if (!match) return undefined
+  const paramText = match[1] ?? ""
+  const intermediates = match[2] ?? ""
+  const finalByte = match[3]!
+  const params = paramText ? paramText.split(";").map((part) => Number(part)) : []
+  if (params.some((value) => !Number.isInteger(value) || value < 0)) return undefined
+  return {
+    body,
+    sequence: `\x1b[${paramText}${intermediates}${finalByte}`,
+    identifier: `${intermediates}${finalByte}`,
+    params,
+  }
+}
+
+type OrderedEditorLogEvent =
+  | { readonly kind: "osc"; readonly entry: UnknownOscLogEntry }
+  | { readonly kind: "csi"; readonly entry: UnknownCsiLogEntry }
+
+/**
+ * Reconstruct xterm.js `Unknown OSC code:` and `Unknown CSI code:` events in log order from `terminal.log` text.
+ */
+export function parseEditorParserLogEvents(text: string): {
+  readonly events: readonly OrderedEditorLogEvent[]
+  readonly entries: readonly UnknownOscLogEntry[]
+  readonly unknownOscLineCount: number
+  readonly unknownCsiLineCount: number
+  readonly rawUnknownLines: readonly string[]
+} {
+  const events: OrderedEditorLogEvent[] = []
+  const entries: UnknownOscLogEntry[] = []
+  const rawUnknownLines: string[] = []
+  let unknownCsiLineCount = 0
+  let active:
+    | { readonly identifier: number; readonly mode: "text"; readonly chunks: string[] }
+    | { readonly identifier: number; readonly mode: "length"; length: number }
+    | undefined
+  for (const line of text.split(/\r?\n/)) {
+    const oscMarkerIndex = line.indexOf("Unknown OSC code:")
+    if (oscMarkerIndex !== -1) {
+      rawUnknownLines.push(line)
+      const chunk = parseUnknownOscPayload(line.slice(oscMarkerIndex + "Unknown OSC code:".length))
+      if (!chunk) continue
+      if (chunk.action === "START") {
+        active =
+          chunk.mode === "text"
+            ? { identifier: chunk.identifier, mode: "text", chunks: [] }
+            : { identifier: chunk.identifier, mode: "length", length: 0 }
+      } else if (chunk.action === "PUT") {
+        if (active && active.identifier === chunk.identifier && active.mode === chunk.mode) {
+          if (active.mode === "text" && chunk.mode === "text") active.chunks.push(chunk.data)
+          else if (active.mode === "length" && chunk.mode === "length") active.length += chunk.dataLength
+        }
+      } else if (chunk.action === "END") {
+        if (active && active.identifier === chunk.identifier && active.mode === chunk.mode) {
+          const entry: UnknownOscLogEntry =
+            active.mode === "text"
+              ? { identifier: active.identifier, match: "text", data: active.chunks.join(""), completed: chunk.completed }
+              : { identifier: active.identifier, match: "length", dataLength: active.length, completed: chunk.completed }
+          entries.push(entry)
+          events.push({ kind: "osc", entry })
+          active = undefined
+        }
+      }
+      continue
+    }
+    const csiMarkerIndex = line.indexOf("Unknown CSI code:")
+    if (csiMarkerIndex !== -1) {
+      unknownCsiLineCount += 1
+      const csi = parseUnknownCsiPayload(line.slice(csiMarkerIndex + "Unknown CSI code:".length))
+      if (csi) events.push({ kind: "csi", entry: csi })
+    }
+  }
+  return { events, entries, unknownOscLineCount: rawUnknownLines.length, unknownCsiLineCount, rawUnknownLines }
+}
+
 /** Reconstruct complete xterm.js `Unknown OSC code:` events (START -> PUT* -> END) from `terminal.log` text. */
 export function parseUnknownOscLogEntries(text: string): {
   readonly entries: readonly UnknownOscLogEntry[]
   readonly unknownOscLineCount: number
   readonly rawUnknownLines: readonly string[]
 } {
-  const entries: UnknownOscLogEntry[] = []
-  const rawUnknownLines: string[] = []
-  let active:
-    | { readonly identifier: number; readonly mode: "text"; readonly chunks: string[] }
-    | { readonly identifier: number; readonly mode: "length"; length: number }
-    | undefined
-  for (const line of text.split(/\r?\n/)) {
-    const markerIndex = line.indexOf("Unknown OSC code:")
-    if (markerIndex === -1) continue
-    rawUnknownLines.push(line)
-    const chunk = parseUnknownOscPayload(line.slice(markerIndex + "Unknown OSC code:".length))
-    if (!chunk) continue
-    if (chunk.action === "START") {
-      active =
-        chunk.mode === "text"
-          ? { identifier: chunk.identifier, mode: "text", chunks: [] }
-          : { identifier: chunk.identifier, mode: "length", length: 0 }
-    } else if (chunk.action === "PUT") {
-      if (active && active.identifier === chunk.identifier && active.mode === chunk.mode) {
-        if (active.mode === "text" && chunk.mode === "text") active.chunks.push(chunk.data)
-        else if (active.mode === "length" && chunk.mode === "length") active.length += chunk.dataLength
-      }
-    } else if (chunk.action === "END") {
-      if (active && active.identifier === chunk.identifier && active.mode === chunk.mode) {
-        entries.push(
-          active.mode === "text"
-            ? { identifier: active.identifier, match: "text", data: active.chunks.join(""), completed: chunk.completed }
-            : { identifier: active.identifier, match: "length", dataLength: active.length, completed: chunk.completed },
-        )
-        active = undefined
-      }
-    }
-  }
-  return { entries, unknownOscLineCount: rawUnknownLines.length, rawUnknownLines }
+  const { entries, unknownOscLineCount, rawUnknownLines } = parseEditorParserLogEvents(text)
+  return { entries, unknownOscLineCount, rawUnknownLines }
 }
 
 function entryMatchesPayload(entry: UnknownOscLogEntry, expectedData: string): boolean {
@@ -333,6 +474,84 @@ function commandVerdictInSlot(
   return undefined
 }
 
+function findEventMarkerIndex(
+  events: readonly OrderedEditorLogEvent[],
+  markerId: number,
+  expectedLabel: string,
+): number {
+  let found = -1
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i]!
+    if (
+      ev.kind === "osc" &&
+      ev.entry.completed &&
+      ev.entry.identifier === markerId &&
+      entryMatchesPayload(ev.entry, expectedLabel)
+    ) {
+      if (found !== -1) return -2 // duplicated marker
+      found = i
+    }
+  }
+  return found
+}
+
+function csiEntriesBetweenFences(
+  events: readonly OrderedEditorLogEvent[],
+  nonce: string,
+  markerBase: number,
+  startId: number,
+  endId: number,
+  expectedIdentifiers: ReadonlySet<string>,
+): readonly UnknownCsiLogEntry[] | undefined {
+  const start = findEventMarkerIndex(events, startId, fenceLabelFor(nonce, markerBase, startId))
+  const end = findEventMarkerIndex(events, endId, fenceLabelFor(nonce, markerBase, endId))
+  if (start < 0 || end < 0 || start >= end) return undefined
+  const out: UnknownCsiLogEntry[] = []
+  for (const ev of events.slice(start + 1, end)) {
+    if (ev.kind !== "csi") continue
+    if (ev.entry.match === "text" && !expectedIdentifiers.has(ev.entry.identifier)) {
+      // Never retain unexpected text identifiers verbatim; redact to length so privacy holds and the check still fails.
+      out.push({
+        kind: "csi",
+        match: "length",
+        identifierLength: ev.entry.identifier.length,
+        params: ev.entry.params,
+      })
+    } else {
+      out.push(ev.entry)
+    }
+  }
+  return out
+}
+
+function numbersEqual(left: readonly number[], right: readonly number[]): boolean {
+  return left.length === right.length && left.every((value, idx) => value === right[idx])
+}
+
+/**
+ * Grade one CSI slot between its two OSC fences (#34529 Piece 129 C12):
+ * - 0 unknown CSI entries -> `"OK"` (handled / not logged as unknown)
+ * - Exactly 1 unknown CSI entry matching the run's uniform payloadMatch mode, exact `params`, and exact
+ *   `identifier` (`"text"` in VS Code) or exact `identifier.length` (`"length"` in Cursor) -> `"FAIL"`
+ * - Any other count (e.g. >= 2 lines) or mismatching identifier/length/params/mode -> `undefined` (Open).
+ */
+function csiVerdictInSlot(
+  slotEntries: readonly UnknownCsiLogEntry[] | undefined,
+  slot: Pick<EditorParserLogCsiSlot, "identifier" | "params">,
+  payloadMatch: EditorLogPayloadMatch,
+): "OK" | "FAIL" | undefined {
+  if (!slotEntries) return undefined
+  if (slotEntries.length === 0) return "OK"
+  if (slotEntries.length !== 1) return undefined
+  const only = slotEntries[0]!
+  if (only.match !== payloadMatch) return undefined
+  if (!numbersEqual(only.params, slot.params)) return undefined
+  if (only.match === "text") {
+    return only.identifier === slot.identifier ? "FAIL" : undefined
+  }
+  return only.identifierLength === slot.identifier.length ? "FAIL" : undefined
+}
+
 function knownVerdictInSlot(slot: readonly UnknownOscLogEntry[] | undefined): "OK" | "FAIL" | undefined {
   if (!slot) return undefined
   return slot.some((entry) => entry.identifier === 4) ? "FAIL" : "OK"
@@ -346,7 +565,7 @@ function uniformPayloadMatch(entries: readonly UnknownOscLogEntry[]): EditorLogP
 
 /** Convert an `EditorParserLogLook` into the shared `ParserTraceReading` graded by `gradeParserTrace`. */
 export function editorParserTraceReading(look: EditorParserLogLook, commands: readonly string[]): ParserTraceReading {
-  const { app, known, entries, slots, emptyUnknownSlot, note } = look
+  const { app, known, entries, slots, emptyUnknownSlot, csiControls, csiSlots, csiSlotEntries, note } = look
   if (!known || !entries) {
     return { unavailable: `no parser log from ${app}: ${note ?? "nothing was read"}` }
   }
@@ -355,6 +574,48 @@ export function editorParserTraceReading(look: EditorParserLogLook, commands: re
     return { unavailable: `no parser log from ${app}: mixed or unknown payload match mode` }
   }
   const { nonce, markerBase } = known
+  if (commands.length > 0 && commands.every((body) => body.startsWith("CSI "))) {
+    if (!csiControls || !csiSlots || !csiSlotEntries) {
+      return { unavailable: `no parser log from ${app}: CSI controls were not collected` }
+    }
+    const csiByBody = new Map(csiSlots.map((slot) => [slot.body, slot]))
+    if (!commands.every((body) => csiByBody.has(body))) {
+      return { unavailable: `no parser log from ${app}: this CSI command was not sent` }
+    }
+    // Verify the OSC fences bracketing each CSI slot exist cleanly in `entries` as well.
+    const fencePresent = (slot: EditorParserLogCsiSlot) =>
+      slotBetween(entries, nonce, markerBase, slot.start, slot.end) !== undefined
+    const knownCsi = fencePresent(csiControls.known)
+      ? csiSlotEntries.known !== undefined && csiSlotEntries.known.length === 0
+        ? ("OK" as const)
+        : csiSlotEntries.known !== undefined
+          ? ("FAIL" as const)
+          : undefined
+      : undefined
+    const unknownCsi = fencePresent(csiControls.unknown)
+      ? csiVerdictInSlot(csiSlotEntries.unknown, csiControls.unknown, payloadMatch)
+      : undefined
+    const gradedCsi: TracedCommand[] = commands.map((body) => {
+      const slot = csiByBody.get(body)
+      if (!slot || !fencePresent(slot)) return { body }
+      const verdict = csiVerdictInSlot(csiSlotEntries[body], slot, payloadMatch)
+      return { body, ...(verdict && { csi: verdict }) }
+    })
+    return {
+      source: app,
+      cardNote: EDITOR_LOG_NOT_HANDLED,
+      known: {
+        body: csiControls.known.body,
+        ...(knownCsi && { csi: knownCsi }),
+        effect: known.effect,
+      },
+      unknown: {
+        body: csiControls.unknown.body,
+        ...(unknownCsi && { csi: unknownCsi }),
+      },
+      commands: gradedCsi,
+    }
+  }
   const unknownId = markerBase
   const f = (k: number) => fenceIdFor(markerBase, k)
   const knownBel = knownVerdictInSlot(slotBetween(entries, nonce, markerBase, f(0), f(1)))
@@ -466,9 +727,12 @@ export async function lookAtEditorParserLog(options: {
     }
   }
   const { nonce, commands, send, queryColor200 } = options
+  const uniqueCommands = [...new Set(commands)]
+  const oscCommands = uniqueCommands.filter((body) => !body.startsWith("CSI "))
+  const csiCommands = uniqueCommands.filter((body) => body.startsWith("CSI "))
   const markerBase = editorLogMarkerBase(nonce)
   const unknownId = markerBase
-  const hasEmptyCommand = commands.some((body) => !body.includes(";"))
+  const hasEmptyCommand = oscCommands.some((body) => !body.includes(";"))
   const emptyUnknownId = markerBase - 1
   const originalRaw = await queryColor200("\x07")
   const original = normalizeRgb(originalRaw)
@@ -481,6 +745,8 @@ export async function lookAtEditorParserLog(options: {
   let restored: string | undefined
   const slots: EditorParserLogSlot[] = []
   let emptyUnknownSlot: EditorParserLogEmptyUnknownSlot | undefined
+  let csiControls: EditorParserLogCsiControls | undefined
+  let csiSlots: EditorParserLogCsiSlot[] | undefined
   let fence = 0
   const emitFence = async (terminator: "\x07" | "\x1b\\") => {
     const id = fenceIdFor(markerBase, fence++)
@@ -517,8 +783,8 @@ export async function lookAtEditorParserLog(options: {
       emptyUnknownSlot = { id: emptyUnknownId, belStart, belEnd, stStart, stEnd }
       previous = stEnd
     }
-    // Target commands: BEL then ST, each closed by a unique numeric fence.
-    for (const body of commands) {
+    // Target OSC commands: BEL then ST, each closed by a unique numeric fence.
+    for (const body of oscCommands) {
       const belStart = previous
       await send(`\x1b]${body}\x07`)
       const belEnd = await emitFence("\x07")
@@ -527,6 +793,26 @@ export async function lookAtEditorParserLog(options: {
       const stEnd = await emitFence("\x1b\\")
       slots.push({ body, belStart, belEnd, stStart, stEnd })
       previous = stEnd
+    }
+    // When any target command is a CSI command (e.g. DECSACE `CSI 2 * x`), send known (`CSI 0 m`) and made-up
+    // (`CSI 9999 * z`) CSI controls plus each target CSI command, each bracketed by two unique OSC fences.
+    if (csiCommands.length > 0) {
+      const sendCsiSlot = async (spec: EditorCsiSpec): Promise<EditorParserLogCsiSlot> => {
+        const start = previous
+        await send(spec.sequence)
+        const end = await emitFence("\x07")
+        previous = end
+        return { body: spec.body, identifier: spec.identifier, params: spec.params, start, end }
+      }
+      const knownSlot = await sendCsiSlot(parseEditorCsiCommand(EDITOR_KNOWN_CSI_BODY)!)
+      const unknownSlot = await sendCsiSlot(parseEditorCsiCommand(EDITOR_UNKNOWN_CSI_BODY)!)
+      csiControls = { known: knownSlot, unknown: unknownSlot }
+      csiSlots = []
+      for (const body of csiCommands) {
+        const spec = parseEditorCsiCommand(body)
+        if (!spec) continue
+        csiSlots.push(await sendCsiSlot(spec))
+      }
     }
   } finally {
     // Always restore palette index 200 even if sending or querying failed.
@@ -565,10 +851,14 @@ export async function lookAtEditorParserLog(options: {
   const finalMarkerLabel = fenceLabelFor(nonce, markerBase, finalMarkerId)
   const allowedIds = new Set<number>([4, unknownId, ...(hasEmptyCommand ? [emptyUnknownId] : [])])
   for (let k = 0; k < fence; k++) allowedIds.add(fenceIdFor(markerBase, k))
-  for (const body of commands) {
+  for (const body of oscCommands) {
     const parsed = parseOscBody(body)
     if (parsed) allowedIds.add(parsed.identifier)
   }
+  const expectedCsiIdentifiers = new Set<string>([
+    ...(csiControls ? [csiControls.known.identifier, csiControls.unknown.identifier] : []),
+    ...(csiSlots ?? []).map((slot) => slot.identifier),
+  ])
 
   const readLogContents = (): readonly string[] => {
     if (options.readLogs) return options.readLogs()
@@ -590,15 +880,19 @@ export async function lookAtEditorParserLog(options: {
   let sawLogFile = false
   let lastUnknownLines: readonly string[] = []
   let lastUnknownCount = 0
+  let lastUnknownCsiCount = 0
 
   while (true) {
     const texts = readLogContents()
     if (texts.length > 0) sawLogFile = true
     for (const text of texts) {
-      const parsed = parseUnknownOscLogEntries(text)
+      const parsed = parseEditorParserLogEvents(text)
       if (parsed.unknownOscLineCount > lastUnknownCount) {
         lastUnknownCount = parsed.unknownOscLineCount
         lastUnknownLines = parsed.rawUnknownLines
+      }
+      if (parsed.unknownCsiLineCount > lastUnknownCsiCount) {
+        lastUnknownCsiCount = parsed.unknownCsiLineCount
       }
       const startIdx = findMarkerIndex(parsed.entries, startMarkerId, startMarkerLabel)
       const endIdx = findMarkerIndex(parsed.entries, finalMarkerId, finalMarkerLabel)
@@ -607,6 +901,24 @@ export async function lookAtEditorParserLog(options: {
         const scoped = parsed.entries.slice(startIdx, endIdx + 1).filter((entry) => allowedIds.has(entry.identifier))
         const payloadMatch = uniformPayloadMatch(scoped)
         if (payloadMatch) {
+          let csiSlotEntries: Record<string, readonly UnknownCsiLogEntry[]> | undefined
+          if (csiControls && csiSlots) {
+            csiSlotEntries = {}
+            const recordSlot = (key: string, slot: EditorParserLogCsiSlot) => {
+              const items = csiEntriesBetweenFences(
+                parsed.events,
+                nonce,
+                markerBase,
+                slot.start,
+                slot.end,
+                expectedCsiIdentifiers,
+              )
+              if (items !== undefined) csiSlotEntries![key] = items
+            }
+            recordSlot("known", csiControls.known)
+            recordSlot("unknown", csiControls.unknown)
+            for (const slot of csiSlots) recordSlot(slot.body, slot)
+          }
           return {
             ...header,
             logFile: "terminal.log",
@@ -615,7 +927,11 @@ export async function lookAtEditorParserLog(options: {
             entries: scoped,
             slots,
             ...(emptyUnknownSlot && { emptyUnknownSlot }),
+            ...(csiControls && { csiControls }),
+            ...(csiSlots && { csiSlots }),
+            ...(csiSlotEntries && { csiSlotEntries }),
             unknownOscLineCount: parsed.unknownOscLineCount,
+            ...(parsed.unknownCsiLineCount > 0 && { unknownCsiLineCount: parsed.unknownCsiLineCount }),
           }
         }
       }
@@ -634,6 +950,7 @@ export async function lookAtEditorParserLog(options: {
     logFile: sawLogFile ? "terminal.log" : "absent",
     known,
     unknownOscLineCount: lastUnknownCount,
+    ...(lastUnknownCsiCount > 0 && { unknownCsiLineCount: lastUnknownCsiCount }),
     ...(lastUnknownLines.length > 0 && { shape: redactUnknownOscShape(lastUnknownLines) }),
     note,
   }

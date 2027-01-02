@@ -24,13 +24,14 @@ import {
   extractWarpParserLogLook,
   lookAtWarpParserLog,
   parseWarpAnsiLogEntries,
+  parseWarpCsiCommand,
   parseWarpUnhandledParams,
   warpLogMarkerBase,
   warpParserTraceReading,
   type WarpParserLogLook,
 } from "./warp-parser-log.ts"
 
-/** Simulate Warp's `crates/warp_terminal/src/model/ansi/mod.rs` `osc_dispatch` debug logging. */
+/** Simulate Warp's `crates/warp_terminal/src/model/ansi/mod.rs` `osc_dispatch` and `csi_dispatch` debug logging. */
 function simulateWarpOscLog(
   sentSequences: readonly string[],
   opts?: {
@@ -42,6 +43,10 @@ function simulateWarpOscLog(
     readonly drop133A?: boolean
     readonly drop133B?: boolean
     readonly drop133P?: boolean
+    readonly markKnownCsiUnhandled?: boolean
+    readonly handleUnknownIntermediateCsi?: boolean
+    readonly handleUnknownSgrCsi?: boolean
+    readonly dropCsiBodies?: ReadonlySet<string>
     readonly injectPrivacyNoise?: boolean
   },
 ): string {
@@ -63,9 +68,34 @@ function simulateWarpOscLog(
       "12:34:55.100 \x1b[34m[INFO]\x1b[0m Loaded account token Bearer warp_secret_tok_outside /Users/alice/private.pem",
     )
     lines.push(formatLine("[unhandled osc_dispatch]: [[133],[C],] at line 813"))
+    lines.push(formatLine("[Unhandled CSI] action='x', params=[2], intermediates=[42]"))
   }
 
   for (const seq of sentSequences) {
+    const csiMatch = /^\x1b\[([0-9;:]*)([\x20-\x2f]*)([\x40-\x7e])$/.exec(seq)
+    if (csiMatch) {
+      const params = csiMatch[1] ?? ""
+      const interStr = csiMatch[2] ?? ""
+      const action = csiMatch[3]!
+      const intermediates = [...interStr].map((ch) => ch.charCodeAt(0))
+      const body = `CSI ${params}${interStr ? ` ${interStr}` : ""} ${action}`.replace(/\s+/g, " ")
+      if (opts?.injectPrivacyNoise) {
+        lines.push(formatLine("[Unhandled CSI] action='q', params=[777], intermediates=[36]"))
+      }
+      if (opts?.dropCsiBodies?.has(body)) continue
+      if (seq === "\x1b[0m") {
+        if (opts?.markKnownCsiUnhandled) {
+          lines.push(formatLine(`[Unhandled CSI] action='m', params=[0], intermediates=[]`))
+        }
+        continue
+      }
+      if (seq === "\x1b[9999*z" && opts?.handleUnknownIntermediateCsi) continue
+      if (seq === "\x1b[9999m" && opts?.handleUnknownSgrCsi) continue
+      lines.push(
+        formatLine(`[Unhandled CSI] action='${action}', params=[${params}], intermediates=[${intermediates.join(", ")}]`),
+      )
+      continue
+    }
     const match = /^\x1b\]([^\x07\x1b]+)(\x07|\x1b\\)$/.exec(seq)
     if (!match) continue
     const body = match[1]!
@@ -143,13 +173,16 @@ const DECIDABLE_NO_PROBES = [
   "extensions.osc176-app-id",
   "extensions.osc3008-context",
   "extensions.osc666-termprop",
+  // #34529 Piece 129 C11: Warp csi_dispatch logs [Unhandled CSI] for DECSACE (CSI 2 * x) and SGR 59 (CSI 59 m).
+  "editing.decsace",
+  "sgr.underline-color-reset",
 ] as const
 
 const PROMPT_MARKER_OPEN_PROBES = ["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-p"] as const
 
 describe("Warp ANSI debug-log parsing and privacy", () => {
-  test("WARP_DEBUG_LOG_PROBES covers the 16 No rows + 3 prompt-marker rows and excludes OSC 7", () => {
-    expect(WARP_DEBUG_LOG_PROBES).toHaveLength(19)
+  test("WARP_DEBUG_LOG_PROBES covers the 18 No rows + 3 prompt-marker rows and excludes OSC 7", () => {
+    expect(WARP_DEBUG_LOG_PROBES).toHaveLength(21)
     for (const id of [...DECIDABLE_NO_PROBES, ...PROMPT_MARKER_OPEN_PROBES]) {
       expect(WARP_DEBUG_LOG_PROBES).toContain(id)
     }
@@ -766,5 +799,88 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
       process.stdout.write = origWrite
       ownedSpy.mockRestore()
     }
+  })
+
+  test("Piece 129 C11: CSI log parsing, privacy, controls, and grading for DECSACE (CSI 2 * x) and SGR 59 (CSI 59 m)", async () => {
+    expect(parseWarpCsiCommand("CSI 2 * x")).toEqual({
+      body: "CSI 2 * x",
+      sequence: "\x1b[2*x",
+      action: "x",
+      params: "2",
+      intermediates: [42],
+    })
+    expect(parseWarpCsiCommand("CSI 59 m")).toEqual({
+      body: "CSI 59 m",
+      sequence: "\x1b[59m",
+      action: "m",
+      params: "59",
+      intermediates: [],
+    })
+    expect(parseWarpCsiCommand("176;terminfo-test")).toBeUndefined()
+
+    const parsed = parseWarpAnsiLogEntries(
+      [
+        "12:00:00.001 \x1b[32m[DEBUG]\x1b[0m [Unhandled CSI] action='x', params=[2], intermediates=[42]",
+        "12:00:00.002 \x1b[32m[DEBUG]\x1b[0m [Unhandled CSI] action='m', params=[59], intermediates=[]",
+        "2026-12-31T19:30:02Z [DEBUG] [warp_app::other] [Unhandled CSI] action='x', params=[2], intermediates=[42]",
+      ].join("\n"),
+    )
+    expect(parsed.entries).toEqual([
+      { kind: "unhandled-csi", action: "x", params: "2", intermediates: [42] },
+      { kind: "unhandled-csi", action: "m", params: "59", intermediates: [] },
+    ])
+
+    const runCsi = async (
+      commands: readonly string[],
+      opts?: Parameters<typeof simulateWarpOscLog>[1],
+    ): Promise<WarpParserLogLook> => {
+      const sent: string[] = []
+      return lookAtWarpParserLog({
+        nonce: "nonce-csi-1",
+        commands,
+        logSwitch: WARP_LOG_SWITCH,
+        send: async (output) => {
+          sent.push(output)
+          return true
+        },
+        readRawLog: () => simulateWarpOscLog(sent, opts),
+        waitMs: 100,
+        pollMs: 10,
+      })
+    }
+
+    const look = await runCsi(["CSI 2 * x", "CSI 59 m"], { injectPrivacyNoise: true })
+    expect(JSON.stringify(look)).not.toContain("777")
+    for (const body of ["CSI 2 * x", "CSI 59 m"]) {
+      const graded = gradeParserTrace(warpParserTraceReading(look, [body], { nonce: "nonce-csi-1" }))
+      expect(graded.observation?.outcome, body).toBe("unsupported")
+      expect(graded.note, body).toBe(WARP_LOG_NOT_HANDLED)
+    }
+
+    const badKnown = await runCsi(["CSI 2 * x"], { markKnownCsiUnhandled: true })
+    expect(
+      gradeParserTrace(warpParserTraceReading(badKnown, ["CSI 2 * x"], { nonce: "nonce-csi-1" })).observation,
+    ).toBeUndefined()
+
+    const badInter = await runCsi(["CSI 2 * x"], { handleUnknownIntermediateCsi: true })
+    expect(
+      gradeParserTrace(warpParserTraceReading(badInter, ["CSI 2 * x"], { nonce: "nonce-csi-1" })).observation,
+    ).toBeUndefined()
+
+    const badSgr = await runCsi(["CSI 59 m"], { handleUnknownSgrCsi: true })
+    expect(
+      gradeParserTrace(warpParserTraceReading(badSgr, ["CSI 59 m"], { nonce: "nonce-csi-1" })).observation,
+    ).toBeUndefined()
+
+    const missingTarget = await runCsi(["CSI 2 * x", "CSI 59 m"], {
+      dropCsiBodies: new Set(["CSI 2 * x"]),
+    })
+    expect(
+      gradeParserTrace(warpParserTraceReading(missingTarget, ["CSI 2 * x"], { nonce: "nonce-csi-1" })).observation,
+    ).toBeUndefined()
+    expect(
+      gradeParserTrace(warpParserTraceReading(missingTarget, ["CSI 59 m"], { nonce: "nonce-csi-1" })).observation
+        ?.outcome,
+    ).toBe("unsupported")
   })
 })

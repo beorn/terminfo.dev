@@ -1,4 +1,5 @@
 import { sourceNow } from "./source-clock.ts"
+import { withConsoleFacts } from "./console-facts.ts"
 import { MUX_OUTER_REVERSE_VIDEO_ROW, MUX_OUTER_UNDERLINE_COLOUR_ROWS, withMuxOuterRows } from "./mux-outer-rows.ts"
 import { throughTmux } from "./tmux-client.ts"
 import type {
@@ -2159,13 +2160,15 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
 ]
 
 // #33630 Slice B (@cto 04909b3f): on Screen only, the four underline-colour rows read the outer record.
-export const sgrProbes: ProbeDefinition[] = sgrProbeDefinitions.map(
-  // tmux keeps its color capture; Herdr has no arm of its own, so its `mux` is not named here (probeContextMux).
-  withMuxOuterRows(
-    MUX_OUTER_UNDERLINE_COLOUR_ROWS,
-    (ctx) => ctx.mux === "screen" || (ctx.outerCommandLog === true && ctx.mux === undefined),
-  ),
-)
+export const sgrProbes: ProbeDefinition[] = sgrProbeDefinitions
+  .map(withConsoleFacts)
+  .map(
+    // tmux keeps its color capture; Herdr has no arm of its own, so its `mux` is not named here (probeContextMux).
+    withMuxOuterRows(
+      MUX_OUTER_UNDERLINE_COLOUR_ROWS,
+      (ctx) => ctx.mux === "screen" || (ctx.outerCommandLog === true && ctx.mux === undefined),
+    ),
+  )
 
 const visualSgrIds = new Set([...sgrProbes.map(({ id }) => id), ...Object.keys(COLOUR_UMBRELLAS)])
 const UNDERLINE_COLOUR_OUTER_BRANCHES = new Set(
