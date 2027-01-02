@@ -59,6 +59,14 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
       stands: "neither",
     },
     {
+      // #34529 Piece 124 (@cpo/term b793c1f2): OSC 0 requires both labels; InputHandler.ts:292 fires public
+      // onTitleChange for the title half, while the icon half stays in private _iconName and cannot be read.
+      reason:
+        "Untestable: @xterm/headless changes the window title on OSC 0, but stores the icon name in a private field that no app can read.",
+      ids: ["extensions.osc0-icon-title"],
+      stands: "neither",
+    },
+    {
       // Like the write, which the package hands to the app: it has no clipboard to read from (page review of Dec 27).
       reason: XTERM_NO_CLIPBOARD,
       ids: ["extensions.osc52-read"],
@@ -123,6 +131,14 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
       reason:
         "Untestable: Kitty's library passes icon changes to the app, whose handler does nothing; our adapter stores the label in its place.",
       ids: ["extensions.osc1-icon"],
+      stands: "neither",
+    },
+    {
+      // #34529 Piece 124 (@cpo/term b793c1f2): OSC 0 requires both labels; Kitty's Window.title_changed updates the
+      // title, while Window.icon_changed is `pass` so the icon name cannot be read.
+      reason:
+        "Untestable: Kitty's library changes the window title on OSC 0, but passes icon changes to an app handler that does nothing; our adapter stores the icon name in its place.",
+      ids: ["extensions.osc0-icon-title"],
       stands: "neither",
     },
     {

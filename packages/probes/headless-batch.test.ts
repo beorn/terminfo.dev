@@ -2474,17 +2474,13 @@ test.skipIf(!isKittyAvailable())(
       feed("\x1b]2;original-window\x07")
       expect(value.getTitle()).toBe("original-window")
       const source = createLibProbeSource(value, undefined, undefined, undefined)
-      // #34529 Piece 124 item 1: Kitty's Window.icon_changed is `pass` (bridge.py stores icon_label in its place),
-      // so extensions.osc1-icon is Untestable via library-app-rows.ts while extensions.osc0-icon-title stays unchanged.
-      const osc1 = registryDefinitions(["extensions.osc1-icon"])[0]!.lib!(source)
-      expect(isDeclaredUntestable(osc1)).toBe(true)
-      expect(value.getTitle(), "extensions.osc1-icon").toBe("original-window")
-      const osc0 = registryDefinitions(["extensions.osc0-icon-title"])[0]!.lib!(source)
-      expect(osc0.observation, "extensions.osc0-icon-title").toMatchObject({
-        outcome: "supported",
-        assertionType: "buffer_state",
-      })
-      expect(value.getTitle(), "extensions.osc0-icon-title").toBe("original-window")
+      // #34529 Piece 124 (@cpo/term b793c1f2): Kitty's Window.icon_changed is `pass` (bridge.py stores icon_label in
+      // its place), so both extensions.osc1-icon and extensions.osc0-icon-title are Untestable via library-app-rows.ts.
+      for (const id of ["extensions.osc1-icon", "extensions.osc0-icon-title"]) {
+        const res = registryDefinitions([id])[0]!.lib!(source)
+        expect(isDeclaredUntestable(res), id).toBe(true)
+        expect(value.getTitle(), id).toBe("original-window")
+      }
       feed("\x1b]1;previous-icon\x07")
       value.reset()
       const result = registryDefinitions(["extensions.osc1-icon"])[0]!.lib!(source)
@@ -2963,14 +2959,15 @@ test.each([
   const observation = batch.observations.find((entry) => entry.featureId === id)
   const result = batch.results.find((entry) => entry.featureId === id)
   if (fault === "none") {
-    // Control: the audited state route is the one reached, so the fault rows below are not vacuous.
+    // #34529 Piece 124 (@cpo/term b793c1f2): OSC 0 changes the title but xterm.js never exposes the icon name,
+    // so library-app-rows.ts folds OSC 0 to Untestable after the probe restores the saved labels.
     expect(effectFed).toBe(true)
-    expect(observation).toMatchObject({ outcome: "supported", assertionType: "buffer_state" })
-    expect(batch.assertions.filter((entry) => entry.featureId === id).map(({ kind }) => kind)).toContain("positive")
+    expect(result).toMatchObject({ status: "untestable", reason: expect.stringContaining("icon name") })
+    expect(observation).toBeUndefined()
     return
   }
   expect(effectFed).toBe(fault.endsWith("-readback"))
-  expect(result).toMatchObject({ status: fault.endsWith("-control") ? "probe-todo" : "probe-invalid" })
+  expect(result).toMatchObject({ status: fault.endsWith("-control") ? "untestable" : "probe-invalid" })
   expect(observation?.outcome).not.toBe("supported")
   expect(observation?.outcome).not.toBe("unsupported")
   expect(batch.assertions.filter((entry) => entry.featureId === id)).toEqual([])
@@ -2978,8 +2975,8 @@ test.each([
     expect(batch.ungradedDiagnostics).toEqual({})
     expect(result!.tests).toMatchObject([
       {
-        status: "probe-todo",
-        reason: expect.stringContaining("OSC 0 independent icon/title controls were not both read back"),
+        status: "untestable",
+        reason: expect.stringContaining("icon name"),
       },
     ])
   } else {
@@ -5503,7 +5500,7 @@ test.each([
 })
 
 test("real qualified OSC callbacks survive pending and unit-reviewed sealed reader journeys", async () => {
-  const ids = ["extensions.osc0-icon-title", "extensions.osc52-clipboard", "extensions.osc52-write"]
+  const ids = ["extensions.osc2-title", "extensions.osc52-clipboard", "extensions.osc52-write"]
   const manifest = {
     schemaVersion: 4 as const,
     probeHash: "qualified-class-set-fixture",

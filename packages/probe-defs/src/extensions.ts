@@ -1344,7 +1344,7 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
                 observation: {
                   outcome: "supported",
                   assertionType: "query_reply",
-                  note: "Answers once a colour is set; the library writes the reply itself and resets it to unset",
+                  note: "Answers once a color is set; the library writes the reply itself and resets it to unset",
                 },
                 assertions: [{ assertionType: "query_reply", kind: "positive", expected, observed: control.seededRaw }],
               })
@@ -12420,10 +12420,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       (ctx) => {
         if (typeof ctx.getIconLabel !== "function") {
           const before = ctx.getTitle()
-          const report =
-            ctx.backendName === "alacritty" || ctx.backendName === "ghostty-native"
-              ? reportBeforeTarget(ctx)
-              : undefined
+          const report = ctx.backendName === "alacritty" ? reportBeforeTarget(ctx) : undefined
           ctx.feed("\x1b]1;test-icon\x07")
           const after = ctx.getTitle()
           return unhandledOscReportResult(

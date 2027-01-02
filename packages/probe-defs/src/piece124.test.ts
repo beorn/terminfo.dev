@@ -18,7 +18,7 @@ const probeOf = (id: string) => {
 const base = inertLibProbeSource()
 
 describe("Piece 124 Part A: library rows that are Untestable or corrected annotations", () => {
-  test("Item 1: OSC 1 icon name is Untestable on xterm and kitty even when an adapter fabricates getIconLabel; OSC 2 & OSC 0 stay unchanged", () => {
+  test("Item 1: OSC 1 and OSC 0 are Untestable on xterm and kitty even when an adapter fabricates getIconLabel; OSC 2 stays Supported", () => {
     for (const backendName of ["xterm", "kitty"] as const) {
       let title = ""
       let icon = ""
@@ -41,11 +41,16 @@ describe("Piece 124 Part A: library rows that are Untestable or corrected annota
         getIconLabel: () => icon,
       }
       const osc1 = probeOf("extensions.osc1-icon").lib!(source)
-      expect(isDeclaredUntestable(osc1), backendName).toBe(true)
-      expect(osc1.observation, backendName).toBeUndefined()
+      expect(isDeclaredUntestable(osc1), `${backendName} osc1`).toBe(true)
+      expect(osc1.observation, `${backendName} osc1`).toBeUndefined()
+
+      const osc0 = probeOf("extensions.osc0-icon-title").lib!(source)
+      expect(isDeclaredUntestable(osc0), `${backendName} osc0`).toBe(true)
+      expect(osc0.observation, `${backendName} osc0`).toBeUndefined()
+      expect(osc0.note, `${backendName} osc0`).toContain("title")
+      expect(osc0.note, `${backendName} osc0`).toContain("icon")
 
       expect(probeOf("extensions.osc2-title").lib!(source).observation?.outcome, backendName).toBe("supported")
-      expect(probeOf("extensions.osc0-icon-title").lib!(source).observation?.outcome, backendName).toBe("supported")
     }
   })
 
@@ -79,9 +84,7 @@ describe("Piece 124 Part A: library rows that are Untestable or corrected annota
       "wezterm:extensions.kitty-graphics.animation",
       "wezterm:extensions.kitty-graphics.unicode-placeholders",
     ]) {
-      const note = annotations[id]?.note ?? ""
-      expect(note, id).not.toMatch(/not implemented/i)
-      expect(note, id).toContain("enable_kitty_graphics() = false")
+      expect(annotations[id]?.note, id).toBe("Built in, but switched off as shipped (enable_kitty_graphics).")
     }
   })
 })
@@ -172,11 +175,13 @@ describe("Piece 124 Part B: testable library rows", () => {
       const result = probeOf(id).lib!(source)
       expect(result.pass, id).toBe(true)
       expect(result.observation, id).toMatchObject({ outcome: "supported", assertionType: "query_reply" })
+      expect(result.observation?.note, id).toContain("color")
+      expect(result.observation?.note, id).not.toContain("colour")
       expect(isDeclaredUntestable(result), id).toBe(false)
     }
   })
 
-  test("Item 6a: ghostty-native input.modify-other-keys-3 runs encodeKey and grades Unsupported when level 3 leaves 'i' unchanged", () => {
+  test("Item 6: ghostty-native input.modify-other-keys-3 runs encodeKey and grades Unsupported when level 3 leaves 'i' unchanged", () => {
     let appCursor = false
     const encode = new TextEncoder()
     const source: LibProbeSource = {
@@ -200,33 +205,6 @@ describe("Piece 124 Part B: testable library rows", () => {
     const result = probeOf("input.modify-other-keys-3").lib!(source)
     expect(isDeclaredUntestable(result)).toBe(false)
     expect(result.observation).toMatchObject({ outcome: "unsupported", assertionType: "input_bytes" })
-  })
-
-  test("Item 6b: ghostty-native extensions.osc1-icon captures reportBeforeTarget so a one-shot logUnsupportedOnce OSC 1 report grades Unsupported", () => {
-    const unhandled: UnhandledSequence[] = []
-    let title = ""
-    let osc1SeenOnce = false
-    const source: LibProbeSource = {
-      ...inertLibProbeSource(),
-      backendName: "ghostty-native",
-      feed(text: string) {
-        for (const match of text.matchAll(/\x1b\](\d+);([^\x07]*)\x07/g)) {
-          const code = match[1]!
-          if (code === "2") title = match[2]!
-          else if (code === "1" && !osc1SeenOnce) {
-            // Mirrors libghostty-vt stream.zig:3033-3040 logUnsupportedOnce(..., 0): logs only on the first OSC 1.
-            osc1SeenOnce = true
-            unhandled.push({ kind: "osc", code: "1" })
-          } else if (code === "1234567") {
-            unhandled.push({ kind: "osc", code: "1234567" })
-          }
-        }
-      },
-      getTitle: () => title,
-      getUnhandledSequences: () => [...unhandled],
-    }
-    const result = probeOf("extensions.osc1-icon").lib!(source)
-    expect(result.observation).toMatchObject({ outcome: "unsupported", assertionType: "buffer_state" })
   })
 
   test("Item 7: alacritty grades OSC 7 and OSC 9 notifications Unsupported from vte's own unhandled osc_dispatch report", () => {
