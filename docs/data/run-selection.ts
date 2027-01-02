@@ -357,16 +357,140 @@ export interface SetupContext {
 }
 
 /**
- * A context's standing among the setups of one app on one machine: the group's newest setup, or one strictly behind
- * it. Only `config` may differ inside a group, so a second font measured by the newest run is likewise current.
+ * A context's standing among the setups and versions of one program on one operating system:
+ * - `"current"`: on the newest comparable version of its program on that OS, and at the newest setup on its machine.
+ * - `"older setup"`: on the newest comparable version of its program on that OS, but behind another setup on the same machine.
+ * - `"older version"`: the program has a newer version with results on the same operating system (#34529 Piece 125).
  */
-export type SetupStanding = "current" | "older setup"
+export type SetupStanding = "current" | "older setup" | "older version"
 
 export interface SetupClassification {
   /** Every classified context, with an explicit standing. A context absent from this map was never classified. */
   standings: Map<string, SetupStanding>
   /** Groups whose order the version-and-ancestry rule cannot decide, named; nothing in them is older. */
   undecidable: string[]
+}
+
+type ParsedProgramVersion =
+  | { readonly kind: "date"; readonly parts: readonly number[] }
+  | {
+      readonly kind: "numeric"
+      readonly nums: readonly number[]
+      readonly letter: string
+      readonly preTag: string
+      readonly preNum: number | null
+    }
+
+function parseProgramVersion(raw: string): ParsedProgramVersion | null {
+  const s = raw.trim()
+  if (s.length === 0 || /^unknown$/i.test(s)) return null
+  // Nightly or date-stamped builds sort by their calendar date (and time, when present).
+  const isoDate = /(?:^|[-_.])(20\d{2})-(\d{2})-(\d{2})(?:$|[+._-])/.exec(s)
+  if (isoDate) {
+    return { kind: "date", parts: [Number(isoDate[1]), Number(isoDate[2]), Number(isoDate[3])] }
+  }
+  const compactDate = /^(20\d{2})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:$|[-_.])/.exec(s)
+  if (compactDate) {
+    return {
+      kind: "date",
+      parts: [
+        Number(compactDate[1]),
+        Number(compactDate[2]),
+        Number(compactDate[3]),
+        Number(compactDate[4]),
+        Number(compactDate[5]),
+        Number(compactDate[6]),
+      ],
+    }
+  }
+  const warpDate = /^v?0\.(20\d{2})\.(\d{2})\.(\d{2})\.(\d{2})\.(\d{2})\.stable_(\d+)$/.exec(s)
+  if (warpDate) {
+    return {
+      kind: "date",
+      parts: [
+        Number(warpDate[1]),
+        Number(warpDate[2]),
+        Number(warpDate[3]),
+        Number(warpDate[4]),
+        Number(warpDate[5]),
+        Number(warpDate[6]),
+      ],
+    }
+  }
+  const numeric = /^v?(\d+(?:\.\d+)*)([a-z])?(?:-([a-z]+)\.(\d+))?$/.exec(s)
+  if (numeric) {
+    return {
+      kind: "numeric",
+      nums: numeric[1]!.split(".").map(Number),
+      letter: numeric[2] ?? "",
+      preTag: numeric[3] ?? "",
+      preNum: numeric[4] !== undefined ? Number(numeric[4]) : null,
+    }
+  }
+  return null
+}
+
+/**
+ * Partial order over program version strings (#34529 Piece 125).
+ * Returns -1 when `a < b`, 0 when equal, 1 when `a > b`, and `undefined` when the two versions cannot be ordered
+ * (for example a release version against a nightly date build, an unknown string, or two different builds with the
+ * same date stamp). Callers leave unorderable versions both `"current"` and name them in `undecidable`.
+ */
+export function compareProgramVersions(a: string, b: string): -1 | 0 | 1 | undefined {
+  const left = a.trim()
+  const right = b.trim()
+  if (left.length === 0 || right.length === 0 || /^unknown$/i.test(left) || /^unknown$/i.test(right)) return undefined
+  if (left === right) return 0
+  const pa = parseProgramVersion(left)
+  const pb = parseProgramVersion(right)
+  if (!pa || !pb) return undefined
+  if (pa.kind !== pb.kind) return undefined
+  if (pa.kind === "date" && pb.kind === "date") {
+    const len = Math.max(pa.parts.length, pb.parts.length)
+    for (let i = 0; i < len; i++) {
+      const x = pa.parts[i] ?? 0
+      const y = pb.parts[i] ?? 0
+      if (x !== y) return x < y ? -1 : 1
+    }
+    // Same calendar stamp on two distinct build identifiers cannot be ordered safely.
+    return undefined
+  }
+  if (pa.kind === "numeric" && pb.kind === "numeric") {
+    const len = Math.max(pa.nums.length, pb.nums.length)
+    for (let i = 0; i < len; i++) {
+      const x = pa.nums[i] ?? 0
+      const y = pb.nums[i] ?? 0
+      if (x !== y) return x < y ? -1 : 1
+    }
+    if (pa.letter !== pb.letter) return pa.letter < pb.letter ? -1 : 1
+    if (pa.preTag !== pb.preTag) return undefined
+    if (pa.preNum !== pb.preNum) {
+      if (pa.preNum === null || pb.preNum === null) return undefined
+      return pa.preNum < pb.preNum ? -1 : 1
+    }
+    return 0
+  }
+  return undefined
+}
+
+/** Highest version among `versions` under `compareProgramVersions`, or the first unorderable pair. */
+function maxComparableVersion(
+  versions: readonly string[],
+): { readonly version: string } | { readonly unorderable: readonly [string, string] } {
+  const unique = [...new Set(versions)]
+  for (let i = 0; i < unique.length; i++) {
+    for (let j = i + 1; j < unique.length; j++) {
+      const a = unique[i]!
+      const b = unique[j]!
+      if (compareProgramVersions(a, b) === undefined) return { unorderable: [a, b] }
+    }
+  }
+  let top = unique[0]!
+  for (let i = 1; i < unique.length; i++) {
+    const next = unique[i]!
+    if (compareProgramVersions(top, next) === -1) top = next
+  }
+  return { version: top }
 }
 
 /** The group a context belongs to: setups that differ only in `config`. */
@@ -382,6 +506,11 @@ function setupGroupKey(subject: SetupSubject): string {
   ])
 }
 
+/** Program + operating system group: contexts compared for `"older version"` (#34529 Piece 125). */
+function programOsGroupKey(subject: SetupSubject): string {
+  return JSON.stringify([subject.kind, subject.id, subject.os])
+}
+
 /** A readable name for a group, so an undecidable one is named rather than defaulted (@cto 026fd6fd rule 4). */
 function setupGroupName(subject: SetupSubject): string {
   const parts = [`${subject.kind}:${subject.id}`, subject.os ?? "no OS"]
@@ -392,15 +521,21 @@ function setupGroupName(subject: SetupSubject): string {
   return parts.join(" · ")
 }
 
+function programOsGroupName(subject: SetupSubject): string {
+  return `${subject.kind}:${subject.id} · ${subject.os ?? "no OS"}`
+}
+
 /**
  * Which setup of an app is current, and which are older, by the one order the site already uses (33587): the highest
  * app version, then the source revision that descends from every other. A context is current only when it sits AT the
- * group's newest position; every context strictly behind it is "older setup". Ties are not broken: two configs at the
- * newest position, such as two fonts measured by the same run, are both current.
+ * group's newest position; every context strictly behind it on the same machine is "older setup", and every context
+ * whose program has a newer comparable version with results on the same operating system is "older version" (#34529
+ * Piece 125). Ties are not broken: two configs at the newest position, such as two fonts measured by the same run, are
+ * both current.
  *
- * A group whose order cannot be decided — a run without an app version, runs of one version from unrelated source
- * revisions, or tips that no single revision descends from — classifies NOTHING in it as older and names the group.
- * There is no default in either direction (@cto 026fd6fd rules 1-4).
+ * A group whose order cannot be decided — a run without an app version, two versions that cannot be ordered, runs of
+ * one version from unrelated source revisions, or tips that no single revision descends from — classifies NOTHING in
+ * that incomparable pair/group as older and names it. There is no default in either direction (@cto 026fd6fd rules 1-4).
  */
 export function classifySetups(
   contexts: readonly SetupContext[],
@@ -415,6 +550,13 @@ export function classifySetups(
   }
   const standings = new Map<string, SetupStanding>()
   const undecidable: string[] = []
+  const seenUndecidable = new Set<string>()
+  const noteUndecidable = (message: string) => {
+    if (seenUndecidable.has(message)) return
+    seenUndecidable.add(message)
+    undecidable.push(message)
+  }
+
   for (const group of groups.values()) {
     const [first] = group
     if (!first) continue
@@ -429,9 +571,14 @@ export function classifySetups(
       if (context.runs.some((run) => run.version === null)) {
         return { context, undecidable: `a run records no app version` }
       }
-      const version = context.runs
-        .map((run) => run.version as string)
-        .sort((left, right) => versionCompare(right, left))[0] as string
+      const picked = maxComparableVersion(context.runs.map((run) => run.version as string))
+      if ("unorderable" in picked) {
+        return {
+          context,
+          undecidable: `versions ${picked.unorderable[0]} and ${picked.unorderable[1]} cannot be ordered`,
+        }
+      }
+      const version = picked.version
       const revisions = [
         ...new Set(
           context.runs
@@ -456,19 +603,27 @@ export function classifySetups(
     })
     const refused = facts.find((fact) => fact.undecidable !== undefined)
     if (refused) {
-      undecidable.push(`${named}: ${refused.undecidable}`)
+      noteUndecidable(`${named}: ${refused.undecidable}`)
       for (const context of group) standings.set(context.key, "current")
       continue
     }
     const settled = facts as Array<{ context: SetupContext; version: string; tip: string }>
-    const top = settled.map((fact) => fact.version).sort((left, right) => versionCompare(right, left))[0] as string
+    const topPicked = maxComparableVersion(settled.map((fact) => fact.version))
+    if ("unorderable" in topPicked) {
+      noteUndecidable(
+        `${named}: versions ${topPicked.unorderable[0]} and ${topPicked.unorderable[1]} cannot be ordered`,
+      )
+      for (const context of group) standings.set(context.key, "current")
+      continue
+    }
+    const top = topPicked.version
     const atTop = settled.filter((fact) => fact.version === top)
     const winner = descendantOfAll(
       atTop.map((fact) => fact.tip),
       history,
     )
     if (winner === undefined) {
-      undecidable.push(
+      noteUndecidable(
         `${named}: version ${top} from unrelated source revisions ${atTop.map((fact) => fact.tip).join(", ")}`,
       )
       for (const context of group) standings.set(context.key, "current")
@@ -477,6 +632,51 @@ export function classifySetups(
     for (const fact of settled) {
       const current = fact.version === top && fact.tip === winner
       standings.set(fact.context.key, current ? "current" : "older setup")
+    }
+  }
+
+  // Pass 2 (#34529 Piece 125): newest version per (program, OS). Any context with a strictly newer comparable version
+  // on the same operating system becomes "older version"; unorderable version pairs both stay "current" and are named.
+  const byProgramOs = new Map<string, SetupContext[]>()
+  for (const context of contexts) {
+    const key = programOsGroupKey(context.subject)
+    const group = byProgramOs.get(key) ?? []
+    group.push(context)
+    byProgramOs.set(key, group)
+  }
+  for (const group of byProgramOs.values()) {
+    const withRuns = group.filter((context) => context.runs.length > 0)
+    if (withRuns.length <= 1) continue
+    const named = programOsGroupName(withRuns[0]!.subject)
+    const versioned: Array<{ context: SetupContext; version: string }> = []
+    for (const context of withRuns) {
+      if (context.runs.some((run) => run.version === null)) {
+        noteUndecidable(`${named}: a run records no app version`)
+        continue
+      }
+      const picked = maxComparableVersion(context.runs.map((run) => run.version as string))
+      if ("unorderable" in picked) {
+        noteUndecidable(`${named}: versions ${picked.unorderable[0]} and ${picked.unorderable[1]} cannot be ordered`)
+        continue
+      }
+      versioned.push({ context, version: picked.version })
+    }
+    const distinct = [...new Set(versioned.map((entry) => entry.version))]
+    if (distinct.length <= 1) continue
+    for (let i = 0; i < distinct.length; i++) {
+      for (let j = i + 1; j < distinct.length; j++) {
+        const a = distinct[i]!
+        const b = distinct[j]!
+        if (compareProgramVersions(a, b) === undefined) {
+          noteUndecidable(`${named}: versions ${a} and ${b} cannot be ordered`)
+        }
+      }
+    }
+    for (const entry of versioned) {
+      const hasNewer = distinct.some((other) => compareProgramVersions(entry.version, other) === -1)
+      if (hasNewer) {
+        standings.set(entry.context.key, "older version")
+      }
     }
   }
   return { standings, undecidable }
