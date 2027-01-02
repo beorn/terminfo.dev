@@ -2074,7 +2074,7 @@ export type AppSemanticReading =
       status: "measured"
       reader: "report"
       runId: string
-      unknown: { code: string; reports: string[] }
+      unknown: { code: string; reports: string[]; kind?: "made-up" | "unimplemented-real" }
       handled: { applied: boolean; reports: string[] }
       target: { code: string; reports: string[] }
       detail: object

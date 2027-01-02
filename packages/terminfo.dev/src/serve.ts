@@ -2965,12 +2965,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                     )
                     return reply.match?.[1]
                   },
-                }).catch((error: unknown) => ({
+                }).catch(() => ({
                   app: editorDisplayName(editorAppId),
                   ...(logLevel === "debug" && { logSwitch: ["--log", "debug"] as const }),
                   logLevel: logLevel === "debug" ? ("debug" as const) : ("not-enabled" as const),
                   logFile: "absent" as const,
-                  note: String(error),
+                  note: `The look at ${editorDisplayName(editorAppId)}'s parser log stopped before its end`,
                 }))
                 draft.rawReplies["collector.editorParserLog"] = JSON.stringify(look)
                 const editorTracedSet = new Set(editorTraced)
@@ -2998,13 +2998,13 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 } else {
                   try {
                     look = JSON.parse(readFileSync(logJsonPath, "utf8")) as ITerm2ParserLogLook
-                  } catch (error) {
+                  } catch {
                     look = {
                       app: "iTerm2",
                       nonce: expectedNonce,
                       logSwitch: "not-enabled",
                       logFile: "absent",
-                      note: `Could not parse iTerm2 parser-log record: ${error instanceof Error ? error.message : String(error)}`,
+                      note: "iTerm2's parser-log record could not be read",
                     }
                   }
                 }

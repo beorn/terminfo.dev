@@ -2047,30 +2047,50 @@ function formatMacLogShowStamp(epochMs: number, ceilSecond = false): string {
   return `${new Date(sec * 1000).toISOString().slice(0, 19).replace("T", " ")}+0000`
 }
 
+export type GhosttyUnifiedLogErrorCode = "command-failed" | "not-json" | "not-an-array" | "owner-lost" | "read-failed"
+
+class GhosttyUnifiedLogReadError extends Error {
+  readonly code: GhosttyUnifiedLogErrorCode
+  constructor(code: GhosttyUnifiedLogErrorCode) {
+    super(code)
+    this.code = code
+  }
+}
+
 function defaultReadGhosttyUnifiedLog(pid: number, startMs: number, endMs: number): readonly GhosttyUnifiedLogEvent[] {
   const predicate = `processID == ${pid} AND subsystem == "com.mitchellh.ghostty" AND category == "io_handler"`
-  const raw = execFileSync(
-    "/usr/bin/log",
-    [
-      "show",
-      "--style",
-      "json",
-      "--start",
-      formatMacLogShowStamp(startMs, false),
-      "--end",
-      formatMacLogShowStamp(endMs, true),
-      "--predicate",
-      predicate,
-    ],
-    {
-      encoding: "utf8",
-      timeout: 8_000,
-      maxBuffer: 4 * 1024 * 1024,
-      env: { ...process.env, TZ: "UTC" },
-    },
-  )
-  const parsed: unknown = JSON.parse(raw)
-  if (!Array.isArray(parsed)) throw new Error("macOS log show did not return a JSON array")
+  let raw: string
+  try {
+    raw = execFileSync(
+      "/usr/bin/log",
+      [
+        "show",
+        "--style",
+        "json",
+        "--start",
+        formatMacLogShowStamp(startMs, false),
+        "--end",
+        formatMacLogShowStamp(endMs, true),
+        "--predicate",
+        predicate,
+      ],
+      {
+        encoding: "utf8",
+        timeout: 8_000,
+        maxBuffer: 4 * 1024 * 1024,
+        env: { ...process.env, TZ: "UTC" },
+      },
+    )
+  } catch {
+    throw new GhosttyUnifiedLogReadError("command-failed")
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new GhosttyUnifiedLogReadError("not-json")
+  }
+  if (!Array.isArray(parsed)) throw new GhosttyUnifiedLogReadError("not-an-array")
   return parsed.filter(
     (entry): entry is GhosttyUnifiedLogEvent => typeof entry === "object" && entry !== null && !Array.isArray(entry),
   )
@@ -2156,14 +2176,14 @@ export async function readHostedGhosttyDynamicColorLog(input: {
     sentinel: row.sentinel.line,
   }
   const runPhase = async (name: "handled" | "target", feed: string) => {
-    if (!input.isOwnerLive()) throw new Error("Ghostty macOS log ownership is no longer live")
+    if (!input.isOwnerLive()) throw new GhosttyUnifiedLogReadError("owner-lost")
     const windowStart = now() - 2_000
     const before = countGhosttyDynamicColorLines(readLog(pid, windowStart, now() + 1_000), pid, lines)
     input.write(`${feed}\x1b]${row.sentinel.body}\x07`)
     const deadline = now() + waitMs
     let after = before
     while (true) {
-      if (!input.isOwnerLive()) throw new Error("Ghostty macOS log ownership lost during phase")
+      if (!input.isOwnerLive()) throw new GhosttyUnifiedLogReadError("owner-lost")
       after = countGhosttyDynamicColorLines(readLog(pid, windowStart, now() + 1_000), pid, lines)
       if (after.sentinel >= before.sentinel + 1) {
         return {
@@ -2227,7 +2247,7 @@ export async function readHostedGhosttyDynamicColorLog(input: {
       status: "measured",
       reader: "report",
       runId: input.expectedLaunchRunId,
-      unknown: { code: row.sentinel.code, reports: [row.sentinel.code] },
+      unknown: { code: row.sentinel.code, reports: [row.sentinel.code], kind: "unimplemented-real" },
       handled: { applied: true, reports: [] },
       target: { code: row.code, reports: targetPhase.deltas.target > 0 ? [row.code] : [] },
       detail: {
@@ -2239,10 +2259,18 @@ export async function readHostedGhosttyDynamicColorLog(input: {
       },
     }
   } catch (error) {
+    const errorCode: GhosttyUnifiedLogErrorCode =
+      error instanceof GhosttyUnifiedLogReadError ? error.code : "read-failed"
     return {
       status: "unavailable",
       reader: "report",
-      reason: `Ghostty macOS unified log read failed: ${error instanceof Error ? error.message : String(error)}`,
+      reason: "Ghostty's system log could not be read",
+      detail: {
+        source: "macos-unified-log",
+        subsystem: "com.mitchellh.ghostty",
+        category: "io_handler",
+        errorCode,
+      },
     }
   }
 }

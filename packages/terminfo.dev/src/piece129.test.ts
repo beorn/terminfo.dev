@@ -292,6 +292,8 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
       const graded = gradeAppSemanticState(reading)
       expect(graded.observation?.outcome).toBe("unsupported")
       expect(graded.observation?.assertionType).toBe("buffer_state")
+      expect(graded.note).toContain("another unimplemented reset command")
+      expect(graded.note).not.toContain("made-up OSC")
     },
   )
 
@@ -368,7 +370,8 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
     } as unknown as ProbeDefinition
     const wrapped = withAppSemanticObservation(baseProbe)
 
-    // 1. Unified log read throws -> Open with exact read failure, never untestable.
+    // 1. Unified log read throws text containing a secret -> Open with fixed reason & closed code, secret nowhere in result.
+    const secret = "INVENTED-SECRET-LOG-FRAGMENT-9f8e7d6c"
     const readFailed = await wrapped.term!({
       write: () => {},
       readAppSemanticState: (featureId, write) =>
@@ -383,7 +386,7 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
           envRunId: RUN_ID,
           envMuxKind: "",
           readUnifiedLog: () => {
-            throw new Error("log show permission denied")
+            throw new Error(`log show failed near ${secret}`)
           },
           sleepMs: async () => {},
           waitMs: 10,
@@ -392,7 +395,9 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
     } as unknown as TermProbeSource)
     expect(isDeclaredUntestable(readFailed)).toBe(false)
     expect(readFailed.tests?.[0]?.status).toBe("probe-todo")
-    expect(readFailed.note).toContain("Ghostty macOS unified log read failed: log show permission denied")
+    expect(readFailed.note).toBe("Ghostty's system log could not be read")
+    expect(JSON.stringify(readFailed)).not.toContain(secret)
+    expect(JSON.stringify(readFailed)).toContain('"errorCode":"read-failed"')
 
     // 2. Control sentinel missing (e.g. run 53337217518) -> Open with exact sentinel reason, never untestable.
     const noSentinel = makeGhosttySim({ dropSentinel: true })

@@ -198,12 +198,16 @@ export function gradeAppSemanticState(reading: AppSemanticReading): ProbeCallbac
     }
     if (reading.target.reports.length > 0 && reading.target.reports.every((code) => code === reading.target.code)) {
       // The raw report log does not explain the grade to a reader; this note does (#33594, @cto d03af07e).
+      const controlDesc =
+        reading.unknown.kind === "unimplemented-real"
+          ? `another unimplemented reset command (OSC ${reading.unknown.code})`
+          : `made-up OSC ${reading.unknown.code}`
       return parserStateResult(
         false,
         "App reported this exact command as unhandled",
         reading,
         `App reported OSC ${reading.target.code} as unhandled ` +
-          `(made-up OSC ${reading.unknown.code} also reported unhandled; handled control applied)`,
+          `(${controlDesc} also reported unhandled; handled control applied)`,
       )
     }
     return pending("App log has no qualified exact-command refusal; silence does not decide support")
