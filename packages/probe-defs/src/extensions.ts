@@ -2382,7 +2382,9 @@ function keepReplyWhenPictureUndecided(
 ): ProbeCallbackResult {
   if (
     fallback.pass !== true ||
-    fallback.observation?.outcome !== "supported" ||
+    fallback.notTested !== undefined ||
+    fallback.observation === undefined ||
+    fallback.observation.outcome !== "supported" ||
     fallback.observation.assertionType !== "query_reply"
   ) {
     return pictureResult
@@ -2412,10 +2414,10 @@ function keepReplyWhenPictureUndecided(
     note: UNDECIDED_COLOR_PICTURE_NOTE,
     response,
     observation: {
-      ...fallback.observation,
       outcome: "supported",
       assertionType: "query_reply",
       note: UNDECIDED_COLOR_PICTURE_NOTE,
+      ...(fallback.observation.host !== undefined && { host: fallback.observation.host }),
     },
   }
 }
@@ -2690,10 +2692,11 @@ async function colorSetupAppCapture(
   // The same independent SGR contrast must distinguish both the unknown control and the setter.
   const unknown = { ...spec, edit: `\x1b]7110;rgb:12/34/56\x07${paint}` }
   let control: ProbeCallbackResult | null = null
-  let setup: ProbeCallbackResult | null = null
-  let setup2: ProbeCallbackResult | null = null
-  let madeUp: ProbeCallbackResult | null = null
-  let again: ProbeCallbackResult | null = null
+  const captured: ProbeCallbackResult[] = []
+  const track = (res: ProbeCallbackResult | null): ProbeCallbackResult | null => {
+    if (res) captured.push(res)
+    return res
+  }
   let setupTried = false
   let usedFallbackColour = false
   // The first picture shows the starting colour only if this row's own exchange has not already set and reset it.
@@ -2748,7 +2751,11 @@ async function colorSetupAppCapture(
   }
   try {
     const raw = await (async (): Promise<ProbeCallbackResult> => {
-      control = await captureRegionCallbackResult(ctx, id, unknown, true)
+      let setup: ProbeCallbackResult | null = null
+      let setup2: ProbeCallbackResult | null = null
+      let madeUp: ProbeCallbackResult | null = null
+      let again: ProbeCallbackResult | null = null
+      control = track(await captureRegionCallbackResult(ctx, id, unknown, true))
       if (control?.observation?.outcome === "supported") {
         return {
           pass: false,
@@ -2768,14 +2775,16 @@ async function colorSetupAppCapture(
       }
       setupTried = true
       textColourSet ||= !palette
-      setup = await captureRegionCallbackResult(
-        ctx,
-        id,
-        {
-          ...spec,
-          edit: `${writeSet("rgb:12/34/56")}${paint}`,
-        },
-        true,
+      setup = track(
+        await captureRegionCallbackResult(
+          ctx,
+          id,
+          {
+            ...spec,
+            edit: `${writeSet("rgb:12/34/56")}${paint}`,
+          },
+          true,
+        ),
       )
       const firstCheck = didSetupChange(setup)
       let activeSetup = setup
@@ -2784,18 +2793,20 @@ async function colorSetupAppCapture(
       if (firstCheck.ignored) {
         // #34529 Piece 130: if the starting colour already happened to be #123456, try a distinct second colour
         // (#c04020) before concluding that OSC set had no visual effect on screen.
-        setup2 = await captureRegionCallbackResult(
-          ctx,
-          id,
-          {
-            ...spec,
-            ...(background && {
-              expected: `${at}\x1b[48;2;192;64;32mXX\x1b[0m`,
-              otherBackground: [192, 64, 32] as const,
-            }),
-            edit: `${writeSet("rgb:c0/40/20")}${paint}`,
-          },
-          true,
+        setup2 = track(
+          await captureRegionCallbackResult(
+            ctx,
+            id,
+            {
+              ...spec,
+              ...(background && {
+                expected: `${at}\x1b[48;2;192;64;32mXX\x1b[0m`,
+                otherBackground: [192, 64, 32] as const,
+              }),
+              edit: `${writeSet("rgb:c0/40/20")}${paint}`,
+            },
+            true,
+          ),
         )
         const secondCheck = didSetupChange(setup2)
         if (secondCheck.changed) {
@@ -2893,23 +2904,25 @@ async function colorSetupAppCapture(
         const madeUpReset = `\x1b]${7000 + resetCode}${palette ? `;${PALETTE_SAMPLE_INDEX}` : ""}\x07`
         madeUp =
           ctx.insideMultiplexer && (palette || setCode === 10 || setCode === 11)
-            ? await captureRegionCallbackResult(
-                ctx,
-                id,
-                {
-                  ...spec,
-                  ...(background && usedFallbackColour
-                    ? {
-                        expected: `${at}\x1b[48;2;192;64;32mXX\x1b[0m`,
-                        otherBackground: [192, 64, 32] as const,
-                      }
-                    : {}),
-                  edit: `${writeSet(activeColour)}${madeUpReset}${paint}`,
-                },
-                true,
+            ? track(
+                await captureRegionCallbackResult(
+                  ctx,
+                  id,
+                  {
+                    ...spec,
+                    ...(background && usedFallbackColour
+                      ? {
+                          expected: `${at}\x1b[48;2;192;64;32mXX\x1b[0m`,
+                          otherBackground: [192, 64, 32] as const,
+                        }
+                      : {}),
+                    edit: `${writeSet(activeColour)}${madeUpReset}${paint}`,
+                  },
+                  true,
+                ),
               )
             : null
-        again = await paintAgain()
+        again = track(await paintAgain())
         const decided = resetPictureResult(
           ctx,
           resetCode,
@@ -2950,9 +2963,7 @@ async function colorSetupAppCapture(
         },
       )
     })()
-    const collectedFrames = [control, setup, setup2, madeUp, again].flatMap(
-      (entry) => entry?.observation?.frames ?? [],
-    )
+    const collectedFrames = captured.flatMap((entry) => entry.observation?.frames ?? [])
     return keepReplyWhenPictureUndecided(fallback, raw, collectedFrames)
   } finally {
     if (textColourSet) await proveTextColourBack()
