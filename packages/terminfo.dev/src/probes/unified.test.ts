@@ -2998,6 +2998,8 @@ it("keeps every row the console's trace decides readable in the finished run", {
     if (match) title = match[1]!
     answerPosition(bytes)
     answerStatus(bytes)
+    if (Buffer.from(bytes).toString("utf8").includes("\x1b[c"))
+      queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[?62c")))
     return true
   }) as typeof process.stdout.write
   const both = (body: string, verdict: "OK" | "FAIL") => ({ body, bel: verdict, st: verdict })

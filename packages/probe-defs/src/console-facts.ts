@@ -53,6 +53,14 @@ export const TRACED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   "extensions.osc3008-context": ["3008;start=terminfo-probe;type=command"],
   "extensions.notifications": ["9;terminfo-notification"],
   "extensions.osc9-progress": ["9;4;0"],
+  // #34529 Piece 133: Warp & classic conhost parser-log coverage for silent OSC queries.
+  "extensions.osc17-highlight-bg": ["17;?"],
+  "extensions.osc19-highlight-fg": ["19;?"],
+  "extensions.osc21-kitty-color": ["21;foreground=?"],
+  "extensions.osc99-kitty-notify": ["99;i=terminfo:p=?;"],
+  "extensions.osc701-locale": ["701;?"],
+  "extensions.osc7770-font-size": ["7770;?"],
+  "extensions.osc7777-font-window-size": ["7777;?"],
   // #34529 Piece 129 C11 & C12: CSI commands traced via Warp / VS Code / Cursor parser debug logs.
   // Prefix "CSI " keeps CSI commands distinct from OSC commands (which are numeric-headed and tested with BEL + ESC \).
   "editing.decsace": ["CSI 2 * x"],
@@ -131,6 +139,14 @@ export const WARP_DEBUG_LOG_PROBES: readonly string[] = [
   // #34529 Piece 129 C11: Warp's csi_dispatch logs [Unhandled CSI] for DECSACE (CSI 2 * x) and SGR 59 (CSI 59 m).
   "editing.decsace",
   "sgr.underline-color-reset",
+  // #34529 Piece 133: Warp's osc_dispatch has no arm for 17, 19, 21, 99, 701, 7770, or 7777 (hits _ => unhandled).
+  "extensions.osc17-highlight-bg",
+  "extensions.osc19-highlight-fg",
+  "extensions.osc21-kitty-color",
+  "extensions.osc99-kitty-notify",
+  "extensions.osc701-locale",
+  "extensions.osc7770-font-size",
+  "extensions.osc7777-font-window-size",
 ]
 
 /**

@@ -193,3 +193,35 @@ test("Piece 71: reads BEL and ST verdicts for OSC 8 and OSC 52;c;? cleanly", () 
     ],
   })
 })
+
+test("Piece 133: reads BEL and ST verdicts for OSC 17/19/21/99/701/7770/7777 and 5522 cleanly", () => {
+  const bodies = [
+    "17;?",
+    "19;?",
+    "21;foreground=?",
+    "99;i=terminfo:p=?;",
+    "701;?",
+    "7770;?",
+    "7777;?",
+    "5522;type=read;Lg==",
+  ] as const
+  const xml = [
+    event(40, "StateMachine_Sequence_OK", "]2;t&#191;"),
+    event(40, "StateMachine_Sequence_OK", "]2;t&#191;\\"),
+    event(40, "StateMachine_Sequence_FAIL", "]7779;n&#191;"),
+    event(40, "StateMachine_Sequence_FAIL", "]7779;n&#191;\\"),
+    ...bodies.flatMap((body) => [
+      event(40, "StateMachine_Sequence_FAIL", `]${body}&#191;`),
+      event(40, "StateMachine_Sequence_FAIL", `]${body}&#191;\\`),
+    ]),
+  ].join("")
+  const reading = parserTraceReading(
+    { steps: {}, known: { nonce: "n", sent: "t", title: "t" }, sequences: consoleSequences(xml) },
+    bodies,
+  )
+  expect(reading).toEqual({
+    known: { body: "2;t", bel: "OK", st: "OK", effect: true },
+    unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+    commands: bodies.map((body) => ({ body, bel: "FAIL", st: "FAIL" })),
+  })
+})

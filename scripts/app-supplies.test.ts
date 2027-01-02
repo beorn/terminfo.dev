@@ -146,6 +146,15 @@ describe("what a library leaves to its app, in the words of its cards (page revi
     expect(noteFromSource({ kind: "term", id: "tmux" }, "input.csi-u", "unsupported")).toBeUndefined()
   })
 
+  it("notes beside Herdr's OSC 5522 red result that its source accepts writes (#34529 Piece 133)", () => {
+    const herdr = { kind: "mux", id: "herdr" }
+    expect(noteFromSource(herdr, "extensions.osc5522-clipboard", "unsupported")).toBe(
+      "Herdr answers that it doesn't support this protocol. Its source code does accept clipboard writes sent this way; we haven't tested that.",
+    )
+    expect(noteFromSource(herdr, "extensions.osc5522-clipboard", "supported")).toBeUndefined()
+    expect(noteFromSource({ kind: "term", id: "herdr" }, "extensions.osc5522-clipboard", "unsupported")).toBeUndefined()
+  })
+
   // libvterm 0.3.3's stored record of Dec 27, run e73e2b413686.
   it("says on the red card that the library hands the command on, and doesn't say it of a library that drops it", () => {
     const sent = "\u001b]8;;https://example.com/osc8-proof\u0007"

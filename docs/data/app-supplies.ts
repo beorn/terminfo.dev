@@ -190,6 +190,11 @@ const FROM_SOURCE: Readonly<Record<string, Readonly<Record<string, string>>>> = 
       "tmux knows this command. It passes it on only to a terminal whose terminfo entry has the code “ol”; the terminal in our test has none.",
     "input.csi-u": "With both settings on, a program still has to ask for these codes, with ESC [ >4;2m.",
   },
+  // Herdr 0.9.5: DECRPM ?5522 returns Ps=0 because clipboard_read is null, while clipboard_write is wired (Piece 133).
+  "mux herdr": {
+    "extensions.osc5522-clipboard":
+      "Herdr answers that it doesn't support this protocol. Its source code does accept clipboard writes sent this way; we haven't tested that.",
+  },
 }
 
 export function noteFromSource(

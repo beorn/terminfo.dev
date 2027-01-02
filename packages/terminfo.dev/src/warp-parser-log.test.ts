@@ -180,21 +180,42 @@ const DECIDABLE_NO_PROBES = [
 
 const PROMPT_MARKER_OPEN_PROBES = ["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-p"] as const
 
+// #34529 Piece 133: silent OSC queries whose own probe already returns Unsupported (query_reply) and whose
+// command is also read from Warp's own ANSI debug log in the same run.
+const QUERY_AND_LOG_PROBES = [
+  "extensions.osc17-highlight-bg",
+  "extensions.osc19-highlight-fg",
+  "extensions.osc21-kitty-color",
+  "extensions.osc99-kitty-notify",
+  "extensions.osc701-locale",
+  "extensions.osc7770-font-size",
+  "extensions.osc7777-font-window-size",
+] as const
+
 describe("Warp ANSI debug-log parsing and privacy", () => {
-  test("WARP_DEBUG_LOG_PROBES covers the 18 No rows + 3 prompt-marker rows and excludes OSC 7", () => {
-    expect(WARP_DEBUG_LOG_PROBES).toHaveLength(21)
-    for (const id of [...DECIDABLE_NO_PROBES, ...PROMPT_MARKER_OPEN_PROBES]) {
+  test("WARP_DEBUG_LOG_PROBES covers the 18 No rows + 3 prompt-marker rows + 7 query-and-log rows and excludes OSC 7", () => {
+    expect(WARP_DEBUG_LOG_PROBES).toHaveLength(28)
+    for (const id of [...DECIDABLE_NO_PROBES, ...PROMPT_MARKER_OPEN_PROBES, ...QUERY_AND_LOG_PROBES]) {
       expect(WARP_DEBUG_LOG_PROBES).toContain(id)
     }
     expect(WARP_DEBUG_LOG_PROBES).not.toContain("extensions.osc7-cwd")
     // OSC 5522 sends only the MIME-list query (base64 "."), never a write or clipboard payload.
     expect(TRACED_COMMANDS["extensions.osc5522-clipboard"]).toEqual(["5522;type=read;Lg=="])
+    expect(TRACED_COMMANDS["extensions.osc17-highlight-bg"]).toEqual(["17;?"])
+    expect(TRACED_COMMANDS["extensions.osc19-highlight-fg"]).toEqual(["19;?"])
+    expect(TRACED_COMMANDS["extensions.osc21-kitty-color"]).toEqual(["21;foreground=?"])
+    expect(TRACED_COMMANDS["extensions.osc99-kitty-notify"]).toEqual(["99;i=terminfo:p=?;"])
+    expect(TRACED_COMMANDS["extensions.osc701-locale"]).toEqual(["701;?"])
+    expect(TRACED_COMMANDS["extensions.osc7770-font-size"]).toEqual(["7770;?"])
+    expect(TRACED_COMMANDS["extensions.osc7777-font-window-size"]).toEqual(["7777;?"])
   })
 
   test("parseWarpUnhandledParams parses exact bracketed parameter lists and rejects malformed text", () => {
     expect(parseWarpUnhandledParams("[133],[C],")).toEqual(["133", "C"])
     expect(parseWarpUnhandledParams("[555],")).toEqual(["555"])
     expect(parseWarpUnhandledParams("[633],[E],[ls -la],[nonce123],")).toEqual(["633", "E", "ls -la", "nonce123"])
+    expect(parseWarpUnhandledParams("[21],[foreground=?],")).toEqual(["21", "foreground=?"])
+    expect(parseWarpUnhandledParams("[99],[i=terminfo:p=?],[],")).toEqual(["99", "i=terminfo:p=?", ""])
     expect(parseWarpUnhandledParams("")).toBeUndefined()
     expect(parseWarpUnhandledParams("[133];[C]")).toBeUndefined()
     expect(parseWarpUnhandledParams("[133")).toBeUndefined()
@@ -390,6 +411,16 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
           const response = batch.rawReplies[`${id}.callbackResponse`] ?? ""
           expect(response, id).toContain(WARP_LOG_SWITCH)
           expect(response, id).toContain(id === "extensions.osc133-b" ? "EndPrompt" : "StartPrompt { kind: Initial }")
+        }
+
+        for (const id of QUERY_AND_LOG_PROBES) {
+          const row = batch.results.find((r) => r.featureId === id)
+          expect(row, id).toBeDefined()
+          expect(row!.status, id).toBe("unsupported")
+          const reading = warpParserTraceReading(look, TRACED_COMMANDS[id]!, { nonce: "nonce-grade-1" })
+          const graded = gradeParserTrace(reading)
+          expect(graded.observation?.outcome, id).toBe("unsupported")
+          expect(graded.note, id).toBe(WARP_LOG_NOT_HANDLED)
         }
 
         // OSC 7 is NOT decided by Warp's debug log even when the log ran in the same session.

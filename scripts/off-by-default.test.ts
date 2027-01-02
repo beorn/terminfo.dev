@@ -215,8 +215,53 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 
   it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
-    expect(OFF_BY_DEFAULT.length).toBe(86)
-    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(16)
+    expect(OFF_BY_DEFAULT.length).toBe(89)
+    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(17)
+    expect(
+      offByDefaultFor({
+        page: "warp",
+        feature: "extensions.osc52-read",
+        version: "v0.2026.12.09.08.19.stable_01",
+        os: "macos",
+      }),
+    ).toEqual({
+      note: "off by default",
+      whoNamesIt: "Warp’s documentation",
+      setting: 'osc52_clipboard_access = "read_write" (settings.toml, [terminal] section)',
+      url: "https://docs.warp.dev/terminal/settings/all-settings/",
+      readOn: "2027-01-02",
+      tried: NOT_TESTED,
+    })
+    expect(
+      offByDefaultFor({
+        page: "screen",
+        feature: "modes.reverse-video",
+        version: "5.0.3",
+        os: "linux",
+      }),
+    ).toEqual({
+      note: "off by default",
+      whoNamesIt: "GNU Screen’s documentation",
+      setting: "termcapinfo * 'VR=\\E[?5h:VN=\\E[?5l'",
+      url: "https://git.savannah.gnu.org/cgit/screen.git/tree/src/etc/screenrc?h=v.5.0.3",
+      readOn: "2027-01-02",
+      tried: NOT_TESTED,
+    })
+    expect(
+      offByDefaultFor({
+        page: "screen",
+        feature: "modes.deccolm",
+        version: "5.0.3",
+        os: "linux",
+      }),
+    ).toEqual({
+      note: "off by default",
+      whoNamesIt: "GNU Screen’s documentation",
+      setting: "termcapinfo * Z0=\\E[?3h:Z1=\\E[?3l",
+      url: "https://git.savannah.gnu.org/cgit/screen.git/tree/src/doc/screen.1?h=v.5.0.3",
+      readOn: "2027-01-02",
+      tried: `The terminal around Screen has to switch to 132 columns too. ${NOT_TESTED}`,
+    })
     expect(
       offByDefaultFor({
         page: "cursor",

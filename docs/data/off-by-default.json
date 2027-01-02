@@ -269,6 +269,21 @@
  {
   "page": "warp",
   "program": "Warp",
+  "feature": "extensions.osc52-read",
+  "setting": "osc52_clipboard_access = \"read_write\" (settings.toml, [terminal] section)",
+  "url": "https://docs.warp.dev/terminal/settings/all-settings/",
+  "versions": [
+   {
+    "version": "v0.2026.12.09.08.19.stable_01",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2027-01-02",
+  "quote": "Whether terminal programs can access the system clipboard via OSC 52 escape sequences. Type: string. Default: \"deny\". Options: \"deny\", \"write_only\", \"read_write\"."
+ },
+ {
+  "page": "warp",
+  "program": "Warp",
   "feature": "extensions.font-ligatures",
   "setting": "ligature_rendering_enabled = true (settings.toml, [appearance.text] section)",
   "url": "https://docs.warp.dev/terminal/settings/all-settings/",
@@ -1368,5 +1383,36 @@
   "readOn": "2026-12-28",
   "quote": ".{ .name = \"ignore_keypad_with_numlock\", .value = 1035, .default = true },",
   "appMust": "It’s a mode, so the app sends it itself, together with ESC =."
+ },
+ {
+  "page": "screen",
+  "program": "GNU Screen",
+  "feature": "modes.reverse-video",
+  "setting": "termcapinfo * 'VR=\\E[?5h:VN=\\E[?5l'",
+  "url": "https://git.savannah.gnu.org/cgit/screen.git/tree/src/etc/screenrc?h=v.5.0.3",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2027-01-02",
+  "quote": "# tell screen that xterm can switch to dark background and has function keys. termcapinfo xterm 'VR=\\E[?5h:VN=\\E[?5l'"
+ },
+ {
+  "page": "screen",
+  "program": "GNU Screen",
+  "feature": "modes.deccolm",
+  "setting": "termcapinfo * Z0=\\E[?3h:Z1=\\E[?3l",
+  "url": "https://git.savannah.gnu.org/cgit/screen.git/tree/src/doc/screen.1?h=v.5.0.3",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2027-01-02",
+  "quote": "add the escape-sequences to switch into (Z0) and back out of (Z1) 132-character-per-line mode […] (You must specify Z0 and Z1 in your termcap to use the width-changing commands.)",
+  "appMust": "The terminal around Screen has to switch to 132 columns too."
  }
 ]
