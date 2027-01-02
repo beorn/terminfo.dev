@@ -824,7 +824,7 @@ const ALLOWED_APP_LOG_PATTERNS: readonly RegExp[] = [
   /^\[PARSE ERROR\] (?:Ignoring|Unknown) OSC [A-Za-z0-9 _;:,=./-]{1,120}$/,
   /^WARN wezterm_term::terminalstate::performer > Unhandled OSC [A-Za-z0-9 _;:,=./-]{1,120}$/,
   /^warning\(io_handler\): [A-Za-z0-9 _()-]{1,120}$/,
-  /^\[DEBUG\] \[vte\] \[unhandled [a-z_]+\]: [A-Za-z0-9 _\[\]',.;:=-]{1,120}(?: at line \d+)?$/,
+  /^\[DEBUG\] \[vte\] \[unhandled [a-z_]+\]: [A-Za-z0-9 _\[\]',.;:=/+-]{1,120}(?: at line \d+)?$/,
 ]
 const FORBIDDEN_APP_LOG_PATH = /(?:\/nix\/|\/home\/|\/Users\/|\/hh\/|\/var\/)/i
 
@@ -875,7 +875,7 @@ export function extractAppLogLine(
       if (!cleaned || cleaned.includes(sentinel) || cleaned.includes("7655") || cleaned.includes("7654")) continue
       const unquoted = cleaned.replaceAll("'", "")
       if (unquoted.includes(sentinel) || unquoted.includes("7655") || unquoted.includes("7654")) continue
-      if (FORBIDDEN_APP_LOG_PATH.test(cleaned)) continue
+      if (FORBIDDEN_APP_LOG_PATH.test(cleaned) || FORBIDDEN_APP_LOG_PATH.test(unquoted)) continue
       if (ALLOWED_APP_LOG_PATTERNS.some((pattern) => pattern.test(cleaned))) {
         candidates.push(cleaned)
       }

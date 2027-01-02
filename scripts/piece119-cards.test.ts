@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildCardModel, muxForwardingNamesItsFailure } from "../docs/.vitepress/theme/card-explain.ts"
+import { buildCardModel, muxForwardingNamesItsFailure, shortTerminalName } from "../docs/.vitepress/theme/card-explain.ts"
 import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { extractAppLogLine } from "../docs/data/run-trace.ts"
 import { meansOf } from "../docs/data/supported-means.ts"
@@ -109,6 +109,94 @@ describe("Piece 119 point 1: program own-log cards say handles / doesn't handle 
     expect(model.steps[0]?.words).toBe("Send working folder (OSC 7)")
     expect(model.expected?.words).toBe("Alacritty handles OSC 7")
     expect(model.received?.words).toBe("Alacritty doesn’t handle OSC 7")
+  })
+
+  it("names shell mark letters (OSC 133;B, OSC 633;P) and progress (OSC 9;4), keeps family pages whole, and capitalizes Alacritty/WezTerm", () => {
+    expect(shortTerminalName("Alacritty (Linux)", "term")).toBe("Alacritty")
+    expect(shortTerminalName("WezTerm (Linux)", "term")).toBe("WezTerm")
+
+    const osc633pObserved = JSON.stringify({
+      reader: "report",
+      target: { code: "633" },
+      detail: {
+        phases: [
+          {
+            name: "target",
+            sentinel: "7655",
+            appended:
+              "[31.718690829s] [DEBUG] [vte] [unhandled osc_dispatch]: [['6''3''3'],['P'],['C''w''d''=''/''t''m''p'],] at line 1341\n",
+          },
+        ],
+      },
+    })
+    const osc633pLog = extractAppLogLine([{ observed: osc633pObserved }], "extensions.osc633-p")
+    expect(osc633pLog).toBe("[DEBUG] [vte] [unhandled osc_dispatch]: [['6''3''3'],['P'],['C''w''d''=''/''t''m''p'],] at line 1341")
+
+    const makeOwnLogCard = (featureId: string, sequence: string, listed: string, logLine?: string) =>
+      buildCardModel({
+        status: "unsupported",
+        featureId,
+        featureName: featureId,
+        shortSubjectName: shortTerminalName("Alacritty (Linux)", "term"),
+        subjectKind: "term",
+        assertionType: "buffer_state",
+        declaredSequence: sequence,
+        expectedSentence: "",
+        traceEvidence: [
+          "Read the app's own log of commands it does not handle.",
+          `It listed ${listed}, and it also listed a made-up command we sent to compare.`,
+        ],
+        ...(logLine ? { logLine } : {}),
+        exchange: {
+          events: [{ kind: "write", sequence }],
+          assertions: [{ kind: "negative", expected: "App reported this exact command as unhandled" }],
+          evidence: [
+            "Read the app's own log of commands it does not handle.",
+            `It listed ${listed}, and it also listed a made-up command we sent to compare.`,
+          ],
+        },
+      } as never)
+
+    const mark133b = makeOwnLogCard(
+      "extensions.osc133-b",
+      "\x1b]133;B\x07",
+      "OSC 133",
+      "[DEBUG] [vte] [unhandled osc_dispatch]: [['1''3''3'],['B'],] at line 1341",
+    )
+    expect(mark133b.expected?.words).toBe("Alacritty handles OSC 133;B")
+    expect(mark133b.received?.words).toBe("Alacritty doesn’t handle OSC 133;B")
+
+    const mark633p = makeOwnLogCard("extensions.osc633-p", "\x1b]633;P;Cwd=/tmp\x07", "OSC 633", osc633pLog)
+    expect(mark633p.expected?.words).toBe("Alacritty handles OSC 633;P")
+    expect(mark633p.received?.words).toBe("Alacritty doesn’t handle OSC 633;P")
+    expect(mark633p.received?.codeNote).toBe("From Alacritty’s own log")
+
+    const progress = makeOwnLogCard(
+      "extensions.osc9-progress",
+      "\x1b]9;4;1;50\x07",
+      "OSC 9",
+      "[DEBUG] [vte] [unhandled osc_dispatch]: [['9'],['4'],['1'],['5''0'],] at line 1341",
+    )
+    expect(progress.expected?.words).toBe("Alacritty handles OSC 9;4")
+    expect(progress.received?.words).toBe("Alacritty doesn’t handle OSC 9;4")
+
+    const family133 = makeOwnLogCard(
+      "extensions.semantic-prompts",
+      "\x1b]133;A\x07",
+      "OSC 133",
+      "[DEBUG] [vte] [unhandled osc_dispatch]: [['1''3''3'],['A'],] at line 1341",
+    )
+    expect(family133.expected?.words).toBe("Alacritty handles OSC 133")
+    expect(family133.received?.words).toBe("Alacritty doesn’t handle OSC 133")
+
+    const family633 = makeOwnLogCard(
+      "extensions.osc-633-vscode",
+      "\x1b]633;A\x07",
+      "OSC 633",
+      "[DEBUG] [vte] [unhandled osc_dispatch]: [['6''3''3'],['A'],] at line 1341",
+    )
+    expect(family633.expected?.words).toBe("Alacritty handles OSC 633")
+    expect(family633.received?.words).toBe("Alacritty doesn’t handle OSC 633")
   })
 })
 
@@ -272,8 +360,8 @@ describe("Piece 119 point 5: library Kitty keyboard Supported means and cards sa
     ["extensions.kitty-keyboard.disambiguate", "Escape arrives as its own code, not as a single byte", { flags: 1, key: "escape", report: "\x1b[27u" }],
     ["extensions.kitty-keyboard.report-events", "The key press and its release both arrive", { flags: 3, key: "a", press: "\x1b[97;1:1u", release: "\x1b[97;1:3u" }],
     ["extensions.kitty-keyboard.report-alternate", "The key arrives together with its shifted form", { flags: 5, key: "ctrl+shift+d", report: "\x1b[100:68;6u" }],
-    ["extensions.kitty-keyboard.report-all-keys", "a arrives as its own code", { flags: 9, key: "a", report: "\x1b[97u" }],
-    ["extensions.kitty-keyboard.report-text", "a arrives together with its text", { flags: 25, key: "a", report: "\x1b[97;;97u" }],
+    ["extensions.kitty-keyboard.report-all-keys", "The letter “a” arrives as its own code", { flags: 9, key: "a", report: "\x1b[97u" }],
+    ["extensions.kitty-keyboard.report-text", "The letter “a” arrives together with its text", { flags: 25, key: "a", report: "\x1b[97;;97u" }],
   ]
 
   it("uses key-encoding sentences in supported-means.json and green library cards for all 6 Kitty keyboard features", () => {

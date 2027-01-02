@@ -254,15 +254,15 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       "extensions.kitty-keyboard.report-all-keys",
       JSON.stringify({ flags: 9, key: "a", control: "a", report: "a" }),
     )
-    expect(allKeys.expected).toEqual({ code: "ESC [ 97 u", words: "a arrives as its own code" })
-    expect(allKeys.received).toEqual(expect.objectContaining({ code: "a", words: "a arrives as plain a" }))
-    expect(allKeys.verdict).toEqual({ tone: "no", text: "a arrives as plain a." })
+    expect(allKeys.expected).toEqual({ code: "ESC [ 97 u", words: "The letter “a” arrives as its own code" })
+    expect(allKeys.received).toEqual(expect.objectContaining({ code: "a", words: "The letter “a” arrives as plain a" }))
+    expect(allKeys.verdict).toEqual({ tone: "no", text: "The letter “a” arrives as plain a." })
     const text = kittyKeyReportNamesItsDelivery(
       fail,
       "extensions.kitty-keyboard.report-text",
       JSON.stringify({ flags: 25, key: "a", control: "a", report: "a" }),
     )
-    expect(text.received?.words).toBe("a arrives as plain a, not as a key report")
+    expect(text.received?.words).toBe("The letter “a” arrives as plain a, not as a key report")
     expect(text.expected).toBe(fail.expected)
     const events = kittyKeyReportNamesItsDelivery(
       fail,
@@ -2590,7 +2590,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "term",
       '{"flags":25,"key":"a","control":"a","report":"a"}',
       '{"flags":9,"key":"a","control":"a","report":"a"}',
-      { expected: "a arrives together with its text" },
+      { expected: "The letter “a” arrives together with its text" },
     ],
     [
       "editing.decrqcra",
@@ -2661,7 +2661,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     }
     const text = "extensions.kitty-keyboard.report-text"
     const key = kittyKeyArrived(passed("ESC [ 97;;97 u"), text)
-    expect([key.expected?.words, key.received?.words]).toEqual(Array(2).fill("a arrives together with its text"))
+    expect([key.expected?.words, key.received?.words]).toEqual(Array(2).fill("The letter “a” arrives together with its text"))
     // The main test too: 16 cards said "The terminal answers …" above a key press.
     const ctrlI = kittyKeyArrived(passed("ESC [ 105;5 u"), "extensions.kitty-keyboard")
     expect(ctrlI.received?.words).toBe("Ctrl+I arrives as its own code, not as a tab")

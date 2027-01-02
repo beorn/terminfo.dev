@@ -290,7 +290,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "extensions.kitty-keyboard.report-text",
     when: /"flags":25,"key":"a",.*"report":"a"/,
-    expected: "a arrives together with its text",
+    expected: "The letter “a” arrives together with its text",
     expectedCode: "ESC [ 97;;97 u",
   },
   {

@@ -4333,15 +4333,48 @@ function appLogListedCommand(evidence: readonly string[] | undefined): string | 
   return evidence.map((line) => APP_OWN_LOG_LISTED.exec(line.trim())?.[1]).find(Boolean)
 }
 
+/** Decode Alacritty's `[unhandled osc_dispatch]: [['1''3''3'],['B'],]` into `OSC 133;B`, `OSC 9;4`, `OSC 555`, etc. */
+function vteOscLogCommand(text: string): string | undefined {
+  const m = /\[unhandled osc_dispatch\]:\s*\[((?:\[[^\]]*\],?\s*)+)\]/.exec(text)
+  if (!m?.[1]) return undefined
+  const parts = [...m[1].matchAll(/\[([^\]]*)\]/g)].map((part) => part[1]!.replaceAll("'", ""))
+  const num = parts[0]
+  if (!num || !/^\d+$/.test(num)) return undefined
+  const sub = parts[1]
+  if ((num === "133" || num === "633") && sub && /^[A-Z]$/.test(sub)) return `OSC ${num};${sub}`
+  if (num === "9" && sub === "4") return "OSC 9;4"
+  return `OSC ${num}`
+}
+
+/** When an own-log entry names only the top-level OSC number (133, 633, or 9), refine from the sent step. */
+function refineOwnLogSubcommand(command: string, model: CardModel): string {
+  if (command === "OSC 133" || command === "OSC 633") {
+    const num = command.slice(4)
+    const re = new RegExp(`ESC \\]${num};([A-Z])(?:\\b|;|\\s)`)
+    const letter = model.steps.map((step) => re.exec(step.fullCode ?? step.code ?? "")?.[1]).findLast(Boolean)
+    if (letter) return `OSC ${num};${letter}`
+  }
+  if (command === "OSC 9") {
+    if (model.steps.some((step) => /ESC \]9;4(?:;|\s|\b)/.test(step.fullCode ?? step.code ?? ""))) return "OSC 9;4"
+  }
+  return command
+}
+
 /** The OSC or CSI number a stored log line names ("Unknown OSC escape code: 113" -> "OSC 113"), falling back to trace evidence. */
 function logCommandName(model: CardModel, evidence?: readonly string[]): string | undefined {
   const text = model.received?.words ?? ""
+  const vte = vteOscLogCommand(text)
+  if (vte) return vte
   // A shell mark is one letter of its command: the log of one says nothing about the others.
-  const osc = /\bOSC\b[^0-9]{0,30}(\d+)(?:[; ]([A-Z])(?![A-Za-z]))?/.exec(text)
-  if (osc) return `OSC ${osc[1]}${osc[2] ? `;${osc[2]}` : ""}`
+  const osc = /\bOSC\b[^0-9]{0,30}(\d+)(?:[; ]([A-Z]|4)(?![A-Za-z0-9]))?/.exec(text)
+  if (osc) {
+    const sub = osc[2] && (osc[2] !== "4" || osc[1] === "9") ? `;${osc[2]}` : ""
+    return refineOwnLogSubcommand(`OSC ${osc[1]}${sub}`, model)
+  }
   const csi = /\bCSI\b[^0-9]{0,30}(\d+)/i.exec(text)
   if (csi) return `CSI ${csi[1]}`
-  return appLogListedCommand(evidence)
+  const listed = appLogListedCommand(evidence)
+  return listed ? refineOwnLogSubcommand(listed, model) : undefined
 }
 
 /** Widths in words, so the Actual sentence differs from "two columns wide" in the number alone. */
@@ -7177,15 +7210,16 @@ export function kittyKeyReportNamesItsDelivery(
   const flags = typeof seen.flags === "number" ? seen.flags : undefined
   if (flags === undefined || (flags & flag) === 0) return model
   const key = typeof seen.key === "string" ? seen.key : ""
+  const keyWords = /^[a-z]$/.test(key) ? `The letter “${key}”` : key
   const report = typeof seen.report === "string" ? seen.report : ""
   const control = typeof seen.control === "string" ? seen.control : ""
   const said =
     featureId === "extensions.kitty-keyboard.report-all-keys"
-      ? `${key} arrives as plain ${control}`
+      ? `${keyWords} arrives as plain ${control}`
       : featureId === "extensions.kitty-keyboard.report-text"
         ? report.startsWith("\u001b")
-          ? `${key} arrives without its text`
-          : `${key} arrives as plain ${report || key}, not as a key report`
+          ? `${keyWords} arrives without its text`
+          : `${keyWords} arrives as plain ${report || key}, not as a key report`
         : `The key press arrives, its release doesn’t`
   const ownCode =
     featureId === "extensions.kitty-keyboard.report-all-keys" && [...key].length === 1
@@ -7196,8 +7230,8 @@ export function kittyKeyReportNamesItsDelivery(
       ? model.expected
       : model.expected === undefined
         ? undefined
-        : { ...model.expected, code: ownCode, words: `${key} arrives as its own code` }
-  const expectedWords = ownCode === undefined ? undefined : { words: `${key} arrives as its own code` }
+        : { ...model.expected, code: ownCode, words: `${keyWords} arrives as its own code` }
+  const expectedWords = ownCode === undefined ? undefined : { words: `${keyWords} arrives as its own code` }
   return {
     ...model,
     ...(expected !== undefined ? { expected } : {}),
@@ -8489,8 +8523,8 @@ const KITTY_KEY_ARRIVED: Readonly<Record<string, string>> = {
   "extensions.kitty-keyboard.disambiguate": "Ctrl+I arrives as its own code, not as a tab",
   "extensions.kitty-keyboard.report-events": "The key press and its release both arrive",
   "extensions.kitty-keyboard.report-alternate": "The key arrives together with its shifted form",
-  "extensions.kitty-keyboard.report-all-keys": "a arrives as its own code",
-  "extensions.kitty-keyboard.report-text": "a arrives together with its text",
+  "extensions.kitty-keyboard.report-all-keys": "The letter “a” arrives as its own code",
+  "extensions.kitty-keyboard.report-text": "The letter “a” arrives together with its text",
 }
 
 export function kittyKeyArrived(

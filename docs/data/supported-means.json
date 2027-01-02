@@ -1769,18 +1769,18 @@
   },
   "extensions.kitty-keyboard.report-all-keys": {
     "app": [
-      "a arrives as its own code"
+      "The letter “a” arrives as its own code"
     ],
     "lib": [
-      "a arrives as its own code"
+      "The letter “a” arrives as its own code"
     ]
   },
   "extensions.kitty-keyboard.report-text": {
     "app": [
-      "a arrives together with its text"
+      "The letter “a” arrives together with its text"
     ],
     "lib": [
-      "a arrives together with its text"
+      "The letter “a” arrives together with its text"
     ]
   },
   "extensions.kitty-graphics.transmit": {
