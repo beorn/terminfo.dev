@@ -1387,7 +1387,7 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
   })
 })
 
-describe("vterm 0.13.1 D2 nine-cell interface-absence declarations", () => {
+describe("vterm 0.13.1 D2 eight-cell interface-absence declarations", () => {
   const sourceIntegrity = {
     kind: "source" as const,
     revision: "7b39f49e8a6bc03ce695c5ab7c143c2cc7379eb0",

@@ -10832,7 +10832,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       !/4d73/i.test(next.expected.code)
     ) {
       const { code: _c, fullCode: _fc, codeNote: _cn, differs: _d, ...plainExp } = next.expected
-      next = { ...next, expected: { ...plainExp, codeNote: "What a reply for Ms would hold" } }
+      next = { ...next, expected: { ...plainExp, code: "ESC P 1 + r 4d73", codeNote: "4d73 is Ms in hex" } }
     }
     if (
       input.subjectKind === "mux" &&
