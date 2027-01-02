@@ -1491,7 +1491,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     when: /did not answer the light-or-dark question and sent no color-scheme report/,
     on: "no",
     expected: "The program learns whether the terminal is light or dark",
-    expectedCode: null,
+    expectedCode: "ESC [ ?997;1 n",
+    expectedNote: "1 = dark, 2 = light",
     no: "The multiplexer doesn't say whether it's light or dark, and doesn't pass the request on to the terminal around it",
     receivedCode: null,
     step: /^ESC \[ \?2031 h/,
@@ -1828,12 +1829,12 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The link doesn’t open when it’s clicked with Ctrl held",
     value: false as const,
   })),
-  // Hosted Windows OSC 8 probe (windows-osc8-link.ts, #34529 Piece 83.3).
+  // Hosted Windows OSC 8 probe (windows-osc8-link.ts, #34529 Piece 83.3 / Piece 114).
   {
     test: "extensions.osc8",
     on: "both",
-    when: /Compared pictures of the same word underlined, plain and as a link, also with the pointer on it, then clicked it with Ctrl held/,
-    expected: "The link opens when it’s clicked with Ctrl held",
+    when: /Compared pictures of the same word underlined, plain, and as a link/,
+    expected: "The link looks different from plain text, or opens when clicked with Ctrl held",
     yes: "The link opens when it’s clicked with Ctrl held",
     no: "The link looks like plain text, and a click with Ctrl held opens nothing",
     value: false,

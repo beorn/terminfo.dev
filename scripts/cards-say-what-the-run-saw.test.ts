@@ -4312,6 +4312,8 @@ describe("Piece 113: Screen modes.color-scheme-reporting outer-log (#34529)", ()
       exchange: { status: "unsupported", evidence: ev, writes, events, assertions: stored.assertions },
     } as never)
     expect(m.expected?.words).toBe("The program learns whether the terminal is light or dark")
+    expect(m.expected?.code).toBe("ESC [ ?997;1 n")
+    expect(m.expected?.codeNote).toBe("1 = dark, 2 = light")
     expect(m.received?.words).toBe(
       "The multiplexer doesn't say whether it's light or dark, and doesn't pass the request on to the terminal around it",
     )
@@ -5273,8 +5275,8 @@ describe("Piece 83 Point 3: extensions.osc8 by windows-osc8-link.ts (#34529)", (
   it("reads the Windows OSC 8 No and Yes cards with exact Expected, Actual and Evidence", () => {
     const noEvidence = evidenceSentences("extensions.osc8", evidenceFacts(makeStored("unsupported", graderNo)))
     expect(noEvidence).toEqual([
-      "Compared pictures of the same word underlined, plain and as a link, also with the pointer on it, then clicked it with Ctrl held.",
-      "Nothing opened, while a link opened directly afterwards reached our test.",
+      "Compared pictures of the same word underlined, plain, and as a link, with the pointer over it, and clicked the link with Ctrl held.",
+      "The link looked like plain text even on hover and nothing opened, while a link opened directly afterwards reached our test.",
     ])
     const noModel = buildCardModel({
       status: "unsupported",
@@ -5286,6 +5288,7 @@ describe("Piece 83 Point 3: extensions.osc8 by windows-osc8-link.ts (#34529)", (
       traceEvidence: noEvidence,
       exchange: {
         events: [
+          { kind: "write", sequence: "\x1b[?1002l\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b[?1006l\x1b[?1003l\x1b[?1000l" },
           { kind: "write", sequence: "\x1b[0m\x1b[2J\x1b[4;5H\x1b[4mlink-word\x1b[24m\x1b[1;1H" },
           { kind: "write", sequence: "\x1b[0m\x1b[2J\x1b[4;5Hlink-word\x1b[1;1H" },
           { kind: "write", sequence: "\x1b[0m\x1b[2J\x1b[4;5H\x1b]8;;http://127.0.0.1:49152/osc8-22222222-222\x07link-word\x1b]8;;\x07\x1b[1;1H" },
@@ -5299,17 +5302,21 @@ describe("Piece 83 Point 3: extensions.osc8 by windows-osc8-link.ts (#34529)", (
         ],
       },
     })
-    expect(noModel.expected?.words).toBe("The link opens when it’s clicked with Ctrl held")
+    expect(noModel.expected?.words).toBe("The link looks different from plain text, or opens when clicked with Ctrl held")
     expect(noModel.received?.words).toBe("The link looks like plain text, and a click with Ctrl held opens nothing")
     expect(noModel.verdict?.text).toBe("The link looks like plain text, and a click with Ctrl held opens nothing.")
-    expect(noModel.steps.find((s) => s.result === "fail")?.words).toBe("Start hyperlink")
+    expect(noModel.steps.some((s) => /^ESC \[ \?100[0236] [hl]$/.test(s.code))).toBe(false)
+    expect(noModel.steps.find((s) => s.result === "fail")?.words).toBe("Click the link with Ctrl held")
+    const linkStart = noModel.steps.findIndex((s) => s.words === "Start hyperlink")
+    expect(linkStart).toBeGreaterThan(0)
+    expect(noModel.steps.slice(0, linkStart).every((s) => s.setup === true)).toBe(true)
 
     const yesEvidence = evidenceSentences(
       "extensions.osc8",
       evidenceFacts(makeStored("supported", graderYes, JSON.stringify({ openedPath: "/osc8-22222222-222" }))),
     )
     expect(yesEvidence).toEqual([
-      "Compared pictures of the same word underlined, plain and as a link, also with the pointer on it, then clicked it with Ctrl held.",
+      "Compared pictures of the same word underlined, plain, and as a link, with the pointer over it, and clicked the link with Ctrl held.",
       "The link opened the hidden address.",
     ])
     const yesModel = buildCardModel({
@@ -5333,9 +5340,10 @@ describe("Piece 83 Point 3: extensions.osc8 by windows-osc8-link.ts (#34529)", (
         ],
       },
     })
-    expect(yesModel.expected?.words).toBe("The link opens when it’s clicked with Ctrl held")
+    expect(yesModel.expected?.words).toBe("The link looks different from plain text, or opens when clicked with Ctrl held")
     expect(yesModel.received?.words).toBe("The link opens when it’s clicked with Ctrl held")
     expect(yesModel.verdict?.text).toBe("The link opens when it’s clicked with Ctrl held.")
+    expect(yesModel.steps.at(-1)?.words).toBe("Click the link with Ctrl held")
   })
 
   it("refuses No when wait < 3x direct open, hover changed, or new window appeared; refuses Yes on new window, unexpected hit, or missing opened=true", () => {
@@ -5411,6 +5419,7 @@ describe("Piece 83 Point 4: device.decrqss for vterm.js (#34529)", () => {
       ["Ask for the conformance level", 'Still answered ESC P 1 $ r 62;1 " p ESC \\', undefined],
       ["Ask for the cursor shape", "Refused (ESC P 0 $ r ESC \\)", "fail"],
     ])
+    expect(model.steps.find((s) => s.words === "Ask for the cursor shape")?.code).toBe("ESC P $ q SP q ESC \\")
   })
 
   it("uses {who} ('The terminal') for app runs and refuses to fire if DECSCL changed", () => {
@@ -5757,6 +5766,11 @@ describe("Piece 99: Warp mouse, Warp 133 A/B/P, and console taskbar cards (#3452
       )
       expect(model.steps.some((s) => s.words === "Send an unknown command, to compare")).toBe(true)
       expect(JSON.stringify(model.steps)).not.toContain("Send notification (OSC 9)")
+      expect(JSON.stringify(model.steps)).not.toContain("4;1;50”")
+      expect(model.steps.filter((s) => /^ESC \]9;4;1;50 /.test(s.code)).map((s) => s.words)).toEqual([
+        "Set progress bar to 50%, ended with BEL",
+        "Set progress bar to 50%, ended with ESC \\",
+      ])
       if (verdict === "unsupported") {
         expect(model.steps.find((s) => s.result === "fail")?.code).toBe("ESC ]9;4;1;50 BEL")
       }
