@@ -586,11 +586,11 @@ export function editorParserTraceReading(look: EditorParserLogLook, commands: re
   const { nonce, markerBase } = known
   if (commands.length > 0 && commands.every((body) => body.startsWith("CSI "))) {
     if (!csiControls || !csiSlots || !csiSlotEntries) {
-      return { unavailable: `no parser log from ${app}: CSI controls were not collected` }
+      return { unavailable: `no parser log from ${app}: CSI controls were not collected`, asked: false }
     }
     const csiByBody = new Map(csiSlots.map((slot) => [slot.body, slot]))
     if (!commands.every((body) => csiByBody.has(body))) {
-      return { unavailable: `no parser log from ${app}: this CSI command was not sent` }
+      return { unavailable: `no parser log from ${app}: this CSI command was not sent`, asked: false }
     }
     // Verify the OSC fences bracketing each CSI slot exist cleanly in `entries` as well.
     const fencePresent = (slot: EditorParserLogCsiSlot) =>
@@ -670,6 +670,9 @@ export function editorParserTraceReading(look: EditorParserLogLook, commands: re
         ? emptyUnknownSt
         : contentUnknownSt
   const byBody = new Map((slots ?? []).map((slot) => [slot.body, slot]))
+  if (slots && (commands.length === 0 || !commands.every((body) => byBody.has(body)))) {
+    return { unavailable: `no parser log from ${app}: this command was not sent`, asked: false }
+  }
   const gradedCommands: TracedCommand[] = commands.map((body) => {
     const slot = byBody.get(body)
     const parsed = parseOscBody(body)

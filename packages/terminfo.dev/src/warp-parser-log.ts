@@ -800,11 +800,11 @@ export function warpParserTraceReading(
   const slotByBody = new Map(look.slots.map((slot) => [slot.body, slot]))
   if (commands.length > 0 && commands.every((cmd) => cmd.startsWith("CSI "))) {
     if (!look.csiControls || !look.csiSlots) {
-      return fail("Warp's debug log was not asked about CSI commands")
+      return { unavailable: "Warp's debug log was not asked about CSI commands", asked: false }
     }
     const csiSlotByBody = new Map(look.csiSlots.map((slot) => [slot.body, slot]))
     if (!commands.every((body) => csiSlotByBody.has(body))) {
-      return fail("Warp's debug log was not asked about this command")
+      return { unavailable: "Warp's debug log was not asked about this command", asked: false }
     }
     const knownCsi = observeKnownCsiSlot(look.entries, look.csiControls.knownCsi)
     const unknownInterCsi = observeUnhandledCsiSlot(look.entries, look.csiControls.unknownIntermediateCsi)
@@ -839,7 +839,7 @@ export function warpParserTraceReading(
 
   const requiredBodies: readonly string[] = isOsc633Vscode ? OSC633_VSCODE_REQUIRED : commands
   if (requiredBodies.length === 0 || !requiredBodies.every((body) => slotByBody.has(body))) {
-    return fail("Warp's debug log was not asked about this command")
+    return { unavailable: "Warp's debug log was not asked about this command", asked: false }
   }
 
   // Evaluate all four required controls (Rule 2):

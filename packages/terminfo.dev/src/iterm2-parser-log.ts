@@ -460,9 +460,9 @@ export function iterm2ParserTraceReading(
   }
 
   // The log was asked about other commands only: then it has nothing to say here, and the row's own test decides.
-  const asked = look.slots
-  if (!commands.some((body) => asked.some((slot) => slot.body === body))) {
-    return fail("iTerm2's debug log was not asked about this command")
+  const slotByBody = new Map(look.slots.map((slot) => [slot.body, slot]))
+  if (commands.length === 0 || !commands.every((body) => slotByBody.has(body))) {
+    return { unavailable: "iTerm2's debug log was not asked about this command", asked: false }
   }
 
   const knownBelPayload = `${look.known.index};${look.known.sentBel}`
@@ -485,7 +485,6 @@ export function iterm2ParserTraceReading(
     "unsupported",
   )
 
-  const slotByBody = new Map(look.slots.map((slot) => [slot.body, slot]))
   const tracedCommands: TracedCommand[] = commands.map((body) => {
     const slot = slotByBody.get(body)
     if (!slot) return { body }

@@ -23,9 +23,18 @@ import {
   type TermProbeSource,
 } from "@terminfo/probe-defs"
 import { gradeAppSemanticState, withAppSemanticObservation } from "../../probe-defs/src/app-semantic-state.ts"
-import { gradeParserTrace } from "../../probe-defs/src/console-facts.ts"
+import { gradeParserTrace, withConsoleFacts } from "../../probe-defs/src/console-facts.ts"
 import { declaredUntestableResult, isDeclaredUntestable } from "../../probe-defs/src/helpers.ts"
-import type { ProbeDefinition } from "@terminfo/probe-defs"
+import {
+  ALACRITTY_LOG_SWITCH,
+  ITERM2_DEBUG_LOG_PROBES,
+  WARP_LOG_SWITCH,
+  type ProbeDefinition,
+} from "@terminfo/probe-defs"
+import { alacrittyParserTraceReading, type AlacrittyParserLogLook } from "./alacritty-parser-log.ts"
+import { editorParserTraceReading, type EditorParserLogLook } from "./editor-parser-log.ts"
+import { iterm2ParserTraceReading, type ITerm2ParserLogLook } from "./iterm2-parser-log.ts"
+import { warpParserTraceReading, type WarpParserLogLook } from "./warp-parser-log.ts"
 import {
   GHOSTTY_MACOS_DYNAMIC_COLOR_ROWS,
   readHostedGhosttyDynamicColorLog,
@@ -449,5 +458,313 @@ describe("Piece 129 point 4: content/annotations.json xterm.js OSC 10 & 11 accur
         "The browser version of xterm.js answers this question. The headless version we test has no colors to report.",
       )
     }
+  })
+})
+
+describe("Piece 139: rows outside an app's debug-log list keep declared untestable word for word", () => {
+  const untestableOwn = declaredUntestableResult(
+    "Untestable (no setup): OSC 13/14/17/19 colour setup does not work on this app, so this command has nothing to act on.",
+    { colorSetup: false },
+  )
+
+  test("VS Code working log asked only about editing.decsace keeps OSC 117 untestable word for word (and identical without a log)", async () => {
+    expect(EDITOR_LOG_TRACED_PROBES).toContain("editing.decsace")
+    expect(EDITOR_LOG_TRACED_PROBES).not.toContain("extensions.osc117-reset-highlight-bg")
+
+    const nonce = "a1b2c3d4"
+    const base = 70000
+    const fence = (k: number) => ({
+      identifier: base + 1 + k,
+      match: "text" as const,
+      data: `${nonce}-m${k}`,
+      completed: true,
+    })
+    const look: EditorParserLogLook = {
+      app: "VS Code",
+      logSwitch: ["--log", "debug"],
+      logLevel: "debug",
+      logFile: "terminal.log",
+      payloadMatch: "text",
+      known: {
+        nonce,
+        markerBase: base,
+        index: 200,
+        original: "rgb:ffff/0000/d7d7",
+        sentBel: "rgb:11/22/33",
+        afterBel: "rgb:1111/2222/3333",
+        sentSt: "rgb:44/55/66",
+        afterSt: "rgb:4444/5555/6666",
+        restored: "rgb:ffff/0000/d7d7",
+        effect: true,
+      },
+      entries: [
+        fence(0),
+        fence(1),
+        fence(2),
+        { identifier: base, match: "text", data: nonce, completed: true },
+        fence(3),
+        { identifier: base, match: "text", data: nonce, completed: true },
+        fence(4),
+        fence(5),
+        fence(6),
+        fence(7),
+      ],
+      slots: [],
+      csiControls: {
+        known: { body: "CSI 0 m", identifier: "m", params: [0], start: base + 5, end: base + 6 },
+        unknown: { body: "CSI 9999 * z", identifier: "*z", params: [9999], start: base + 6, end: base + 7 },
+      },
+      csiSlots: [{ body: "CSI 2 * x", identifier: "*x", params: [2], start: base + 7, end: base + 8 }],
+      csiSlotEntries: {
+        known: [],
+        unknown: [{ kind: "csi", match: "text", identifier: "*z", params: [9999] }],
+        "CSI 2 * x": [{ kind: "csi", match: "text", identifier: "*x", params: [2] }],
+      },
+    }
+
+    // Confirm the working log genuinely decides its asked row (editing.decsace) and marks the unasked row asked: false.
+    expect(gradeParserTrace(editorParserTraceReading(look, ["CSI 2 * x"])).observation?.outcome).toBe("unsupported")
+    const unaskedReading = editorParserTraceReading(look, ["117"])
+    expect("unavailable" in unaskedReading && unaskedReading.asked).toBe(false)
+
+    const row = withConsoleFacts({
+      id: "extensions.osc117-reset-highlight-bg",
+      term: async () => untestableOwn,
+    } as unknown as ProbeDefinition)
+    const withLog = await row.term!({
+      readParserTrace: async (cmds) => editorParserTraceReading(look, cmds),
+    } as unknown as TermProbeSource)
+    const withoutLog = await row.term!({} as unknown as TermProbeSource)
+    expect(withLog).toEqual(untestableOwn)
+    expect(withoutLog).toEqual(untestableOwn)
+
+    // Contrast: an asked row whose entry is missing from the log (not asked: false) becomes Open.
+    const missingLineLook: EditorParserLogLook = {
+      ...look,
+      csiSlotEntries: { ...look.csiSlotEntries!, "CSI 2 * x": undefined as unknown as [] },
+    }
+    const askedRow = withConsoleFacts({
+      id: "editing.decsace",
+      term: async () => untestableOwn,
+    } as unknown as ProbeDefinition)
+    const askedMissing = await askedRow.term!({
+      readParserTrace: async (cmds) => editorParserTraceReading(missingLineLook, cmds),
+    } as unknown as TermProbeSource)
+    expect(isDeclaredUntestable(askedMissing)).toBe(false)
+    expect(askedMissing.notTested?.noObservable).toContain("lacks CSI 2 * x")
+  })
+
+  test("iTerm2 working log asked only about OSC 176 keeps OSC 117 untestable word for word (and identical without a log)", async () => {
+    expect(ITERM2_DEBUG_LOG_PROBES).toContain("extensions.osc176-app-id")
+    expect(ITERM2_DEBUG_LOG_PROBES).not.toContain("extensions.osc117-reset-highlight-bg")
+
+    const look: ITerm2ParserLogLook = {
+      app: "iTerm2",
+      nonce: "n1",
+      logSwitch: "StartDebugLoggingAutomatically",
+      logFile: "debuglog.txt",
+      startFence: "f0",
+      finalFence: "f6",
+      known: {
+        nonce: "n1",
+        markerBase: 71000,
+        index: 200,
+        original: "rgb:0000/0000/0000",
+        sentBel: "rgb:11/22/33",
+        canonicalBel: "rgb:1111/2222/3333",
+        afterBel: "rgb:1111/2222/3333",
+        sentSt: "rgb:44/55/66",
+        canonicalSt: "rgb:4444/5555/6666",
+        afterSt: "rgb:4444/5555/6666",
+        restored: "rgb:0000/0000/0000",
+        effect: true,
+        belStart: "f0",
+        belEnd: "f1",
+        stStart: "f1",
+        stEnd: "f2",
+      },
+      unknownSlot: {
+        id: 71000,
+        payload: "n1-unknown",
+        belStart: "f2",
+        belEnd: "f3",
+        stStart: "f3",
+        stEnd: "f4",
+      },
+      slots: [
+        { body: "176;terminfo-test", payload: "terminfo-test", belStart: "f4", belEnd: "f5", stStart: "f5", stEnd: "f6" },
+      ],
+      entries: [
+        { type: "VT100_NOTSUPPORT", payload: "f0" },
+        { type: "XTERMCC_SET_RGB", payload: "200;rgb:11/22/33" },
+        { type: "VT100_NOTSUPPORT", payload: "f1" },
+        { type: "XTERMCC_SET_RGB", payload: "200;rgb:44/55/66" },
+        { type: "VT100_NOTSUPPORT", payload: "f2" },
+        { type: "VT100_NOTSUPPORT", payload: "n1-unknown" },
+        { type: "VT100_NOTSUPPORT", payload: "f3" },
+        { type: "VT100_NOTSUPPORT", payload: "n1-unknown" },
+        { type: "VT100_NOTSUPPORT", payload: "f4" },
+        { type: "VT100_NOTSUPPORT", payload: "terminfo-test" },
+        { type: "VT100_NOTSUPPORT", payload: "f5" },
+        { type: "VT100_NOTSUPPORT", payload: "terminfo-test" },
+        { type: "VT100_NOTSUPPORT", payload: "f6" },
+      ],
+    }
+
+    expect(gradeParserTrace(iterm2ParserTraceReading(look, ["176;terminfo-test"])).observation?.outcome).toBe(
+      "unsupported",
+    )
+    const unaskedReading = iterm2ParserTraceReading(look, ["117"])
+    expect("unavailable" in unaskedReading && unaskedReading.asked).toBe(false)
+
+    const row = withConsoleFacts({
+      id: "extensions.osc117-reset-highlight-bg",
+      term: async () => untestableOwn,
+    } as unknown as ProbeDefinition)
+    const withLog = await row.term!({
+      readParserTrace: async (cmds) => iterm2ParserTraceReading(look, cmds),
+    } as unknown as TermProbeSource)
+    const withoutLog = await row.term!({} as unknown as TermProbeSource)
+    expect(withLog).toEqual(untestableOwn)
+    expect(withoutLog).toEqual(untestableOwn)
+  })
+
+  test("Warp working log asked only about OSC 176 keeps OSC 117 untestable word for word (and identical without a log)", async () => {
+    expect(WARP_DEBUG_LOG_PROBES).toContain("extensions.osc176-app-id")
+    expect(WARP_DEBUG_LOG_PROBES).not.toContain("extensions.osc117-reset-highlight-bg")
+
+    const f = (k: number) => ({ id: 72001 + k, label: `w-m${k}` })
+    const fe = (k: number) => ({ kind: "unhandled" as const, params: [String(72001 + k), `w-m${k}`] })
+    const look: WarpParserLogLook = {
+      app: "Warp",
+      nonce: "w",
+      logSwitch: WARP_LOG_SWITCH,
+      logFile: "stderr",
+      positionAnswersOk: true,
+      startFence: f(0),
+      finalFence: f(10),
+      controls: {
+        osc133A: { body: "133;A", params: ["133", "A"], belStart: f(0), belEnd: f(1), stStart: f(1), stEnd: f(2) },
+        osc2: {
+          belBody: "2;bel",
+          belParams: ["2", "bel"],
+          stBody: "2;st",
+          stParams: ["2", "st"],
+          belStart: f(2),
+          belEnd: f(3),
+          stStart: f(3),
+          stEnd: f(4),
+        },
+        osc133Z: { body: "133;Z", params: ["133", "Z"], belStart: f(4), belEnd: f(5), stStart: f(5), stEnd: f(6) },
+        osc7999: { body: "7999", params: ["7999"], belStart: f(6), belEnd: f(7), stStart: f(7), stEnd: f(8) },
+      },
+      slots: [
+        {
+          body: "176;terminfo-test",
+          params: ["176", "terminfo-test"],
+          belStart: f(8),
+          belEnd: f(9),
+          stStart: f(9),
+          stEnd: f(10),
+        },
+      ],
+      entries: [
+        fe(0),
+        { kind: "prompt-marker", marker: "StartPrompt { kind: Initial }" },
+        fe(1),
+        { kind: "prompt-marker", marker: "StartPrompt { kind: Initial }" },
+        fe(2),
+        fe(3),
+        fe(4),
+        { kind: "unhandled", params: ["133", "Z"] },
+        fe(5),
+        { kind: "unhandled", params: ["133", "Z"] },
+        fe(6),
+        { kind: "unhandled", params: ["7999"] },
+        fe(7),
+        { kind: "unhandled", params: ["7999"] },
+        fe(8),
+        { kind: "unhandled", params: ["176", "terminfo-test"] },
+        fe(9),
+        { kind: "unhandled", params: ["176", "terminfo-test"] },
+        fe(10),
+      ],
+    }
+
+    expect(gradeParserTrace(warpParserTraceReading(look, ["176;terminfo-test"])).observation?.outcome).toBe(
+      "unsupported",
+    )
+    const unaskedReading = warpParserTraceReading(look, ["117"])
+    expect("unavailable" in unaskedReading && unaskedReading.asked).toBe(false)
+
+    const row = withConsoleFacts({
+      id: "extensions.osc117-reset-highlight-bg",
+      term: async () => untestableOwn,
+    } as unknown as ProbeDefinition)
+    const withLog = await row.term!({
+      readParserTrace: async (cmds) => warpParserTraceReading(look, cmds),
+    } as unknown as TermProbeSource)
+    const withoutLog = await row.term!({} as unknown as TermProbeSource)
+    expect(withLog).toEqual(untestableOwn)
+    expect(withoutLog).toEqual(untestableOwn)
+  })
+
+  test("Alacritty working log asked only about OSC 113 keeps editing.decsace untestable word for word (and identical without a log)", async () => {
+    expect(ALACRITTY_MACOS_DEBUG_LOG_PROBES).toContain("extensions.osc113-reset-pointer-fg")
+    expect(ALACRITTY_MACOS_DEBUG_LOG_PROBES).not.toContain("editing.decsace")
+
+    const f = (k: number) => ({ id: 73001 + k, label: `a-m${k}` })
+    const fe = (k: number) => ({ kind: "unhandled" as const, params: [String(73001 + k), `a-m${k}`] })
+    const look: AlacrittyParserLogLook = {
+      app: "Alacritty",
+      nonce: "a",
+      logSwitch: ALACRITTY_LOG_SWITCH,
+      logFile: "stdout",
+      positionAnswersOk: true,
+      startFence: f(0),
+      finalFence: f(6),
+      controls: {
+        osc2: {
+          belBody: "2;bel",
+          belParams: ["2", "bel"],
+          stBody: "2;st",
+          stParams: ["2", "st"],
+          belStart: f(0),
+          belEnd: f(1),
+          stStart: f(1),
+          stEnd: f(2),
+        },
+        osc7999: { body: "7999", params: ["7999"], belStart: f(2), belEnd: f(3), stStart: f(3), stEnd: f(4) },
+      },
+      slots: [{ body: "113", params: ["113"], belStart: f(4), belEnd: f(5), stStart: f(5), stEnd: f(6) }],
+      entries: [
+        fe(0),
+        fe(1),
+        fe(2),
+        { kind: "unhandled", params: ["7999"] },
+        fe(3),
+        { kind: "unhandled", params: ["7999"] },
+        fe(4),
+        { kind: "unhandled", params: ["113"] },
+        fe(5),
+        { kind: "unhandled", params: ["113"] },
+        fe(6),
+      ],
+    }
+
+    expect(gradeParserTrace(alacrittyParserTraceReading(look, ["113"])).observation?.outcome).toBe("unsupported")
+    const unaskedReading = alacrittyParserTraceReading(look, ["CSI 2 * x"])
+    expect("unavailable" in unaskedReading && unaskedReading.asked).toBe(false)
+
+    const row = withConsoleFacts({
+      id: "editing.decsace",
+      term: async () => untestableOwn,
+    } as unknown as ProbeDefinition)
+    const withLog = await row.term!({
+      readParserTrace: async (cmds) => alacrittyParserTraceReading(look, cmds),
+    } as unknown as TermProbeSource)
+    const withoutLog = await row.term!({} as unknown as TermProbeSource)
+    expect(withLog).toEqual(untestableOwn)
+    expect(withoutLog).toEqual(untestableOwn)
   })
 })

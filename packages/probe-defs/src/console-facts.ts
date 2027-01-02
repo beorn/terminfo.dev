@@ -371,10 +371,14 @@ export function withConsoleFacts(definition: ProbeDefinition): ProbeDefinition {
       const { reading, traced, notHandled } = await trace()
       if (!notHandled) {
         if (supported) return own
-        // Keep "can't be tested" when the log was readable, controls were good, and the command was
-        // shown as handled; become Open only when the log couldn't be read, a control is missing/failed,
-        // or the command itself is missing from the trace (#34529 Piece 139).
-        if (isDeclaredUntestable(own)) return traceShowedCommandHandled(reading) ? own : traced
+        // Keep "can't be tested" when this app's log wasn't asked about this row, or when the log was
+        // readable, controls were good, and the command was shown as handled; become Open only when the
+        // log was asked and couldn't be read, a control is missing/failed, or the command is missing
+        // from the trace (#34529 Piece 139).
+        if (isDeclaredUntestable(own)) {
+          if ("unavailable" in reading && reading.asked === false) return own
+          return traceShowedCommandHandled(reading) ? own : traced
+        }
         return "unavailable" in reading ? own : keepOwnOpenWithTrace(own, traced)
       }
       const reporter = "unavailable" in reading ? "the console" : (reading.source ?? "the console")

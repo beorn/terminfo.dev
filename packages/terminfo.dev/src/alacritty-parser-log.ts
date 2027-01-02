@@ -528,7 +528,7 @@ export function alacrittyParserTraceReading(
 
   const slotByBody = new Map(look.slots.map((slot) => [slot.body, slot]))
   if (commands.length === 0 || !commands.every((body) => slotByBody.has(body))) {
-    return fail("Alacritty's debug log was not asked about this command")
+    return { unavailable: "Alacritty's debug log was not asked about this command", asked: false }
   }
 
   const osc2Bel = observeSlotVerdict(

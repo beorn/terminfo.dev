@@ -2934,7 +2934,11 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   },
                 }).catch((error: unknown) => ({ steps: {}, note: String(error) }))
                 draft.rawReplies["collector.consoleTrace"] = JSON.stringify(look)
-                readParserTrace = async (commands) => parserTraceReading(look, commands)
+                const tracedSet = new Set(traced)
+                readParserTrace = async (commands) =>
+                  commands.length === 0 || !commands.every((body) => tracedSet.has(body))
+                    ? { unavailable: "the console's trace was not asked about this command", asked: false }
+                    : parserTraceReading(look, commands)
                 checkpoint()
               } else if (options.ids && editorTraced.length > 0 && terminal.os === "macos" && editorAppId) {
                 const { editorDisplayName, editorParserTraceReading, lookAtEditorParserLog } =
@@ -2969,7 +2973,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   note: String(error),
                 }))
                 draft.rawReplies["collector.editorParserLog"] = JSON.stringify(look)
-                readParserTrace = async (commands) => editorParserTraceReading(look, commands)
+                const editorTracedSet = new Set(editorTraced)
+                readParserTrace = async (commands) =>
+                  commands.length === 0 || !commands.every((body) => editorTracedSet.has(body))
+                    ? {
+                        unavailable: `no parser log from ${editorDisplayName(editorAppId)}: this command was not sent`,
+                        asked: false,
+                      }
+                    : editorParserTraceReading(look, commands)
                 checkpoint()
               } else if (options.ids && iterm2Traced.length > 0 && terminal.os === "macos") {
                 const { iterm2ParserTraceReading } = await import("./iterm2-parser-log.ts")
@@ -2998,11 +3009,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   }
                 }
                 draft.rawReplies["collector.iterm2ParserLog"] = JSON.stringify(look)
+                const iterm2TracedSet = new Set(iterm2Traced)
                 readParserTrace = async (commands) =>
-                  iterm2ParserTraceReading(look, commands, {
-                    nonce: expectedNonce,
-                    ...(terminal.version && { appVersion: terminal.version }),
-                  })
+                  commands.length === 0 || !commands.every((body) => iterm2TracedSet.has(body))
+                    ? { unavailable: "iTerm2's debug log was not asked about this command", asked: false }
+                    : iterm2ParserTraceReading(look, commands, {
+                        nonce: expectedNonce,
+                        ...(terminal.version && { appVersion: terminal.version }),
+                      })
                 checkpoint()
               } else if (options.ids && warpTraced.length > 0 && terminal.os === "macos") {
                 const { lookAtWarpParserLog, warpParserTraceReading, WarpLogLeftBehind } =
@@ -3031,7 +3045,11 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   }
                 })
                 draft.rawReplies["collector.warpParserLog"] = JSON.stringify(look)
-                readParserTrace = async (commands) => warpParserTraceReading(look, commands, { nonce: expectedNonce })
+                const warpTracedSet = new Set(warpTraced)
+                readParserTrace = async (commands) =>
+                  commands.length === 0 || !commands.every((body) => warpTracedSet.has(body))
+                    ? { unavailable: "Warp's debug log was not asked about this command", asked: false }
+                    : warpParserTraceReading(look, commands, { nonce: expectedNonce })
                 checkpoint()
               } else if (options.ids && alacrittyTraced.length > 0 && terminal.os === "macos") {
                 const { lookAtAlacrittyParserLog, alacrittyParserTraceReading, AlacrittyLogLeftBehind } =
@@ -3060,8 +3078,11 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   }
                 })
                 draft.rawReplies["collector.alacrittyParserLog"] = JSON.stringify(look)
+                const alacrittyTracedSet = new Set(alacrittyTraced)
                 readParserTrace = async (commands) =>
-                  alacrittyParserTraceReading(look, commands, { nonce: expectedNonce })
+                  commands.length === 0 || !commands.every((body) => alacrittyTracedSet.has(body))
+                    ? { unavailable: "Alacritty's debug log was not asked about this command", asked: false }
+                    : alacrittyParserTraceReading(look, commands, { nonce: expectedNonce })
                 checkpoint()
               }
               let readCmuxNotifications: TermProbeSource["readCmuxNotifications"]

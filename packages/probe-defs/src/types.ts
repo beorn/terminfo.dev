@@ -2203,7 +2203,11 @@ export type TracedCommand = {
 
 /** What a terminal's own parser trace or log reported about a row's commands and its two controls (#34529). */
 export type ParserTraceReading =
-  | { readonly unavailable: string }
+  | {
+      readonly unavailable: string
+      /** Explicitly `false` when this app's log was never asked about this row's commands (#34529 Piece 139). */
+      readonly asked?: false
+    }
   | {
       /** Human-facing name of the traced terminal ("VS Code", "Cursor"); absent for the classic Windows console. */
       readonly source?: string
