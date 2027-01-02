@@ -150,8 +150,9 @@ describe("Piece 127 controlled Kitty-log multiplexer rows (#34529 Items 1, 3, 5)
       ["screen", "extensions.osc112-reset-cursor"],
       ["screen", "extensions.osc30001-color-stack-push"],
       ["screen", "extensions.osc30101-color-stack-pop"],
-      // Item 5: Screen-only Kitty graphics transmit
+      // Item 5: Screen and tmux Kitty graphics transmit
       ["screen", "extensions.kitty-graphics.transmit"],
+      ["tmux", "extensions.kitty-graphics.transmit"],
       // Item 3: Zellij 112
       ["zellij", "extensions.osc112-reset-cursor"],
       // Item 3: OSC 117 and 119 on all four muxes
@@ -281,7 +282,6 @@ describe("Piece 127 controlled Kitty-log multiplexer rows (#34529 Items 1, 3, 5)
       ["tmux", "extensions.osc112-reset-cursor"],
       ["tmux", "extensions.osc30001-color-stack-push"],
       ["tmux", "extensions.osc30101-color-stack-pop"],
-      ["tmux", "extensions.kitty-graphics.transmit"],
       ["zellij", "extensions.osc104-reset-palette"],
       ["zellij", "extensions.osc110-reset-fg"],
       ["zellij", "extensions.osc30001-color-stack-push"],

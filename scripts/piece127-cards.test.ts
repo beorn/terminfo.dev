@@ -276,11 +276,11 @@ describe("Piece 127 controlled Kitty-log cards, derived Kitty graphics, and SET_
     }
   })
 
-  it("Item 3 (C1 & C15): SET_TITLES_ON includes osc1-icon, osc117, osc119 and excludes osc0-icon-title and kitty-graphics.transmit", () => {
+  it("Item 3 & 5 (C1, C2, C15): SET_TITLES_ON includes osc1-icon, osc117, osc119, kitty-graphics.transmit and excludes osc0-icon-title", () => {
     expect(SET_TITLES_ON.featureIds).toContain("extensions.osc1-icon")
     expect(SET_TITLES_ON.featureIds).toContain("extensions.osc117-reset-highlight-bg")
     expect(SET_TITLES_ON.featureIds).toContain("extensions.osc119-reset-highlight-fg")
+    expect(SET_TITLES_ON.featureIds).toContain("extensions.kitty-graphics.transmit")
     expect(SET_TITLES_ON.featureIds).not.toContain("extensions.osc0-icon-title")
-    expect(SET_TITLES_ON.featureIds).not.toContain("extensions.kitty-graphics.transmit")
   })
 })

@@ -240,6 +240,7 @@ export const declarations: readonly AppSemanticCapability[] = [
         "modes.decsclm",
         "extensions.osc117-reset-highlight-bg",
         "extensions.osc119-reset-highlight-fg",
+        "extensions.kitty-graphics.transmit",
       ],
     })),
     {

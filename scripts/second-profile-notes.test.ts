@@ -331,6 +331,7 @@ test("tmux's set-titles profile also decides the five results read from the oute
       "extensions.osc1-icon",
       "extensions.osc117-reset-highlight-bg",
       "extensions.osc119-reset-highlight-fg",
+      "extensions.kitty-graphics.transmit",
       ...Object.keys(MUX_OUTER_ROWS),
       ...Object.keys(MUX_OUTER_LOG_ROWS),
     ].sort(),

@@ -1018,8 +1018,8 @@ export const MUX_CONTROLLED_KITTY_LOG_ROWS: Readonly<Record<string, MuxControlle
     branch: "kitty-graphics-transmit-mux-outer-command",
     label: "Kitty graphics transmit",
     write: "\u001b_Ga=t,f=24,s=1,v=1,t=d,I=31;AAAA\u001b\\",
-    muxes: ["screen"],
-    dropped: "Screen neither uses Kitty graphics transmit nor passes it on",
+    muxes: ["screen", "tmux"],
+    dropped: "The multiplexer neither uses Kitty graphics transmit nor passes it on",
   },
 }
 
