@@ -139,13 +139,17 @@ const DECIDABLE_NO_PROBES = [
   "extensions.osc440-audio",
   "extensions.osc555-flash",
   "extensions.osc5522-clipboard",
+  // #34529 Piece 128 B2: Warp osc_dispatch has no arm for 176, 3008, or 666.
+  "extensions.osc176-app-id",
+  "extensions.osc3008-context",
+  "extensions.osc666-termprop",
 ] as const
 
 const PROMPT_MARKER_OPEN_PROBES = ["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-p"] as const
 
 describe("Warp ANSI debug-log parsing and privacy", () => {
-  test("WARP_DEBUG_LOG_PROBES covers the 13 No rows + 3 prompt-marker rows and excludes OSC 7", () => {
-    expect(WARP_DEBUG_LOG_PROBES).toHaveLength(16)
+  test("WARP_DEBUG_LOG_PROBES covers the 16 No rows + 3 prompt-marker rows and excludes OSC 7", () => {
+    expect(WARP_DEBUG_LOG_PROBES).toHaveLength(19)
     for (const id of [...DECIDABLE_NO_PROBES, ...PROMPT_MARKER_OPEN_PROBES]) {
       expect(WARP_DEBUG_LOG_PROBES).toContain(id)
     }

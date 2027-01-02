@@ -1153,31 +1153,9 @@ export const declarations: readonly AppSemanticCapability[] = [
       build: "iTerm2 3.7.10, executable SHA-256 cd9f91eb8c5322a37f2a5f72d19f4aeffa7ef263175a2d126ef1a27ffa29f883",
     },
   })),
-  // #34529 Piece 45 point 8 (@cpo/term Dec 31): Warp v0.2026.12.09.08.19.stable_01 on macOS (closed-source;
-  // executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256
-  // 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94) has no observable surface for OSC 176,
-  // 3008 or 666: no terminal reply, no window change, no default-launch parser log, write-only launch YAML,
-  // and warpctrl (warpdotdev/warp #12327, specs/warp-control-cli/PRODUCT.md) is off by default on Stable with
-  // no app-id, context or termprop read among its 84 default-authorized actions.
-  ...(
-    [
-      ["extensions.osc176-app-id", "an application id (OSC 176)"],
-      ["extensions.osc3008-context", "a systemd context (OSC 3008)"],
-      ["extensions.osc666-termprop", "a terminal property (OSC 666)"],
-    ] as const
-  ).map(([featureId, what]) => ({
-    kind: "term" as const,
-    id: "warp",
-    version: "v0.2026.12.09.08.19.stable_01",
-    os: "macos",
-    featureId,
-    reason: `Untestable (no way): Warp v0.2026.12.09.08.19.stable_01 on macOS (Warp.dmg SHA-256 727a73297312) offers no way to read back ${what}. It gives no reply, changes nothing on screen, writes no default parser log, and its launch config is write-only while warpctrl is off by default with no read for this state.`,
-    reviewed: {
-      on: "2026-12-31",
-      build:
-        "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
-    },
-  })),
+  // #34529 Piece 128 B2: Warp v0.2026.12.09.08.19.stable_01 runs with RUST_LOG=warp_terminal::model::ansi=debug
+  // (Piece 62, WARP_DEBUG_LOG_PROBES), so stale Piece 45 "writes no default parser log" declarations for OSC 176,
+  // 3008, and 666 are removed and those three rows are measured through Warp's debug log instead.
   // #34529 Piece 97 Part B (@cpo/term Dec 31): Warp v0.2026.12.09.08.19.stable_01 on macOS (executable SHA-256
   // db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256
   // 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94; no release tag in warpdotdev/warp — checked
@@ -1217,18 +1195,27 @@ export const declarations: readonly AppSemanticCapability[] = [
         "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
     },
   })),
-  // #34529 Piece 45 point 9b (@cpo/term 7b5e5958, 2026-12-31): five macOS notification rows where the app
+  // #34529 Piece 128 B13: iTerm2 3.7.10 ships with KEY_BOOKMARK_USER_NOTIFICATIONS = @NO (profile notifications off
+  // by default) before macOS UNUserNotificationCenter.requestAuthorization is reached; name both causes.
+  {
+    kind: "term" as const,
+    id: "iterm2",
+    version: "3.7.10",
+    os: "macos",
+    featureId: "extensions.notifications",
+    reason:
+      "Untestable (no setup): iTerm2 ships with profile notifications turned off by default, and macOS also asks the person before an app may show notifications. Our test uses default settings and never presses Allow.",
+    reviewed: {
+      on: "2027-01-02",
+      build: "iTerm2 3.7.10, executable SHA-256 cd9f91eb8c5322a37f2a5f72d19f4aeffa7ef263175a2d126ef1a27ffa29f883",
+    },
+  },
+  // #34529 Piece 45 point 9b (@cpo/term 7b5e5958, 2026-12-31): four macOS notification rows where the app
   // cannot post a system notification until a person presses Allow at macOS's prompt.
   // iTerm2 3.7.10 OSC 777 is measured instead via iTerm2's debug log (ITERM2_DEBUG_LOG_PROBES: VT100XtermParser.m:301-355
   // has no 777 branch -> VT100_NOTSUPPORT). VS Code and Cursor OSC 9 stay open per Piece 38 C.
   ...(
     [
-      [
-        "iterm2",
-        "3.7.10",
-        ["extensions.notifications"] as const,
-        "iTerm2 3.7.10, executable SHA-256 cd9f91eb8c5322a37f2a5f72d19f4aeffa7ef263175a2d126ef1a27ffa29f883",
-      ],
       [
         "terminal-app",
         "2.15",

@@ -1541,6 +1541,14 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     step: /^ESC \[ \?1047 h/,
   },
   {
+    test: "extensions.osc9-progress",
+    kind: "lib",
+    check: /updates progress state instead of appending plain notifications/,
+    on: "no",
+    expected: "The progress is recorded",
+    no: "The library stores OSC 9;4 as a plain notification instead of a progress bar",
+  },
+  {
     test: "modes.application-keypad",
     kind: "lib",
     check: /^NumpadAdd yields /,

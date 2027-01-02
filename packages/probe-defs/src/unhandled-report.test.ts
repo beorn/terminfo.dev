@@ -116,12 +116,12 @@ test.each([
 })
 
 // A rejected target cannot stand in for rejection of its prerequisite.
+// (#34529 Piece 128 C7/C8: modes.alt-screen.exit (?1049l) and sgr.selective-reset.italic (23m) now grade Unsupported
+// directly when the target itself is reported unhandled alongside a working control + canary.)
 test.each([
   ["erase.el-with-attrs", "42m", "0K"],
   ["device.xtwinops-22", "osc2", "22;0t"],
   ["device.xtwinops-23", "osc2", "23;0t"],
-  ["modes.alt-screen.exit", "?1049h", "?1049l"],
-  ["sgr.selective-reset.italic", "3m", "23m"],
 ])("%s needs its own setup rejection for Untestable", (id, setup, target) => {
   const definition = ALL_PROBES.find((entry) => entry.id === id)!
   for (const spec of [
@@ -144,6 +144,28 @@ test.each([
       ...(result.criterionBranch ? { criterionBranch: result.criterionBranch } : {}),
     })
     expect(recorded.status).toBe("probe-todo")
+  }
+})
+
+test.each([
+  ["modes.alt-screen.exit", "?1049h", "?1049l"],
+  ["sgr.selective-reset.italic", "3m", "23m"],
+])("%s grades Unsupported when its own target is reported unhandled, and stays Open without control", (id, setup, target) => {
+  const definition = ALL_PROBES.find((entry) => entry.id === id)!
+  const direct = reportingSource({ records: [recordsCsi(target)], titleApplies: false })
+  Object.assign(direct, { backendName: "vt100" })
+  expect(definition.lib!(direct).observation).toMatchObject({ outcome: "unsupported", assertionType: "buffer_state" })
+
+  for (const spec of [
+    { records: [recordsCsi(setup)], boldApplies: false },
+    { records: [recordsCsi(setup), recordsCsi("1m")] },
+    { records: [] },
+  ]) {
+    const source = reportingSource({ ...spec, titleApplies: false })
+    Object.assign(source, { backendName: "vt100" })
+    const result = definition.lib!(source)
+    expect(isDeclaredUntestable(result)).toBe(false)
+    expect(result.observation?.outcome).not.toBe("unsupported")
   }
 })
 

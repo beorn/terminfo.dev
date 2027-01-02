@@ -40,6 +40,11 @@ export const TRACED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   // Kitty OSC 5522 MIME-list query (base64 "."): asks only for available MIME types, writes nothing to the clipboard.
   "extensions.osc5522-clipboard": ["5522;type=read;Lg=="],
   "extensions.osc111-reset-bg": ["111"],
+  // #34529 Piece 128 C4: classic conhost emits ETW StateMachine_Sequence_FAIL for unknown OSC 113/114/117/119.
+  "extensions.osc113-reset-pointer-fg": ["113"],
+  "extensions.osc114-reset-pointer-bg": ["114"],
+  "extensions.osc117-reset-highlight-bg": ["117"],
+  "extensions.osc119-reset-highlight-fg": ["119"],
   "extensions.osc176-app-id": ["176;terminfo-test"],
   "extensions.osc440-audio": ["440;bell.wav"],
   "extensions.osc555-flash": ["555"],
@@ -100,6 +105,10 @@ export const WARP_DEBUG_LOG_PROBES: readonly string[] = [
   "extensions.osc440-audio",
   "extensions.osc555-flash",
   "extensions.osc5522-clipboard",
+  // #34529 Piece 128 B2: Warp's osc_dispatch has no arm for 176, 3008, or 666 (hits _ => unhandled).
+  "extensions.osc176-app-id",
+  "extensions.osc3008-context",
+  "extensions.osc666-termprop",
 ]
 
 /**

@@ -2639,7 +2639,13 @@ async function colorSetupAppCapture(
       },
       true,
     )
-    if (setup?.observation?.outcome === "unsupported") {
+    // #34529 Piece 128 B4 (Warp OSC 104): colourOnlyMismatch returns outcome "unsupported" even when after !== seed
+    // ("the target paints a third colour, matching neither the seed nor the expected frame"). A distinct third colour
+    // proves OSC 4/10/11 DID change the painted sample, so never claim the set was ignored.
+    const thirdColourChange =
+      setup?.observation?.outcome === "unsupported" &&
+      (setup.observation.note ?? "").includes("the target paints a third colour")
+    if (setup?.observation?.outcome === "unsupported" && !thirdColourChange) {
       // The made-up OSC control stayed stable and the SGR reference painted distinctly, so the painted cells
       // prove the set was ignored: this run has no colour change for the reset to undo.
       textColourSet = false
@@ -2650,6 +2656,7 @@ async function colorSetupAppCapture(
     // branch below rather than failing the run as probe-invalid.
     const setterChanged =
       setup?.observation?.outcome === "supported" ||
+      thirdColourChange ||
       (setup?.observation?.outcome === "inconclusive" && (setup.observation.note ?? "").includes(THIRD_DISTINCT_FRAME))
     if (!setterChanged) return setup ?? fallback
     const before = regionDigests(control).seed
@@ -2897,9 +2904,35 @@ async function cursorColorSetupAppCapture(
         },
       }
     }
-    if (target.regionDigest === before) {
-      // Every visible-cursor control passed and OSC 12 still left the cursor cell unchanged: nothing to reset.
-      return colourSetIgnoredResult(JSON.stringify(state), false)
+    let activeTarget = target
+    let activeFrames = frames
+    if (activeTarget.regionDigest === before) {
+      // #34529 Piece 128 B5 (conhost OSC 112): if the cursor already had #123456 before this test started, try a
+      // distinct second RGB (#c04020) before concluding that OSC 12 cannot change the cursor colour.
+      ctx.write("\x1b]12;rgb:c0/40/20\x07")
+      const fallbackTarget = await capture("colour set (second colour)", "target")
+      activeFrames = [...frames, fallbackTarget.frame]
+      const fallbackState = { ...state, frames: activeFrames }
+      const fallbackCropped = cropPositionRefusal({
+        id,
+        compared: activeFrames.map((frame) => ({
+          role: frame.label,
+          rectangle: frame.regionRectangle,
+          ...(frame.kind === "text-cells" || frame.cellCrop === undefined ? {} : { crop: frame.cellCrop }),
+        })),
+        response: JSON.stringify(fallbackState),
+        frames: activeFrames,
+        screenshotRef: fallbackTarget.frame.ref,
+      })
+      if (fallbackCropped) return fallbackCropped
+      if (!fallbackTarget.frame.regionRectangle) {
+        return notTestedResult("Cursor-colour capture lacks registered crop rectangles", fallbackState)
+      }
+      if (fallbackTarget.regionDigest === before) {
+        // Every visible-cursor control passed and both OSC 12 colours left the cursor cell unchanged: nothing to reset.
+        return colourSetIgnoredResult(JSON.stringify(fallbackState), false)
+      }
+      activeTarget = fallbackTarget
     }
     // 33102: the reset is written before the read that judges it. Written only in cleanup, every app that DID
     // colour its cursor stopped at "restoration remains unmeasured" with the changed frame already in hand.
@@ -2917,10 +2950,14 @@ async function cursorColorSetupAppCapture(
       takeReset("reset after OSC 112 second"),
     )
     if (reset.refusal) return reset.refusal
-    const afterReset = { ...state, reset: { stability: reset.stability, digest: reset.second.regionDigest } }
+    const afterReset = {
+      ...state,
+      frames: activeFrames,
+      reset: { stability: reset.stability, digest: reset.second.regionDigest },
+    }
     // 33442: the reset reads are compared with `before`, so they must have been cropped from the same cells as the
     // pre-colour frames. A digest taken over another screen position is not the same measurement, whatever it says.
-    const comparedFrames = [...frames, ...resetReads.map((entry) => entry.frame)]
+    const comparedFrames = [...activeFrames, ...resetReads.map((entry) => entry.frame)]
     const resetCropped = cropPositionRefusal({
       id,
       compared: comparedFrames.map((frame) => ({
@@ -2930,7 +2967,7 @@ async function cursorColorSetupAppCapture(
       })),
       response: JSON.stringify(afterReset),
       frames: comparedFrames,
-      screenshotRef: target.frame.ref,
+      screenshotRef: activeTarget.frame.ref,
     })
     if (resetCropped) return resetCropped
     if (comparedFrames.some((frame) => !frame.regionRectangle)) {
@@ -2940,12 +2977,12 @@ async function cursorColorSetupAppCapture(
       const kept = resetPictureResult(
         ctx,
         112,
-        { before, set: target.regionDigest, after: reset.second.regionDigest },
-        { set: laterTextIn(target.frame), after: laterTextIn(reset.second.frame) },
+        { before, set: activeTarget.regionDigest, after: reset.second.regionDigest },
+        { set: laterTextIn(activeTarget.frame), after: laterTextIn(reset.second.frame) },
         {
           response: JSON.stringify(afterReset),
-          screenshotRef: target.frame.ref,
-          frames: [...frames, ...resetReads.map((entry) => entry.frame)],
+          screenshotRef: activeTarget.frame.ref,
+          frames: [...activeFrames, ...resetReads.map((entry) => entry.frame)],
         },
       )
       if (kept) return kept
@@ -2974,8 +3011,8 @@ async function cursorColorSetupAppCapture(
         assertionType: "screenshot" as const,
         // The primary names the frame this row decided on: the changed cursor cell. The reset reads
         // are the control that proves it returned, and a screenshot row's primary is never a control.
-        screenshotRef: target.frame.ref,
-        frames: [...frames, ...resetReads.map((entry) => entry.frame)],
+        screenshotRef: activeTarget.frame.ref,
+        frames: [...activeFrames, ...resetReads.map((entry) => entry.frame)],
         note,
       },
     }
@@ -5109,7 +5146,9 @@ function osc720ScrollProbe(): ProbeDefinition["lib"] {
           "Product viewport declared absent but scroll control is present",
         )
       }
-      return productViewportAbsenceResult(ctx, declared.reason, state)
+      // #34529 Piece 128 C10: libvterm and wezterm report OSC 720 as unhandled alongside working OSC 2 + canary;
+      // check that direct refusal before declaring Untestable on missing viewport.
+      return unhandledOscReportResult(ctx, "\x1b]720;1\x07", productViewportAbsenceResult(ctx, declared.reason, state))
     }
     feedScrollbackHistory(ctx)
     const before = ctx.getScrollback()
@@ -12160,6 +12199,33 @@ const extensionDefinitions: ProbeDefinition[] = [
         // Without a progress reader, feed the ConEmu form only; consumption alone does not measure progress.
         const readProgress = ctx.getProgress
         if (!readProgress) {
+          // #34529 Piece 128 B8: vterm.js routes every OSC 9 payload (including ConEmu 9;4;...) verbatim into
+          // getNotifications() instead of handling progress state; verify with a plain notification control first.
+          if (ctx.getNotifications) {
+            const before = [...ctx.getNotifications()]
+            const controlMessage = "terminfo-progress-control"
+            ctx.feed(`\x1b]9;${controlMessage}\x07`)
+            const afterControl = [...ctx.getNotifications()]
+            if (afterControl.length === before.length + 1 && afterControl.at(-1) === controlMessage) {
+              ctx.feed("\x1b]9;4;1;50\x07")
+              const afterSet = [...ctx.getNotifications()]
+              ctx.feed("\x1b]9;4;0\x07")
+              const afterClear = [...ctx.getNotifications()]
+              if (
+                afterSet.length === afterControl.length + 1 &&
+                afterSet.at(-1) === "4;1;50" &&
+                afterClear.length === afterSet.length + 1 &&
+                afterClear.at(-1) === "4;0"
+              ) {
+                return parserStateResult(
+                  false,
+                  "OSC 9;4 updates progress state instead of appending plain notifications",
+                  { before, afterControl, afterSet, afterClear },
+                  "OSC 9;4 progress commands were stored verbatim as plain OSC 9 notifications instead of progress state",
+                )
+              }
+            }
+          }
           const sequence = "\x1b]9;4;1;50\x07"
           const before = ctx.backendName === "alacritty" ? reportBeforeTarget(ctx) : undefined
           return unhandledOscReportResult(ctx, sequence, noSamePathControl(sequence)(ctx), before)
@@ -13107,6 +13173,9 @@ const VT100_RUST_D2_NEGATIVES: Readonly<Record<string, Parameters<typeof unhandl
       { kind: "csi", code: ">4;2m" },
     ],
   },
+  // #34529 Piece 128 C9 & C16: vt100-rust reports >4;2m and >4;3m unhandled; alacritty reports >4;3m unhandled.
+  "input.modify-other-keys": { feed: "\u001b[>4;2m", code: { kind: "csi", code: ">4;2m" } },
+  "input.modify-other-keys-3": { feed: "\u001b[>4;3m", code: { kind: "csi", code: ">4;3m" } },
   "input.pixel-mouse": { feed: "\u001b[?1016h", code: { kind: "csi", code: "?1016h" } },
   "input.urxvt-mouse": { feed: "\u001b[?1015h", code: { kind: "csi", code: "?1015h" } },
   "input.kitty-click-events": { feed: "\u001b]133;A;click_events=1\u0007", code: { kind: "osc", code: "133" } },
@@ -13423,8 +13492,6 @@ const VT100_RUST_0181_D2_DECLARATIONS: Readonly<Record<string, string>> = {
 const VTERM_D2_DECLARATIONS: Readonly<Record<string, string>> = {
   "modes.decsscls":
     "vterm.js exposes Screen, Snapshot and TerminalModes, but no public DECSSCLS scroll-speed state, getter or unhandled-sequence report",
-  "extensions.osc9-progress":
-    "vterm.js exposes getNotifications() and tapParser(), but no public OSC 9;4 progress state, getter or unhandled-sequence report",
   "extensions.osc22-pointer":
     "vterm.js exposes pointerFgColor and pointerBgColor on Snapshot, but no public OSC 22 pointer-shape state, query reply or unhandled-sequence report",
   "extensions.osc133-d":
@@ -13453,16 +13520,6 @@ const ALACRITTY_IMAGE_D2_DECLARATIONS: Readonly<Record<string, string>> = {
 const XTERM_IMAGE_D2_DECLARATIONS: Readonly<Record<string, string>> = {
   "extensions.kitty-graphics.display":
     "@xterm/headless 6.0.0 exposes Terminal with the IBuffer and ITerminalOptions typings, but its parser documentation states that APC, PM and SOS are not supported, and it exposes no image store, APC handler or Kitty graphics reply writer",
-}
-
-const VT100_IMAGE_D2_DECLARATIONS: Readonly<Record<string, string>> = {
-  "extensions.kitty-graphics.display":
-    "vt100.js exposes createVt100Screen, Screen, ScreenOptions, ScreenCell and CellColor, and is a strict DEC VT100 (1978) implementation, but has no public APC or DCS string callback, graphics store or Kitty graphics reply writer",
-}
-
-const VT220_IMAGE_D2_DECLARATIONS: Readonly<Record<string, string>> = {
-  "extensions.kitty-graphics.display":
-    "vt220.js exposes createVt220Screen, Vt220Screen, ScreenOptions, ScreenSnapshot, Attrs, ScreenCell and CellColor, and declares sixel/Kitty graphics deliberately absent, with no public APC callback, graphics store or Kitty graphics reply writer",
 }
 
 const GHOSTTY_WEB_D2_DECLARATIONS: Readonly<Record<string, string>> = {
@@ -13549,8 +13606,6 @@ const GHOSTTY_VT_110_D2_DECLARATIONS: Readonly<Record<string, string>> = {
     "Untestable (app): libghostty-vt 1.1.0 needs the host device-attributes callback to produce DA1. This adapter supplies reply delivery and size effects only.",
   "extensions.sixel-da1":
     "Untestable (app): libghostty-vt 1.1.0 needs a host device-attributes callback to produce the DA1 reply that would advertise sixel. This adapter does not supply it.",
-  "editing.decsace":
-    "Untestable (no way): libghostty-vt 1.1.0 dispatches no CSI 2 * x handler and exposes no character-attribute extent to read.",
   "extensions.osc0-icon-title":
     "Untestable (no way): libghostty-vt 1.1.0 sends OSC 0 to window-title handling. The bridge exposes the title and has no icon label to read.",
   "extensions.osc1-icon":
@@ -13800,10 +13855,11 @@ const DEC_SETUP_REPORTS: Readonly<Record<string, Parameters<typeof unhandledSequ
   "sgr.selective-reset.italic": { feed: "\x1b[3m", code: { kind: "csi", code: "3m" } },
 }
 
-// CTO R1 correction: # and * return before libvterm 0.3.3's public fallback.
-// This is an engine-level absence, independent of the adapter's Wasm build.
+// CTO R1 correction: # returns before libvterm 0.3.3's public fallback.
+// editing.decsace is omitted (#34529 Piece 128 B9): editing.ts proves getCell().inverse works and returns
+// prereq-deccara-absent directly, which must not be clobbered into lib-no-readback.
 const LIBVTERM_R1_ABSENCES: Readonly<Record<string, string>> = Object.fromEntries(
-  ["modes.xtpushcolors", "modes.xtpopcolors", "editing.decsace"].map((id) => [
+  ["modes.xtpushcolors", "modes.xtpopcolors"].map((id) => [
     id,
     "libvterm 0.3.3 drops CSI with intermediate # or * in on_csi before its public fallback, and has no other hook.",
   ]),
@@ -14044,7 +14100,13 @@ function loggedCsiResult(
   id: string,
 ): ProbeCallbackResult | undefined {
   const ghosttyScrollSpeed = ctx.backendName === "ghostty-native" && id === "modes.decsscls"
-  if (!ghosttyScrollSpeed && (!["alacritty", "wezterm"].includes(ctx.backendName) || !WEZTERM_015_LOG_ROWS.has(id))) {
+  // #34529 Piece 128 C16: vte 0.15.0 logs >4;3m as [Unhandled CSI] and termless alacritty captures it.
+  const alacrittyMok3 = ctx.backendName === "alacritty" && id === "input.modify-other-keys-3"
+  if (
+    !ghosttyScrollSpeed &&
+    !alacrittyMok3 &&
+    (!["alacritty", "wezterm"].includes(ctx.backendName) || !WEZTERM_015_LOG_ROWS.has(id))
+  ) {
     return undefined
   }
   // Before the row's own body: that sends other commands these refuse as well.
@@ -14087,17 +14149,13 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
   const ghosttyWebReason = GHOSTTY_WEB_D2_DECLARATIONS[definition.id]
   const weztermAbsence = WEZTERM_D2_ABSENCES[definition.id]
   const imageDeclared =
-    ALACRITTY_IMAGE_D2_DECLARATIONS[definition.id] ??
-    XTERM_IMAGE_D2_DECLARATIONS[definition.id] ??
-    VT100_IMAGE_D2_DECLARATIONS[definition.id] ??
-    VT220_IMAGE_D2_DECLARATIONS[definition.id]
+    ALACRITTY_IMAGE_D2_DECLARATIONS[definition.id] ?? XTERM_IMAGE_D2_DECLARATIONS[definition.id]
   if (
     !lib ||
     (!decClipboard &&
       definition.id !== "extensions.osc52-read" &&
       !decTarget &&
       !decSetup &&
-      !decsace &&
       !xtermLoggedTarget &&
       !vt100Target &&
       !libvtermTarget &&
@@ -14139,27 +14197,9 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       if ((ctx.backendName === "vt100" || ctx.backendName === "vt220") && decClipboard) {
         return unhandledOscReportResult(ctx, "\x1b]52;c;dGVybWluZm8=\x07", lib(ctx))
       }
-      if ((ctx.backendName === "vt100" || ctx.backendName === "vt220") && (decTarget || decSetup || decsace)) {
+      if ((ctx.backendName === "vt100" || ctx.backendName === "vt220") && (decTarget || decSetup)) {
         const result = lib(ctx)
         if (reportsDecidedOutcome(result)) return result
-        if (decsace) {
-          return ctx.runtimeIdentity?.engineVersion === "0.13.1" ||
-            ctx.runtimeIdentity?.engineVersion === "0.13.2" ||
-            ctx.runtimeIdentity?.engineVersion === "0.14.0" ||
-            // #38966: vt100 and vt220 0.15.0 change only README and version over 0.14.0 (identical src).
-            ctx.runtimeIdentity?.engineVersion === "0.15.0" ||
-            // #41591: 0.16.0 adds only HTS/TBC tab stops; no DECSACE state or reader.
-            ctx.runtimeIdentity?.engineVersion === "0.16.0" ||
-            // #41643: 0.17.0 drops host history and prints only the DEC repertoire; no DECSACE state or reader.
-            ctx.runtimeIdentity?.engineVersion === "0.17.0" ||
-            // #48690: 0.17.1 only caps the numbers of a control sequence; no DECSACE state or reader.
-            ctx.runtimeIdentity?.engineVersion === "0.17.1"
-            ? declaredUntestableResult(
-                `${ctx.backendName} exposes no DECSACE extent state or effect reader through its public Screen API.`,
-                { backend: ctx.backendName, engineVersion: ctx.runtimeIdentity.engineVersion },
-              )
-            : result
-        }
         const target = decTarget ?? decSetup
         if (!target) return result
         const cursor = ctx.getCursor()
@@ -14342,31 +14382,6 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
         "osc-tap",
       )
       if (xtermImageDeclared) return xtermImageDeclared
-      const vt100ImageDeclared = declaredD2InterfaceAbsence(
-        ctx,
-        lib,
-        definition.id,
-        VT100_IMAGE_D2_DECLARATIONS,
-        "vt100",
-        "osc-absence",
-        undefined,
-        undefined,
-        // The generic report lists OSC and CSI only, never APC, so it cannot speak to an image command.
-        { genericReportIsObservable: false },
-      )
-      if (vt100ImageDeclared) return vt100ImageDeclared
-      const vt220ImageDeclared = declaredD2InterfaceAbsence(
-        ctx,
-        lib,
-        definition.id,
-        VT220_IMAGE_D2_DECLARATIONS,
-        "vt220",
-        "osc-absence",
-        undefined,
-        undefined,
-        { genericReportIsObservable: false },
-      )
-      if (vt220ImageDeclared) return vt220ImageDeclared
       const ghosttyWebDeclared = declaredD2InterfaceAbsence(
         ctx,
         lib,
