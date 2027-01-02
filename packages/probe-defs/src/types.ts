@@ -2421,6 +2421,12 @@ export interface TermProbeSource {
   /** This row's outer command log is ready to read: a multiplexer run in the Kitty the reader is made for (#34529). */
   outerCommandLog?: true
   /**
+   * True when the collector already verified disposable-terminal ownership for this row (a verified disposable
+   * receipt or a verified run-scoped process owner whose scope covers this row's footprint). Absent in an
+   * unowned user terminal (`npx terminfo.dev test`), so query-first probes (OSC 10/11/12) stay read-only there.
+   */
+  disposableTerminal?: true
+  /**
    * The run subject's own id as the collector measured it ("wezterm", "xterm", …): the name an app-only rule may
    * read. Absent on a run whose subject names no app.
    */

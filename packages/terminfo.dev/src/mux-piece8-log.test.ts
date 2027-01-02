@@ -62,6 +62,7 @@ async function runOuterRow(featureId: string, opts: Case) {
       backendVersion: opts.version ?? VERSIONS[opts.mux],
       insideMultiplexer: true,
       outerCommandLog: true,
+      disposableTerminal: true as const,
       cols: 80,
       rows: 24,
       randomUUID: () => {

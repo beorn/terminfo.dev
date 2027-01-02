@@ -607,6 +607,7 @@ async function runCursorRow(
   const { capture, queryWithSentinelOutcome } = ctx
   return read(
     Object.assign(ctx, {
+      disposableTerminal: true as const,
       insideMultiplexer,
       queryCursorPosition: async () => ({ row: 2, col: 3 }),
       queryWithSentinelOutcome: async (...args: Parameters<typeof queryWithSentinelOutcome>) => {
@@ -647,15 +648,19 @@ test.each([
   expect(result.notTested?.noObservable).toContain("OSC 112 left the cursor colour changed")
 })
 
-/** Piece 122 pt 1: OSC 12 is query-only (same rule as OSC 10 & 11); silence after set grades Unsupported without pictures. */
+/** Piece 122 pt 1: OSC 12 is query-only (same rule as OSC 10 & 11); silence after set grades fenced-silence (Unsupported in collector) without pictures. */
 test.each([
   ["takes the colour visually", true, "works", false],
   ["takes the colour visually and ignores OSC 112", true, "ignored", false],
   ["ignores the colour", false, "works", false],
-] as const)("OSC 12 without an answer grades Unsupported by query_reply on a console that %s", async (_name, takes, reset, mux) => {
+] as const)("OSC 12 without an answer grades fenced-silence by query_reply on a console that %s", async (_name, takes, reset, mux) => {
   const result = await runCursorRow(reset, mux, "extensions.osc12-cursor-color", takes)
   expect(result.pass).toBe(false)
-  expect(result.observation).toMatchObject({ outcome: "unsupported", assertionType: "query_reply" })
+  expect(result.observation).toMatchObject({
+    outcome: "inconclusive",
+    reason: "fenced-silence",
+    assertionType: "query_reply",
+  })
   expect(result.observation?.frames).toBeUndefined()
 })
 

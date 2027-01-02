@@ -1365,11 +1365,10 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
     ...(oscCode === 11 && { outerCommands: { branch: MUX_BACKGROUND_ROW.branch, grade: muxBackgroundGrade } }),
     ...(oscCode === 12 && { outerCommands: { branch: MUX_CURSOR_COLOR_ROW.branch, grade: muxCursorColorGrade } }),
     libAssertionType: "query_reply",
-    // #44175 B2 / #45888 Piece 122 pt 1: OSC 10, 11 and 12 share one query-only rule (query, and if silent, seed a
-    // known colour, re-query and reset; never grade Supported from a picture). Setting a colour needs a disposable terminal.
-    ...(oscCode === 10 || oscCode === 11 || oscCode === 12
-      ? { termWrites: undefined, termNeedsDisposable: true as const }
-      : {}),
+    // #44175 B2 / #45888 Piece 122 pt 1: OSC 10, 11 and 12 stay query-first (`termWrites: "query"`) so the initial
+    // read-only `?` always runs (including in `npx terminfo.dev test`). Setting a color after silence checks the
+    // collector's existing disposable-terminal ownership (`ctx.disposableTerminal`) and stays open without writing
+    // in somebody else's terminal.
     ...(hostInput === undefined
       ? {}
       : { libHostRecipes: [{ recipe: "color-request" as const, query: querySeq, missing: [hostInput] }] }),
@@ -2364,6 +2363,12 @@ async function oscColorQueryApp(
   if (first.match) return oscOutcomeResult(first, expected, ctx)
   const silence = sentinelSilenceResult(first, expected)
   if (!silence) return oscOutcomeResult(first, expected, ctx)
+  if (ctx.disposableTerminal !== true) {
+    return colorReadbackReviewResult(
+      `Open: OSC ${oscCode} stayed silent on the first query; we don't change your colors to find out`,
+      { initial: first.raw },
+    )
+  }
   const seed = "rgb:12/34/56"
   const reset = `\x1b]${oscCode + 100}\x07`
   let resetSent = false
