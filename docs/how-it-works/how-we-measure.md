@@ -42,7 +42,7 @@ If a terminal stays silent, that alone isn't a No. We count it as one only if th
 - **The program's own log.** Some apps and libraries write down the commands they don't know. If our command and a made-up one are in that log, and a command they do know isn't, the result is Unsupported.
 - **The log around a multiplexer.** We read which commands reach the terminal around it. If our window title and printed text arrived there and the tested command didn't, the multiplexer dropped it, and the result is Unsupported.
 - **Late answers in a multiplexer.** An answer that comes after the multiplexer's own comes from the terminal around it. It doesn't count.
-- **Pictures beside an answer.** If a terminal answers yes on a style or mode but the picture shows no change, the result is Unsupported.
+- **Pictures beside an answer.** If a terminal answers yes but the picture shows no change, the result is Unsupported. For color questions and resets, if the picture can't settle it, the answer counts.
 - **Your own terminal.** We change a color, the clipboard or a setting only in a terminal we started ourselves. In yours, the test stops there without a result.
 
 ## What we don't test {#where-the-lab-stops}
