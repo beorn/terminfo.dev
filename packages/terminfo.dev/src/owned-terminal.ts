@@ -2057,30 +2057,19 @@ class GhosttyUnifiedLogReadError extends Error {
   }
 }
 
-function defaultReadGhosttyUnifiedLog(pid: number, startMs: number, endMs: number): readonly GhosttyUnifiedLogEvent[] {
-  const predicate = `processID == ${pid} AND subsystem == "com.mitchellh.ghostty" AND category == "io_handler"`
+export function runGhosttyUnifiedLogCommand(
+  command: string,
+  args: readonly string[],
+): readonly GhosttyUnifiedLogEvent[] {
   let raw: string
   try {
-    raw = execFileSync(
-      "/usr/bin/log",
-      [
-        "show",
-        "--style",
-        "json",
-        "--start",
-        formatMacLogShowStamp(startMs, false),
-        "--end",
-        formatMacLogShowStamp(endMs, true),
-        "--predicate",
-        predicate,
-      ],
-      {
-        encoding: "utf8",
-        timeout: 8_000,
-        maxBuffer: 4 * 1024 * 1024,
-        env: { ...process.env, TZ: "UTC" },
-      },
-    )
+    raw = execFileSync(command, args, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 8_000,
+      maxBuffer: 4 * 1024 * 1024,
+      env: { ...process.env, TZ: "UTC" },
+    })
   } catch {
     throw new GhosttyUnifiedLogReadError("command-failed")
   }
@@ -2094,6 +2083,21 @@ function defaultReadGhosttyUnifiedLog(pid: number, startMs: number, endMs: numbe
   return parsed.filter(
     (entry): entry is GhosttyUnifiedLogEvent => typeof entry === "object" && entry !== null && !Array.isArray(entry),
   )
+}
+
+function defaultReadGhosttyUnifiedLog(pid: number, startMs: number, endMs: number): readonly GhosttyUnifiedLogEvent[] {
+  const predicate = `processID == ${pid} AND subsystem == "com.mitchellh.ghostty" AND category == "io_handler"`
+  return runGhosttyUnifiedLogCommand("/usr/bin/log", [
+    "show",
+    "--style",
+    "json",
+    "--start",
+    formatMacLogShowStamp(startMs, false),
+    "--end",
+    formatMacLogShowStamp(endMs, true),
+    "--predicate",
+    predicate,
+  ])
 }
 
 function countGhosttyDynamicColorLines(

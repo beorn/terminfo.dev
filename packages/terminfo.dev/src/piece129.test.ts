@@ -38,6 +38,7 @@ import { warpParserTraceReading, type WarpParserLogLook } from "./warp-parser-lo
 import {
   GHOSTTY_MACOS_DYNAMIC_COLOR_ROWS,
   readHostedGhosttyDynamicColorLog,
+  runGhosttyUnifiedLogCommand,
   type GhosttyUnifiedLogEvent,
 } from "./owned-terminal.ts"
 import { evidenceFacts, evidenceSentences } from "../../../docs/data/evidence-messages.ts"
@@ -398,6 +399,37 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
     expect(readFailed.note).toBe("Ghostty's system log could not be read")
     expect(JSON.stringify(readFailed)).not.toContain(secret)
     expect(JSON.stringify(readFailed)).toContain('"errorCode":"read-failed"')
+
+    // 1b. Real failing child command that writes an invented secret to stderr -> Open with command-failed,
+    // stdio: ["ignore", "pipe", "ignore"] discards child stderr so secret is nowhere in result or output.
+    const stderrSecret = "INVENTED-STDERR-SECRET-4c3b2a19"
+    const cmdFailed = await wrapped.term!({
+      write: () => {},
+      readAppSemanticState: (featureId, write) =>
+        readHostedGhosttyDynamicColorLog({
+          featureId,
+          write,
+          appPid: 54321,
+          expectedLaunchRunId: RUN_ID,
+          muxAttachmentProof: undefined,
+          isOwnerLive: () => true,
+          targetVersion: "1.4.0",
+          envRunId: RUN_ID,
+          envMuxKind: "",
+          readUnifiedLog: () =>
+            runGhosttyUnifiedLogCommand("/bin/sh", ["-c", `printf '%s\\n' '${stderrSecret}' >&2; exit 1`]),
+          sleepMs: async () => {},
+          waitMs: 10,
+          pollMs: 5,
+        }),
+    } as unknown as TermProbeSource)
+    expect(isDeclaredUntestable(cmdFailed)).toBe(false)
+    expect(cmdFailed.tests?.[0]?.status).toBe("probe-todo")
+    expect(cmdFailed.note).toBe("Ghostty's system log could not be read")
+    expect(JSON.stringify(cmdFailed)).not.toContain(stderrSecret)
+    expect(JSON.stringify(cmdFailed)).toContain('"errorCode":"command-failed"')
+    const ownedSrc = readFileSync(join(ROOT, "packages", "terminfo.dev", "src", "owned-terminal.ts"), "utf8")
+    expect(ownedSrc).toContain('stdio: ["ignore", "pipe", "ignore"]')
 
     // 2. Control sentinel missing (e.g. run 53337217518) -> Open with exact sentinel reason, never untestable.
     const noSentinel = makeGhosttySim({ dropSentinel: true })
