@@ -2907,7 +2907,7 @@
       "reopenedOn": "2026-12-30",
       "reason": "We took this from the program’s source code and never tested it. The test is still to come",
       "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
-      "evidence": "untestable-from-source.tsv by @dev/37: every result answered by a prepared entry of app-semantic-state.ts",
+      "evidence": "untestable-from-source.tsv by @dev/37: every result answered by a prepared entry of app-semantic-state.ts; extensions.osc633-e retired by run 3e0eecbe3ea32fae58b65511475e7130 (cmux 0.65.2 macos, job 53220468505, placed only as reviewed untestable from source, never measured support or failure): (1) collector self-test put 3 keys, 3 clicks, 5 moves, 1 drag into cmux's own window (pid 7000, window 38), while the extensions.osc633-e row itself sent none; (2) \"Quit cmux?\" is visible in the post-run capture, cause unknown (no claim of a prompt-free close)",
       "suiteIds": [
         "1bd81aa71f47",
         "33d157ab5e0a",
@@ -2932,7 +2932,6 @@
         "extensions.osc633-b": "000e67d5b1bdd52b347145776fa17c93",
         "extensions.osc633-c": "000e67d5b1bdd52b347145776fa17c93",
         "extensions.osc633-d": "000e67d5b1bdd52b347145776fa17c93",
-        "extensions.osc633-e": "000e67d5b1bdd52b347145776fa17c93",
         "extensions.osc8": "4fd14cd99f542d87a733027e132be5d0",
         "extensions.semantic-prompts": "000e67d5b1bdd52b347145776fa17c93"
       }

@@ -422,7 +422,7 @@ describe("loadReopenedCells", () => {
     expect(perProgram).toEqual({
       "alacritty/linux": 23,
       "alacritty/macos": 23,
-      "cmux/macos": 15,
+      "cmux/macos": 14,
       "com.microsoft.VSCode/macos": 7,
       "ghostty/linux": 21,
       "ghostty/macos": 15,
