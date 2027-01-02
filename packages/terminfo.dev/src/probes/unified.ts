@@ -460,6 +460,16 @@ const ANSWER_ONLY_COLOUR_GEOMETRY_PROBES = new Set([
   "extensions.osc30101-color-stack-pop",
 ])
 
+// #34529 Piece 130: query-first colour rows verify by picture when pixel capture AND disposable ownership
+// are available, while staying query-only (no geometry refusal) in somebody else's terminal or capture-free runs.
+const COLOUR_QUERY_PICTURE_PROBES = new Set([
+  "extensions.osc4-palette",
+  "extensions.osc10-fg-color",
+  "extensions.osc11-bg-color",
+  "extensions.osc12-cursor-color",
+  "extensions.osc21-kitty-color",
+])
+
 /**
  * Reference served-capture cadence (ms) that declared `probe.wallMs` budgets were sized against
  * (~1.0-1.15 s per served capture on hosted macOS; #39689). Hosts faster than this never shrink a
@@ -1867,7 +1877,14 @@ async function runProbeBatchInRun(
     // grid may execute - a query row grades from the same conflicting grid a capture row would paint
     // (@cto 34672 rows-only finding; cursor.position-report never calls capture).
     let rowsOnlyConflict = false
-    const isAnswerOnlyColourProbe = ANSWER_ONLY_COLOUR_GEOMETRY_PROBES.has(probe.id)
+    const colourQueryPictureProbe =
+      !probe.termNeedsGeometry &&
+      COLOUR_QUERY_PICTURE_PROBES.has(probe.id) &&
+      ownsTerminal &&
+      options.capture !== undefined &&
+      options.captureKind !== "text-cells" &&
+      disposableRefusal === undefined
+    const isAnswerOnlyColourProbe = ANSWER_ONLY_COLOUR_GEOMETRY_PROBES.has(probe.id) || colourQueryPictureProbe
     let answerOnlyWidthDriftDiagnostic: string | undefined
     let widthChangeRecord:
       | {
@@ -1877,7 +1894,7 @@ async function runProbeBatchInRun(
           decidedByAnswersOnly: boolean
         }
       | undefined
-    if (probe.termNeedsGeometry) {
+    if (probe.termNeedsGeometry || colourQueryPictureProbe) {
       geometryCheck = { featureId: probe.id }
       geometryChecks.push(geometryCheck)
       const grant = ownsTerminal ? options.ownedTerminal?.geometryAtGrant : undefined
@@ -1932,6 +1949,9 @@ async function runProbeBatchInRun(
           decidedByAnswersOnly: true,
         }
         geometryCheck.widthChange = widthChangeRecord
+      } else if (diagnostic && colourQueryPictureProbe) {
+        // Query-first colour rows never refuse a run on unavailable geometry; withhold capture and grade by reply.
+        answerOnlyWidthDriftDiagnostic = diagnostic
       } else if (diagnostic) {
         geometryCheck.diagnostic = diagnostic
 
@@ -1968,7 +1988,10 @@ async function runProbeBatchInRun(
         rowSentRis ||= text.includes("\x1bc")
         options.onWrite?.(text)
       },
-      probe,
+      probe:
+        colourQueryPictureProbe && !answerOnlyWidthDriftDiagnostic && preGeometry?.status === "measured"
+          ? { ...probe, termNeedsGeometry: true }
+          : probe,
       geometry: preGeometry?.status === "measured" ? preGeometry : undefined,
       utf8Decoding: readUtf8Decoding,
       captureGeometryRefusal: rowCaptureGeometryRefusal,

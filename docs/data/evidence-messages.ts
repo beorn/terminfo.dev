@@ -1477,12 +1477,20 @@ function screenSpecializedDetail(
   if (
     stored.featureId === "extensions.osc104-reset-palette" ||
     stored.featureId === "extensions.osc110-reset-fg" ||
-    stored.featureId === "extensions.osc111-reset-bg"
+    stored.featureId === "extensions.osc111-reset-bg" ||
+    stored.featureId === "extensions.osc4-palette" ||
+    stored.featureId === "extensions.osc10-fg-color" ||
+    stored.featureId === "extensions.osc11-bg-color" ||
+    stored.featureId === "extensions.osc21-kitty-color"
   ) {
     const again = isRecord(stored.callback) ? stored.callback.again : undefined
+    const setup2 = isRecord(stored.callback) ? stored.callback.setup2 : undefined
+    const setup = isRecord(stored.callback) ? stored.callback.setup : undefined
     const control = isRecord(stored.callback) ? stored.callback.control : undefined
     const read =
       (isRecord(again) ? parseEmbeddedJson(again.response) : undefined) ??
+      (isRecord(setup2) ? parseEmbeddedJson(setup2.response) : undefined) ??
+      (isRecord(setup) ? parseEmbeddedJson(setup.response) : undefined) ??
       (isRecord(control) ? parseEmbeddedJson(control.response) : undefined)
     if (isRecord(read) && isDigest(read.seed) && isDigest(read.after) && isDigest(read.expected)) {
       const region = readRegion(read.region) ?? regionOf(stored)
@@ -3391,7 +3399,7 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
     const hidden = findRegion("hidden")
     const restored = findRegion("shown restored")
     const madeUp = findRegion("made-up OSC")
-    const set = findRegion("colour set")
+    const set = findRegion("colour set (second colour)") ?? findRegion("colour set")
     const resetDigest = at(cb.reset, "digest")
     const passed = stored.status === "supported"
     const ok =
