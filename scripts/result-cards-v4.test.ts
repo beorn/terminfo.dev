@@ -66,6 +66,8 @@ import {
   testedMethodOf,
   UNSHOWN_SCREENSHOT_NOTE,
   unshownScreenshotNote,
+  methodDetailsTextFor,
+  unreviewedScreenshotDetails,
   shortTerminalName,
   splitRawCommands,
   truncateCode,
@@ -5350,5 +5352,75 @@ describe("Piece 117 Fault 2 (point 2): screenshot card without a cropped picture
     const vue = readFileSync(join(process.cwd(), "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
     expect(vue).toContain("unshownScreenshotNote(testedMethod.value, captures.value)")
     expect(vue.match(/v-else-if="noPictureNote"/g)?.length).toBe(2)
+  })
+})
+
+describe("Piece 117 Fault 2 (point 3): fixed allowlist and rewrites for screenshot comparison sentences (#34529)", () => {
+  it("allows the 28 approved sentences with open numbers, rewrites the 3 decided wordings, and rejects paths and unknown text", () => {
+    // Approved as-is with open numbers
+    expect(
+      methodDetailsTextFor([
+        "Cleared the history, wrote 10 lines past the bottom of the screen, and scrolled to the top.",
+        "Scrolling to the top showed all 10 extra lines retained in the history.",
+      ]),
+    ).toBe(
+      "Cleared the history, wrote 10 lines past the bottom of the screen, and scrolled to the top. Scrolling to the top showed all 10 extra lines retained in the history.",
+    )
+    expect(
+      methodDetailsTextFor([
+        "Took pictures for two seconds after the command, the first one 42 ms after it.",
+        "None of them showed a flash.",
+      ]),
+    ).toBe(
+      "Took pictures for two seconds after the command, the first one 42 ms after it. None of them showed a flash.",
+    )
+
+    // Rewritten wording 1: OSC 720
+    expect(
+      methodDetailsTextFor([
+        "Captured the viewport at the bottom and scrolled into history before sending OSC 720.",
+        "After OSC 720, the viewport matched the bottom frame and did not scroll up.",
+      ]),
+    ).toBe(
+      "We took pictures of the bottom and of the older lines, then sent OSC 720. After it, the picture was the same as at the bottom.",
+    )
+    // Rewritten wording 2: OSC 22
+    expect(
+      methodDetailsTextFor([
+        "Pointer cursor matched the baseline after OSC 22.",
+        "Compared pointer-cursor captures after OSC 22 with the baseline capture.",
+      ]),
+    ).toBe(
+      "We took pictures of the mouse pointer before and after OSC 22 asked for “crosshair”. The pointer looked the same.",
+    )
+    // Rewritten wording 3: Warp erase.screen.scrollback (drops final picture sentence)
+    expect(
+      methodDetailsTextFor([
+        "Read back 3 lines of history with the mouse wheel, sent ESC [ 3 J, and tried the mouse wheel again.",
+        "The older lines are gone, and the screen stays as it was. In the picture, lines above that are not from our test are painted over.",
+      ]),
+    ).toBe(
+      "Read back 3 lines of history with the mouse wheel, sent ESC [ 3 J, and tried the mouse wheel again. The older lines are gone, and the screen stays as it was.",
+    )
+
+    // Rejected 2: Terminal.app OSC 133 D / 633 D counts stay out and are not logged as unknown
+    const rejected = [
+      "The test sent 45 sequences and got 17 replies.",
+      "That can't show whether the feature works here.",
+    ]
+    expect(methodDetailsTextFor(rejected)).toBeUndefined()
+    expect(unreviewedScreenshotDetails(rejected)).toBeUndefined()
+
+    // Bad sentences: path or unknown wording stay out AND are surfaced to the build log
+    const withPath = ["Compared /Users/alice/private/shot.png with baseline."]
+    expect(methodDetailsTextFor(withPath)).toBeUndefined()
+    expect(unreviewedScreenshotDetails(withPath)).toBe("Compared /Users/alice/private/shot.png with baseline.")
+
+    const unknownWording = ["Took a brand new capture with an unreviewed sentence."]
+    expect(methodDetailsTextFor(unknownWording)).toBeUndefined()
+    expect(unreviewedScreenshotDetails(unknownWording)).toBe("Took a brand new capture with an unreviewed sentence.")
+
+    const vue = readFileSync(join(process.cwd(), "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
+    expect(vue).toContain("methodDetailsTextFor(cellTrace.value?.cell.evidence)")
   })
 })

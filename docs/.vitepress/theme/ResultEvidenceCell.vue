@@ -51,6 +51,7 @@ import {
   capitalizeFirst,
   testedMethodOf,
   unshownScreenshotNote,
+  methodDetailsTextFor,
   oneBoxAsExpected,
   OSC99_OTHER_FORM_SENTENCE,
   whoLineParts,
@@ -776,15 +777,7 @@ const parserStatePre = computed(() => {
     return undefined
   return tracePaneCopy.value?.tested.items.find((item) => item.label === "Observed")?.pre
 })
-const methodDetailsText = computed(() => {
-  const ev = cellTrace.value?.cell.evidence
-  if (!ev || ev.length === 0) return undefined
-  const first = ev[0] ?? ""
-  if (/(?:text snapshot|console host's buffer|not from its pixels|^Compared |^Checked |^Sampled )/i.test(first)) {
-    return ev.join(" ")
-  }
-  return undefined
-})
+const methodDetailsText = computed(() => methodDetailsTextFor(cellTrace.value?.cell.evidence))
 const sentFromTrace = computed(
   () => sentBytes.value?.full ?? tracePaneCopy.value?.tested.items.find((item) => item.label === "Sent")?.code,
 )

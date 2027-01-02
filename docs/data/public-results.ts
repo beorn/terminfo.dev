@@ -72,6 +72,7 @@ export type PublicFrame = {
 }
 type PublicImages = { screenshot?: SelectedCell["record"]["screenshot"]; frames?: PublicFrame[] }
 
+import { unreviewedScreenshotDetails } from "../.vitepress/theme/card-explain.ts"
 import {
   describeTracePanes,
   readCellTrace,
@@ -130,7 +131,7 @@ function traceReceipt(
   const prior = documents.get(trace.url)
   if (prior && prior.bytes !== trace.bytes) throw new Error(`Conflicting trace document ${trace.url}`)
   const actualSha256 = createHash("sha256").update(trace.bytes).digest("hex")
-  for (const featureId of Object.keys(trace.document.featureResults)) {
+  for (const [featureId, cell] of Object.entries(trace.document.featureResults)) {
     const loaded = readCellTrace(trace.document, {
       schemaVersion,
       runId: trace.document.runId,
@@ -141,6 +142,17 @@ function traceReceipt(
       actualSha256,
     })
     describeTracePanes(loaded)
+    if (
+      cell.assertionType === "screenshot" &&
+      !cell.captures?.observed &&
+      !cell.captures?.full &&
+      !cell.captures?.textCells
+    ) {
+      const unreviewed = unreviewedScreenshotDetails(cell.evidence)
+      if (unreviewed !== undefined) {
+        console.warn(`unreviewed-method-details: ${trace.document.runId} ${featureId}: ${unreviewed}`)
+      }
+    }
   }
   documents.set(trace.url, { bytes: trace.bytes, document: trace.document })
   for (const [url, blobPath] of trace.captures) {
