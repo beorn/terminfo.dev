@@ -242,19 +242,20 @@ function differenceRows(pair) {
 
 .compare-summary {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
   gap: 2em;
   margin: 2em 0;
 }
 
 .compare-card {
+  flex: 1 1 0;
+  min-width: 0;
   box-sizing: border-box;
   text-align: center;
   padding: 1.5em 2em;
   border-radius: 12px;
   background: var(--vp-c-bg-soft);
-  min-width: 200px;
 }
 
 .compare-context {
@@ -326,6 +327,8 @@ function differenceRows(pair) {
 }
 
 .compare-vs {
+  flex: 0 0 auto;
+  align-self: center;
   font-size: 1.2em;
   color: var(--vp-c-text-3);
   font-weight: 600;
@@ -360,6 +363,7 @@ function differenceRows(pair) {
   }
 
   .compare-card {
+    flex: 0 0 auto;
     width: 100%;
     min-width: 0;
   }

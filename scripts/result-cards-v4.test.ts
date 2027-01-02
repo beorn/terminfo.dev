@@ -5471,3 +5471,23 @@ describe("Piece 120 Point 3: /baseline/legacy describes its actual 17 features a
     expect(legacy.forTerminalAuthors).toContain("Mintty")
   })
 })
+
+describe("Piece 120 Point 6: compare summary cards share equal width on desktop (#45888)", () => {
+  it("gives both .compare-card boxes equal flex width without squeezing the taller card and keeps mobile full-width", () => {
+    const md = readFileSync(join(process.cwd(), "docs/compare/[id].md"), "utf8")
+    const rule = (selector: string) => {
+      const start = md.indexOf(selector)
+      expect(start, selector).toBeGreaterThan(-1)
+      return md.slice(start, md.indexOf("}", start))
+    }
+    expect(rule(".compare-summary {")).toContain("align-items: stretch")
+    expect(rule(".compare-card {")).toContain("flex: 1 1 0")
+    expect(rule(".compare-card {")).toContain("min-width: 0")
+    expect(rule(".compare-card {")).not.toContain("min-width: 200px")
+    expect(rule(".compare-vs {")).toContain("flex: 0 0 auto")
+    expect(rule(".compare-vs {")).toContain("align-self: center")
+    const mobile = md.slice(md.indexOf("@media (max-width: 640px)"))
+    expect(mobile).toContain("flex: 0 0 auto")
+    expect(mobile).toContain("width: 100%")
+  })
+})
