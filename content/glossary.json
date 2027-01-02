@@ -822,7 +822,7 @@
   "DECSCA": {
     "expansion": "DEC Select Character Attributes",
     "description": "Mark characters as protected or unprotected.",
-    "link": "/ecma-48"
+    "link": "/erase/selective-decsed"
   },
   "Unicode": {
     "expansion": "Unicode Standard",

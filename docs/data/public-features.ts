@@ -29,20 +29,67 @@ export const NAMES_OF_QUERY_TESTS: Readonly<Record<string, string>> = {
   "input.xtest-wheel": "Mouse wheel, real input",
 }
 
-/** No standard defines ligatures; the catalogue's link leads to an opinion on them. It's part of the test's fingerprint. */
-const NO_SPECIFICATION: ReadonlySet<string> = new Set(["extensions.font-ligatures"])
+/** Features with no specification defining them (Point 2 full audit, #45888). Links stay in the catalogue for fingerprints. */
+const NO_SPECIFICATION: ReadonlySet<string> = new Set([
+  "extensions.font-ligatures",
+  "extensions.reflow",
+  "scrollback.accumulate",
+  "scrollback.total-lines",
+  "input.xtest-key",
+  "input.xtest-click",
+  "input.xtest-wheel",
+  "extensions.clipboard-paste",
+  "extensions.osc666-termprop",
+])
 
-/** The catalogue's link leads to a page that describes another command, or not this one (page review of Dec 28, #45888). */
+/** The catalogue's link leads to a page or anchor that describes another command, or not this one (page reviews of Dec 28 & Jan 1, #45888). */
+const ECMA_48 = "https://ecma-international.org/publications-and-standards/standards/ecma-48/"
 const XTERM_CSI =
   "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_"
+const XTERM_ESC = "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Controls-beginning-with-ESC"
+const XTERM_DCS = "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Device-Control-functions"
 const MINTTY_CODES = "https://github.com/mintty/mintty/wiki/CtrlSeqs"
+const FOOT_CTLSEQS = "https://man.archlinux.org/man/foot-ctlseqs.7.en"
 const SPEC_CORRECTED: Readonly<Record<string, string>> = {
+  "sgr.faint": ECMA_48,
+  "sgr.italic": ECMA_48,
+  "sgr.underline.double": ECMA_48,
+  "sgr.strikethrough": ECMA_48,
+  "cursor.position-report": "https://vt100.net/docs/vt510-rm/DSR-CPR.html",
+  "device.status-report": "https://vt100.net/docs/vt510-rm/DSR-OS.html",
+  "erase.el-with-attrs": "https://invisible-island.net/ncurses/man/terminfo.5.html#h3-Color-Handling",
+  "modes.synchronized-output": "https://gist.github.com/christianparpart/d8a62cc1ab659194337d73e399004036",
+  "modes.altscreen-47": XTERM_CSI,
+  "modes.altscreen-1047": XTERM_CSI,
+  "modes.altscreen-1048": XTERM_CSI,
+  "modes.xtpushsgr": XTERM_CSI,
+  "modes.xtpopsgr": XTERM_CSI,
+  "modes.xtsave": XTERM_CSI,
+  "modes.xtrestore": XTERM_CSI,
+  "modes.xtpushcolors": XTERM_CSI,
+  "modes.xtpopcolors": XTERM_CSI,
   "scrollback.scroll-up": XTERM_CSI,
   "scrollback.scroll-down": XTERM_CSI,
+  "text.wide.emoji-zwj": "https://unicode.org/reports/tr51/#Emoji_ZWJ_Sequences",
+  "text.hts": XTERM_ESC,
+  "device.xtgettcap": XTERM_DCS,
+  "device.xtwinops-14": XTERM_CSI,
+  "device.xtwinops-16": XTERM_CSI,
+  "device.xtwinops-18": XTERM_CSI,
+  "device.xtwinops-20": XTERM_CSI,
+  "device.xtwinops-21": XTERM_CSI,
+  "device.xtwinops-22": XTERM_CSI,
+  "device.xtwinops-23": XTERM_CSI,
   "extensions.osc7-cwd": "https://iterm2.com/documentation-escape-codes.html",
+  "extensions.osc1337-capabilities": "https://iterm2.com/feature-reporting/",
+  "extensions.kitty-graphics.transmit": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#transferring-pixel-data",
+  "extensions.kitty-graphics.display": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#display-images-on-screen",
   // The command the test sends, ESC [ > 1 u, is Kitty's; the fixterms page doesn't have it.
   "input.csi-u": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/",
   "extensions.osc440-audio": MINTTY_CODES,
+  "extensions.osc777-notify": "https://wezterm.org/escape-sequences.html#operating-system-command-sequences",
+  "extensions.osc176-app-id": FOOT_CTLSEQS,
+  "extensions.osc555-flash": FOOT_CTLSEQS,
   "extensions.osc7770-font-size": MINTTY_CODES,
   "extensions.osc7777-font-window-size": MINTTY_CODES,
 }
@@ -84,6 +131,10 @@ const TAGS_CORRECTED: Readonly<Record<string, readonly string[]>> = {
   "scrollback.total-lines": [],
   "scrollback.alt-screen": [],
   "scrollback.viewport-hold-output": [],
+  "input.xtest-key": [],
+  "input.xtest-click": [],
+  "input.xtest-wheel": [],
+  "extensions.clipboard-paste": [],
 }
 
 /** The "Specification" link of a feature page, or "" for a feature nobody specified. */
@@ -145,13 +196,21 @@ const METHODS_CORRECTED: Readonly<Record<string, string>> = {
     "In an app we set progress to 37%, 73% and 37% again. Supported means the two percentages give distinct, repeatable pictures and clearing progress restores the window. A window that is still fading is read again until it shows the exact starting picture, five pictures at most, because a program may need longer to clear than one picture allows. When the captured surface shows no change, the probe gives no result. In the classic Windows console we look at its taskbar button. Our own progress signal must show there at the start and at the end, and the made-up OSC 9;7999 must change nothing. Supported means OSC 9;4 shows the same progress there and takes it away again. Unsupported means the button never changes. In a library or tmux we read back the stored percentages, busy state and cleared state, and a wrong state after we checked that the percentage changes read back is Unsupported.",
 }
 
-/** A catalogue entry with the name, the standards and the method a reader sees. */
+/** A catalogue entry with the name, the standards, the specification link and the method a reader sees. */
 export function withPublicName<T>(id: string, entry: T): T {
   const name = NAMES_OF_QUERY_TESTS[id]
   const tags = TAGS_CORRECTED[id]
   const probe = METHODS_CORRECTED[id]
-  if (name === undefined && tags === undefined && probe === undefined) return entry
-  return { ...entry, ...(name && { name }), ...(tags && { tags }), ...(probe && { probe }) }
+  const dropSpec = NO_SPECIFICATION.has(id)
+  const spec = SPEC_CORRECTED[id]
+  if (name === undefined && tags === undefined && probe === undefined && !dropSpec && spec === undefined) return entry
+  return {
+    ...entry,
+    ...(name && { name }),
+    ...(tags && { tags }),
+    ...(probe && { probe }),
+    ...(dropSpec ? { url: undefined } : spec !== undefined ? { url: spec } : {}),
+  }
 }
 
 /** Every entry of the catalogue, hidden ones too, with its public name and standards. */

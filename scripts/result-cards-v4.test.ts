@@ -90,7 +90,7 @@ import {
   type CodeNeed,
   type CodeSize,
 } from "../docs/.vitepress/theme/code-fit.ts"
-import { publicCommand, publicFeatureIds } from "../docs/data/public-features.ts"
+import { publicCommand, publicFeatureIds, publicSpecUrl, withPublicNames } from "../docs/data/public-features.ts"
 import { NOT_TESTED } from "../docs/data/not-tested.ts"
 import { supportNote } from "../docs/data/row-note.ts"
 import { projectResults, readVerifiedArtifact } from "../docs/data/selected-results.ts"
@@ -5571,5 +5571,110 @@ describe("Piece 120 Point 5: nine single-sentence fixes and no mux-only sentence
         result: { status: "supported" },
       }),
     ).toBe("reports only together with SGR mouse mode (1006)")
+  })
+})
+
+describe("Piece 120 Point 2: wrong specification links, broken anchors, DECSCA glossary, and xtest tags (#45888)", () => {
+  it("fixes all 41 audited wrong/broken/unlinked specification URLs, DECSCA glossary link, and non-xterm input tags", () => {
+    const raw = JSON.parse(readFileSync(join(process.cwd(), "content/features.json"), "utf8")) as Record<
+      string,
+      { url?: string; tags?: string[] }
+    >
+    const pub = withPublicNames(raw)
+    const glossary = JSON.parse(readFileSync(join(process.cwd(), "content/glossary.json"), "utf8")) as Record<
+      string,
+      { link?: string }
+    >
+
+    // Known 8 from ORDER-piece120 Point 2
+    expect(glossary["DECSCA"]?.link).toBe("/erase/selective-decsed")
+    for (const id of ["sgr.faint", "sgr.italic", "sgr.strikethrough", "sgr.underline.double"]) {
+      expect(publicSpecUrl(id, raw[id]?.url), id).toBe(
+        "https://ecma-international.org/publications-and-standards/standards/ecma-48/",
+      )
+      expect(pub[id]?.url, id).toBe("https://ecma-international.org/publications-and-standards/standards/ecma-48/")
+    }
+    expect(publicSpecUrl("erase.el-with-attrs", raw["erase.el-with-attrs"]?.url)).toBe(
+      "https://invisible-island.net/ncurses/man/terminfo.5.html#h3-Color-Handling",
+    )
+    expect(publicSpecUrl("extensions.osc777-notify", raw["extensions.osc777-notify"]?.url)).toBe(
+      "https://wezterm.org/escape-sequences.html#operating-system-command-sequences",
+    )
+    expect(publicSpecUrl("text.hts", raw["text.hts"]?.url)).toBe(
+      "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Controls-beginning-with-ESC",
+    )
+    expect(publicSpecUrl("modes.synchronized-output", raw["modes.synchronized-output"]?.url)).toBe(
+      "https://gist.github.com/christianparpart/d8a62cc1ab659194337d73e399004036",
+    )
+    for (const id of ["input.xtest-key", "input.xtest-click", "input.xtest-wheel", "extensions.clipboard-paste"]) {
+      expect(pub[id]?.tags, id).toEqual([])
+      expect(publicSpecUrl(id, raw[id]?.url), id).toBe("")
+      expect(pub[id]?.url, id).toBeUndefined()
+    }
+
+    // Additional wrong-page, no-spec, wrong-section, and broken-anchor fixes found in the full 268-feature audit
+    expect(publicSpecUrl("cursor.position-report", raw["cursor.position-report"]?.url)).toBe(
+      "https://vt100.net/docs/vt510-rm/DSR-CPR.html",
+    )
+    expect(publicSpecUrl("device.status-report", raw["device.status-report"]?.url)).toBe(
+      "https://vt100.net/docs/vt510-rm/DSR-OS.html",
+    )
+    expect(publicSpecUrl("device.xtgettcap", raw["device.xtgettcap"]?.url)).toBe(
+      "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Device-Control-functions",
+    )
+    expect(publicSpecUrl("extensions.osc176-app-id", raw["extensions.osc176-app-id"]?.url)).toBe(
+      "https://man.archlinux.org/man/foot-ctlseqs.7.en",
+    )
+    expect(publicSpecUrl("extensions.osc555-flash", raw["extensions.osc555-flash"]?.url)).toBe(
+      "https://man.archlinux.org/man/foot-ctlseqs.7.en",
+    )
+    expect(publicSpecUrl("text.wide.emoji-zwj", raw["text.wide.emoji-zwj"]?.url)).toBe(
+      "https://unicode.org/reports/tr51/#Emoji_ZWJ_Sequences",
+    )
+    expect(publicSpecUrl("extensions.osc1337-capabilities", raw["extensions.osc1337-capabilities"]?.url)).toBe(
+      "https://iterm2.com/feature-reporting/",
+    )
+    expect(publicSpecUrl("extensions.kitty-graphics.transmit", raw["extensions.kitty-graphics.transmit"]?.url)).toBe(
+      "https://sw.kovidgoyal.net/kitty/graphics-protocol/#transferring-pixel-data",
+    )
+    expect(publicSpecUrl("extensions.kitty-graphics.display", raw["extensions.kitty-graphics.display"]?.url)).toBe(
+      "https://sw.kovidgoyal.net/kitty/graphics-protocol/#display-images-on-screen",
+    )
+    for (const id of [
+      "extensions.reflow",
+      "scrollback.accumulate",
+      "scrollback.total-lines",
+      "extensions.osc666-termprop",
+    ]) {
+      expect(publicSpecUrl(id, raw[id]?.url), id).toBe("")
+      expect(pub[id]?.url, id).toBeUndefined()
+    }
+    for (const id of [
+      "modes.altscreen-47",
+      "modes.altscreen-1047",
+      "modes.altscreen-1048",
+      "modes.xtpushsgr",
+      "modes.xtpopsgr",
+      "modes.xtsave",
+      "modes.xtrestore",
+      "modes.xtpushcolors",
+      "modes.xtpopcolors",
+      "device.xtwinops-14",
+      "device.xtwinops-16",
+      "device.xtwinops-18",
+      "device.xtwinops-20",
+      "device.xtwinops-21",
+      "device.xtwinops-22",
+      "device.xtwinops-23",
+    ]) {
+      expect(publicSpecUrl(id, raw[id]?.url), id).toBe(
+        "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_",
+      )
+    }
+
+    // No public feature keeps the broken -lparen-s-rparen anchor
+    for (const id of publicFeatureIds(raw)) {
+      expect(publicSpecUrl(id, raw[id]?.url), id).not.toContain("-lparen-s-rparen")
+    }
   })
 })
