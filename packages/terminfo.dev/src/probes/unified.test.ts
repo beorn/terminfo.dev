@@ -3359,9 +3359,23 @@ it.each([
   { forwarded: false, ownFrame: true, code: "8", colour: "38:2:221:221:221", expected: "probe-todo" },
   { forwarded: false, ownFrame: true, code: "53", colour: "38:2:7:8:53", expected: "probe-todo" },
   { forwarded: true, ownFrame: true, code: "53", colour: "38:2:7:8:53", expected: "untestable" },
+  // #34529 Piece 131 (c): Herdr 0.9.5 repaints chrome with standalone colon-form extended colours (`48:5:5`,
+  // `48:2:24:24:37`, `38:5:42`) and forwards SGR 4 (`handled: "4"`) rather than SGR 7. Standalone colon-form fg/bg
+  // colours are skipped while semicolon/malformed/compound/58 extended-colour lines remain refused.
+  { mux: "herdr", forwarded: false, ownFrame: true, code: "53", handled: "4", colour: "48:5:5", expected: "unsupported" },
+  { mux: "herdr", forwarded: false, ownFrame: true, code: "53", handled: "4", colour: "48:2:24:24:37", expected: "unsupported" },
+  { mux: "herdr", forwarded: false, ownFrame: true, code: "53", handled: "4", colour: "38:5:42", expected: "unsupported" },
+  { mux: "herdr", forwarded: true, ownFrame: true, code: "53", handled: "4", colour: "48:5:5", expected: "untestable" },
+  { mux: "herdr", forwarded: false, ownFrame: true, code: "53", handled: "4", colour: "48:5:256", expected: "probe-todo" },
+  { mux: "herdr", forwarded: false, ownFrame: true, code: "53", handled: "4", colour: "48;5;5", expected: "probe-todo" },
+  { mux: "herdr", forwarded: false, ownFrame: true, code: "53", handled: "4", colour: "48:5:5;53", expected: "probe-todo" },
+  { mux: "herdr", forwarded: false, ownFrame: true, code: "53", handled: "4", colour: "58:5:5", expected: "probe-todo" },
 ] as const)("attributes mux pixel negatives at the existing finalise site (case %#)", async (scenario) => {
   verifiedBatchFixture()
   vi.spyOn(process.stdout, "write").mockReturnValue(true)
+  const muxId = "mux" in scenario ? scenario.mux : "tmux"
+  const muxVersion = muxId === "herdr" ? "0.9.5" : "3.8"
+  const handledCode = "handled" in scenario ? scenario.handled : "7"
   const code = "code" in scenario ? scenario.code : "4:3"
   const id = code === "8" ? "sgr.hidden" : code === "53" ? "sgr.overline" : "sgr.underline.curly"
   const definition = ALL_PROBES.find((probe) => probe.id === id)!
@@ -3382,19 +3396,19 @@ it.each([
   const colour = "colour" in scenario ? `select_graphic_rendition ${scenario.colour}\n` : ""
   const native = readFileSync(new URL("../fixtures/kitty-mux-sgr.txt", import.meta.url), "utf8")
     .replace(target, colour + (scenario.forwarded ? target.replace("4:3", code) : ""))
-    .replace(handled, "omitHandled" in scenario ? "" : handled)
+    .replace(handled, "omitHandled" in scenario ? "" : `select_graphic_rendition ${handledCode}\n`)
   const writes = JSON.parse(readFileSync(new URL("../fixtures/kitty-mux-sgr.trace.json", import.meta.url), "utf8")) as {
     calls: Array<{ args: [string] }>
   }
   const processIdentity = { pid: process.pid, startTicks: "1", ttyRdev: 1 }
   const subject = {
     kind: "mux" as const,
-    id: "tmux",
-    version: "3.8",
+    id: muxId,
+    version: muxVersion,
     os: "linux",
     osVersion: null,
     outerTerminal: "kitty",
-    mux: "tmux",
+    mux: muxId,
     config: null,
     permissions: null,
   }
@@ -3403,20 +3417,22 @@ it.each([
     sourceRevision,
     manifest,
     source: { kind: "live" },
-    intendedSubject: { kind: "mux", id: "tmux" },
+    intendedSubject: { kind: "mux", id: muxId },
   })
   draft.subject = subject
   const frameRef = `sha256:${"a".repeat(64)}`
   try {
     vi.stubEnv("TERMINFO_RUN_ID", runId)
-    vi.stubEnv("TERMINFO_MUX_KIND", "tmux")
+    vi.stubEnv("TERMINFO_MUX_KIND", muxId)
     vi.stubEnv("TERMINFO_TARGET_ID", "kitty")
-    vi.stubEnv("TERMINFO_TARGET_VERSION", "0.49.2")
+    vi.stubEnv("TERMINFO_TARGET_VERSION", muxId === "herdr" ? "0.51.1" : "0.49.2")
     vi.stubEnv("TERMINFO_CAPTURE_DIRECTORY", capture)
     definition.termWrites = "query"
     delete definition.termNeedsGeometry
     definition.term = async (ctx) => {
-      for (const call of writes.calls) ctx.write(call.args[0].replace("[4:3m", "[" + code + "m"))
+      for (const call of writes.calls) {
+        ctx.write(call.args[0].replace("[4:3m", "[" + code + "m").replace("[7m", "[" + handledCode + "m"))
+      }
       appendFileSync(logPath, native)
       const frames = [
         await ctx.capture!({ role: "control", label: "Prequalified plain sample" }),
@@ -3445,12 +3461,12 @@ it.each([
     const batch = await runProbeBatch({
       ids: [id],
       draft,
-      subject: { kind: "mux", id: "tmux", os: "linux" },
+      subject: { kind: "mux", id: muxId, os: "linux" },
       ownedTerminal: {
         ...geometryOwner(measured(24, 80)),
         muxAttachmentProof: {
           platform: "linux",
-          mux: "tmux",
+          mux: muxId,
           launchRunId: runId,
           captureRunId: runId,
           bootId: "fixture",
@@ -3461,9 +3477,9 @@ it.each([
           collector: processIdentity,
           attachedClient: processIdentity,
           chain: [],
-          executable: { path: "/fixture/tmux", sha256: "a".repeat(64), version: "3.8" },
+          executable: { path: `/fixture/${muxId}`, sha256: "a".repeat(64), version: muxVersion },
           config: { path: "/fixture/mux-empty.conf", sha256: "a".repeat(64) },
-          socketPath: "/fixture/tmux.sock",
+          socketPath: `/fixture/${muxId}.sock`,
           session: "fixture",
         },
       },
@@ -3481,8 +3497,8 @@ it.each([
     } else {
       expect(batch.notTested.find((item) => item.featureId === id)).toBeUndefined()
     }
-    if (scenario.expected === "unsupported") expect(result.reason).toMatch(/tmux.*did not forward/i)
-    if ("code" in scenario && !scenario.forwarded) {
+    if (scenario.expected === "unsupported") expect(result.reason).toMatch(new RegExp(`${muxId}.*did not forward`, "i"))
+    if ("code" in scenario && !scenario.forwarded && muxId === "tmux") {
       expect(result.reason).toContain("Kitty's terminal entry")
       expect(result.tests.find((test) => test.id === "attribute")?.reason).toBe(result.reason)
     } else if (scenario.expected === "probe-todo" && scenario.ownFrame) {
@@ -3490,13 +3506,13 @@ it.each([
         "omitHandled" in scenario ? "handled control was not forwarded" : "Extended-colour",
       )
     }
-    if (scenario.expected !== "probe-todo" || "code" in scenario) {
+    if (scenario.expected !== "probe-todo" || ("code" in scenario && muxId === "tmux")) {
       expect(JSON.parse(batch.rawReplies[`${id}.outerCommands`]!)).toMatchObject({
         status: "measured",
         targetSent: scenario.forwarded,
         detail: { appended: native },
       })
-      const retained = { ...asRun(batch), subject, intendedSubject: { kind: "mux", id: "tmux" } }
+      const retained = { ...asRun(batch), subject, intendedSubject: { kind: "mux", id: muxId } }
       const decoded = decodeCollectorDraft(
         "mux-sgr-command.json",
         JSON.stringify(retained),

@@ -2005,7 +2005,11 @@ export async function sgrReadbackDecision(
         const { effectSeen, ...picture } = captured
         const conflict = sgrCaptureReplyConflict(id, reply, result.observation?.outcome, picture)
         if (!conflict) return picture
-        if (!effectSeen || picture.observation?.outcome !== "unsupported") return conflict
+        // #34529 Piece 131 (d): when a mux (Herdr) claims DECRQSS 0;8 while drawing visible text, two equal pictures
+        // may decide No against the mux's own answer ONLY when a verified direct WezTerm control run proved hidden
+        // text for this exact outer WezTerm version/config AND a key reached the window. Without that control, stay open.
+        const hasHiddenControl = id === "sgr.hidden" && ctx.outerHiddenTextControlVerified === true
+        if ((!effectSeen && !hasHiddenControl) || picture.observation?.outcome !== "unsupported") return conflict
         const unreached = await keyMissesWindow(ctx)
         return unreached ? withNote(conflict, unreached) : withNote(picture, CLAIM_WITHOUT_EFFECT)
       }

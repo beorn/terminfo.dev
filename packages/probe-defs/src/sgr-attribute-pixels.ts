@@ -833,7 +833,15 @@ export function attributePixelCapture(
       { name: "plain", sequence: "", sample },
       { name: "target", sequence: fixture.sequence, sample },
       { name: "made-up", sequence: "\x1b[99m", sample },
-      { name: "handled", sequence: id === "sgr.inverse" ? "\x1b[4m" : "\x1b[7m", sample },
+      // #34529 Piece 131 (c): Herdr renders SGR 7 (inverse) as explicit swapped RGB colours instead of emitting
+      // `select_graphic_rendition 7`, whereas it emits `select_graphic_rendition 0;4;...` for SGR 4 (single underline).
+      // Use SGR 4 as the handled phase when reading outer Kitty SGR commands on `sgr.overline` so phase 3 carries a
+      // real SGR attribute command (`sgrPaintMatcher` accepts `4` or `7`).
+      {
+        name: "handled",
+        sequence: id === "sgr.inverse" || (id === "sgr.overline" && ctx.outerCommandLog === true) ? "\x1b[4m" : "\x1b[7m",
+        sample,
+      },
       // The second round only asks whether light text gets dimmer. The first one has ruled out inverse.
       ...(colours ? [] : references).map(({ name, sequence, sample: override }) => ({
         name,

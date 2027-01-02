@@ -133,6 +133,7 @@ interface HiddenSimOptions {
   readonly outerImageControlRecordPath?: string
   readonly outerVersion?: string
   readonly outerConfigSha256?: string
+  readonly keyArrives?: boolean
 }
 
 async function runHiddenBatch(options: HiddenSimOptions) {
@@ -257,6 +258,17 @@ async function runHiddenBatch(options: HiddenSimOptions) {
       source.captureGeometry = { geometry, source: "measured by complete raster calibration" }
       source.insideMultiplexer = true
       if (subjectId === "tmux" || subjectId === "screen") source.mux = subjectId
+      if (options.keyArrives !== undefined) {
+        source.input = {
+          injectKey: async (key: string) => {
+            if (options.keyArrives) {
+              queueMicrotask(() => {
+                process.stdin.emit("data", Buffer.from(key))
+              })
+            }
+          },
+        } as never
+      }
     },
     capture,
     ...(options.outerImageControl ? { outerImageControl: options.outerImageControl } : {}),
@@ -325,8 +337,67 @@ describe("Piece 49 Part 3: sgr.hidden in multiplexers inside WezTerm", () => {
     },
   )
 
-  test("Herdr DECRQSS claiming 0;8 while WezTerm pixels stay visible stays probe-conflict (never false No)", async () => {
-    const conflictBatch = await runHiddenBatch({
+  test("Piece 131 (d): Herdr DECRQSS 0;8 with visible pixels grades Unsupported ONLY with verified WezTerm control + focus key; without control or focus stays probe-conflict", async () => {
+    // Verified WezTerm control proving sgr.hidden + focus key arrives -> two equal pictures decide Unsupported against DECRQSS 0;8
+    const decidedBatch = await runHiddenBatch({
+      subjectId: "herdr",
+      outerTerminal: "wezterm",
+      hiddenWorks: false,
+      decrqssReply: "\x1bP1$r0;8m\x1b\\\x1b[?62;22c",
+      outerImageControl: VALID_CONTROL,
+      outerVersion: WEZTERM_VERSION,
+      outerConfigSha256: WEZTERM_CONFIG_HASH,
+      keyArrives: true,
+    })
+    const decided = decidedBatch.results.find((entry) => entry.featureId === "sgr.hidden")
+    expect(decided?.status, decided?.reason).toBe("unsupported")
+    expect(decided?.reason).toContain(CONTROL_RUN_ID)
+    expect(decided?.reason).toContain("0;8")
+    expect(decided?.reason).toContain("a key reached the window")
+    const parsedDecided = parseBatchObservation(decidedBatch, "sgr.hidden")
+    expect(parsedDecided.outcome).toBe("unsupported")
+    expect(parsedDecided.frames && parsedDecided.frames.length).toBeGreaterThanOrEqual(2)
+
+    // Without WezTerm control -> stays probe-conflict (open)
+    const noControl = await runHiddenBatch({
+      subjectId: "herdr",
+      outerTerminal: "wezterm",
+      hiddenWorks: false,
+      decrqssReply: "\x1bP1$r0;8m\x1b\\\x1b[?62;22c",
+      outerVersion: WEZTERM_VERSION,
+      outerConfigSha256: WEZTERM_CONFIG_HASH,
+      keyArrives: true,
+    })
+    expect(noControl.results.find((entry) => entry.featureId === "sgr.hidden")?.status).toBe("probe-conflict")
+
+    // With non-WezTerm outer terminal (Kitty) -> stays probe-conflict (open)
+    const kittyOuter = await runHiddenBatch({
+      subjectId: "herdr",
+      outerTerminal: "kitty",
+      hiddenWorks: false,
+      decrqssReply: "\x1bP1$r0;8m\x1b\\\x1b[?62;22c",
+      outerImageControl: VALID_CONTROL,
+      outerVersion: WEZTERM_VERSION,
+      outerConfigSha256: WEZTERM_CONFIG_HASH,
+      keyArrives: true,
+    })
+    expect(kittyOuter.results.find((entry) => entry.featureId === "sgr.hidden")?.status).toBe("probe-conflict")
+
+    // With control that proved images only (not sgr.hidden) -> stays probe-conflict (open)
+    const imagesOnly = await runHiddenBatch({
+      subjectId: "herdr",
+      outerTerminal: "wezterm",
+      hiddenWorks: false,
+      decrqssReply: "\x1bP1$r0;8m\x1b\\\x1b[?62;22c",
+      outerImageControl: { ...VALID_CONTROL, supportedFeatures: ["extensions.iterm2-images", "extensions.sixel"] },
+      outerVersion: WEZTERM_VERSION,
+      outerConfigSha256: WEZTERM_CONFIG_HASH,
+      keyArrives: true,
+    })
+    expect(imagesOnly.results.find((entry) => entry.featureId === "sgr.hidden")?.status).toBe("probe-conflict")
+
+    // With valid WezTerm control, but no focus key (no input injector or key does not arrive) -> stays probe-conflict (open)
+    const noKey = await runHiddenBatch({
       subjectId: "herdr",
       outerTerminal: "wezterm",
       hiddenWorks: false,
@@ -335,8 +406,7 @@ describe("Piece 49 Part 3: sgr.hidden in multiplexers inside WezTerm", () => {
       outerVersion: WEZTERM_VERSION,
       outerConfigSha256: WEZTERM_CONFIG_HASH,
     })
-    const res = conflictBatch.results.find((entry) => entry.featureId === "sgr.hidden")
-    expect(res?.status).toBe("probe-conflict")
+    expect(noKey.results.find((entry) => entry.featureId === "sgr.hidden")?.status).toBe("probe-conflict")
   })
 
   test("safeguard mutations: ANY missing/mismatched control condition keeps mux sgr.hidden negative demoted to probe-todo", async () => {

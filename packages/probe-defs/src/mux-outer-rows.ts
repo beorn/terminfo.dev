@@ -161,26 +161,26 @@ export const MUX_OUTER_LOG_ROWS: Readonly<Record<string, MuxOuterRow>> = {
 }
 
 /**
- * #33630 Slice B (@cto 04909b3f): the four underline-colour rows read the outer record on Screen 5.0.3 only. Screen's
- * outer kitty record (run 0eede3773e7c) carried no SGR 58 or 59 line anywhere, and only the indexed row has a paint
- * witness window, so each row takes this arm: its own 58 target (59 for the reset row, after a 58 to reset), then the
- * shared title control. tmux and every other engine keep the colour capture they had.
+ * #33630 Slice B (@cto 04909b3f), #34529 Piece 124 item 8 & Piece 131 (a): the four underline-colour rows read the
+ * outer record on Screen 5.0.3 and Herdr 0.9.5. Each row draws a character after SGR 58 (and before/after SGR 59 on the
+ * reset row) so a cell-based multiplexer cannot legitimately coalesce the SGR away before painting, then sends the
+ * shared printed text and title controls. tmux and every other engine keep the colour capture they had.
  */
 export const MUX_OUTER_UNDERLINE_COLOUR_ROWS: Readonly<Record<string, MuxOuterRow>> = {
   "sgr.underline-color-indexed": {
     branch: "underline-color-indexed-mux-outer-command",
     label: "SGR 58 (indexed underline colour)",
-    write: "\u001b[4m\u001b[58:5:2m",
+    write: "\u001b[4m\u001b[58:5:2mX",
   },
   "sgr.underline-color-rgb": {
     branch: "underline-color-rgb-mux-outer-command",
     label: "SGR 58 (RGB underline colour)",
-    write: "\u001b[4m\u001b[58:2::255:0:128m",
+    write: "\u001b[4m\u001b[58:2::255:0:128mX",
   },
   "sgr.underline.color": {
     branch: "underline-color-mux-outer-command",
     label: "SGR 58 (underline colour)",
-    write: "\u001b[4m\u001b[58:2::255:0:128m",
+    write: "\u001b[4m\u001b[58:2::255:0:128mX",
   },
   "sgr.underline-color-reset": {
     branch: "underline-color-reset-mux-outer-command",
@@ -1175,11 +1175,11 @@ export const muxSmoothScrollGrade = muxOuterRowGrade(MUX_SMOOTH_SCROLL_ROW, {
 })
 
 /**
- * Progress bar (OSC 9;4) in Herdr 0.9.5 (#34529 Piece 43 Step 6, @cpo/term Dec 31):
+ * Progress bar (OSC 9;4) in Herdr 0.9.5 (#34529 Piece 43 Step 6, Piece 131 (b)):
  * No is possible (not Untestable) only when ALL hold:
  * (a) whole-window capture stayed unchanged after OSC 9;4;1;50 (with paint/restore and made-up OSC 99999 controls),
- * (b) Kitty's outer command log shows no OSC 9;4 forwarded although this run's OSC 52 clipboard write and printed
- *     marker arrived in the same run (with cursor-position fence answered),
+ * (b) Kitty's outer command log shows no OSC 9;4 forwarded although this run's printed text and window title arrived
+ *     in the same run (with cursor-position fence answered),
  * (c) Kitty alone of the same version logs OSC 9;4 directly (verified by hand, e.g. run 0b7017ee).
  * For Screen/Zellij (`herdrProgressCheck !== true`), delegates to the standard `muxOuterRowGrade`.
  */
@@ -1221,24 +1221,24 @@ export function muxOsc9ProgressGrade(read: OuterCommandRead, callback?: ProbeCal
   if (seen.fenceAnswered !== true) {
     return open(
       "probe-todo",
-      "No cursor-position answer came back after OSC 9;4 and the clipboard control, so Herdr may not have read them yet.",
+      "No cursor-position answer came back after OSC 9;4 and the printed/title controls, so Herdr may not have read them yet.",
     )
   }
-  if (read.findings?.clipboardArrived !== true) {
+  if (read.passedOn !== "title" && read.passedOn !== "title-by-setting") {
     return open(
       "probe-todo",
-      "The outer terminal's log does not prove that this run's OSC 52 clipboard command arrived, so a missing OSC 9;4 says nothing.",
+      "The outer terminal's log does not prove that this run's window title arrived beside the printed text, so a missing OSC 9;4 says nothing.",
     )
   }
   const frames = Array.isArray(seen.frames) ? (seen.frames as ObservationFrame[]) : undefined
   const note =
     `Unsupported: whole-window capture stayed unchanged after OSC 9;4;1;50 (after plain paint/restore and made-up OSC 99999 controls), ` +
-    `and outer ${outer} command log shows this run's OSC 52 clipboard command and printed marker arrived with no OSC 9;4 passed on ` +
+    `and outer ${outer} command log shows this run's printed text and window title arrived with no OSC 9;4 passed on ` +
     `(${trace.lines} lines; trace sha256 ${trace.sha256}). ` +
     HERDR_OSC9_PROGRESS_SOURCE_NOTE
   const graded = parserStateResult(
     false,
-    "whole window unchanged after OSC 9;4;1;50, and outer log shows same-run OSC 52 clipboard command and printed text with no OSC 9;4",
+    "whole window unchanged after OSC 9;4;1;50, and outer log shows same-run printed text and window title with no OSC 9;4",
     state,
     note,
   )

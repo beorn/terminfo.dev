@@ -306,9 +306,44 @@ describe("Piece 127 controlled Kitty-log multiplexer rows (#34529 Items 1, 3, 5)
     }
   })
 
-  test("Item 3 (C13): Herdr 0.9.5 sgr.underline-color-reset (SGR 59) reads outer Kitty log", { timeout: 20_000 }, async () => {
-    const runHerdr59 = async (extra: string[]) => {
-      const definition = ALL_PROBES.find((probe) => probe.id === "sgr.underline-color-reset")!
+  test("Piece 131 (e): tmux extensions.kitty-graphics.transmit uses outer Kitty log ONLY with set-titles on; default setup keeps direct query probe", async () => {
+    for (const config of ["empty", null, undefined] as const) {
+      const read = beginMuxSgrCommandRead({
+        featureId: "extensions.kitty-graphics.transmit",
+        subject: { kind: "mux", id: "tmux", version: VERSIONS.tmux, os: "linux", outerTerminal: "kitty", config },
+      })
+      expect(read.status, `tmux config=${String(config)}`).toBe("unavailable")
+      if (read.status === "unavailable") {
+        expect(read.reason).toContain("set-titles on")
+      }
+    }
+    // Without outerCommandLog (default tmux setup), the probe keeps its pre-Piece-127 direct query_reply path and
+    // grades Unsupported on fenced silence without needing an outer Kitty log or control run 330.
+    const definition = ALL_PROBES.find((probe) => probe.id === "extensions.kitty-graphics.transmit")!
+    const sentinel = {
+      raw: "\x1b[?1;2c",
+      rawBase64: btoa("\x1b[?1;2c"),
+      match: null,
+      reason: "sentinel" as const,
+      sentinel: { atMs: 4, graceMs: 250 },
+    }
+    const raw = await (definition.term as (ctx: unknown) => Promise<{ observation?: { outcome: string; assertionType: string } }>)({
+      kind: "live",
+      mux: "tmux",
+      backendName: "tmux",
+      backendVersion: VERSIONS.tmux,
+      insideMultiplexer: true,
+      randomUUID: () => "01234567-89ab-cdef-0123-456789abcdef",
+      write: () => {},
+      queryWithSentinelOutcome: async () => sentinel,
+    })
+    expect(raw.observation?.outcome).toBe("unsupported")
+    expect(raw.observation?.assertionType).toBe("query_reply")
+  })
+
+  test("Item 3 (C13) & Piece 131 (a): Herdr 0.9.5 underline-colour rows (SGR 58/59) read outer Kitty log and pass finalizeVisualResult", { timeout: 20_000 }, async () => {
+    const runHerdrUnderline = async (featureId: string, extra: string[]) => {
+      const definition = ALL_PROBES.find((probe) => probe.id === featureId)!
       const writes: string[] = []
       const log = createCallLog()
       const recorded = withCallLog(
@@ -324,7 +359,7 @@ describe("Piece 127 controlled Kitty-log multiplexer rows (#34529 Items 1, 3, 5)
         },
         { mode: "record", log },
       )
-      const dir = mkdtempSync(join(tmpdir(), "piece127-herdr59-"))
+      const dir = mkdtempSync(join(tmpdir(), "piece127-herdr-ul-"))
       try {
         mkdirSync(join(dir, "artifacts"))
         writeFileSync(join(dir, "daemon.log"), "")
@@ -333,9 +368,10 @@ describe("Piece 127 controlled Kitty-log multiplexer rows (#34529 Items 1, 3, 5)
         vi.stubEnv("TERMINFO_MUX_KIND", "herdr")
         vi.stubEnv("TERMINFO_TARGET_ID", "kitty")
         vi.stubEnv("TERMINFO_TARGET_VERSION", "0.51.1")
+        const subject = { kind: "mux" as const, id: "herdr", version: "0.9.5", os: "linux", outerTerminal: "kitty", config: "empty" }
         const read = beginMuxSgrCommandRead({
-          featureId: "sgr.underline-color-reset",
-          subject: { kind: "mux", id: "herdr", version: "0.9.5", os: "linux", outerTerminal: "kitty", config: "empty" },
+          featureId,
+          subject,
           proof: { platform: "linux", mux: "herdr", launchRunId: RUN_ID, collector: { pid: process.pid } } as never,
         })
         if (read.status !== "ready") throw new Error(read.reason)
@@ -346,17 +382,38 @@ describe("Piece 127 controlled Kitty-log multiplexer rows (#34529 Items 1, 3, 5)
         writeFileSync(join(dir, "daemon.log"), [...extra, ...defaultControls("herdr", name), ""].join("\n"))
         const outer = await read.read(JSON.stringify(snapshotCallLog(log)))
         const graded = definition.outerCommands!.grade(outer as never, raw as never)
-        return graded.observation?.outcome ?? graded.tests?.[0]?.status ?? "open"
+        const status = graded.observation?.outcome ?? graded.tests?.[0]?.status ?? "open"
+        const finalized = finalizeVisualResult(
+          {
+            featureId,
+            status: status as ProbeResult["status"],
+            criterionBranch: graded.criterionBranch,
+            assertionType: graded.observation?.assertionType,
+            attempt: { scope: "probe" },
+            reason: graded.observation?.note ?? graded.tests?.[0]?.reason,
+            tests: (graded.tests ?? []).map((t) => ({ ...t, attempt: { scope: "probe" as const }, assertionRefs: t.assertionRefs ?? [] })),
+          },
+          subject,
+          [],
+        )
+        return finalized.status
       } finally {
         rmSync(dir, { recursive: true, force: true })
       }
     }
-    const [dropped, forwarded] = await Promise.all([
-      runHerdr59([]),
-      runHerdr59(["select_graphic_rendition 59"]),
-    ])
-    expect(dropped).toBe("unsupported")
-    expect(forwarded).toBe("probe-todo")
+    for (const [featureId, forwardedLine] of [
+      ["sgr.underline.color", "select_graphic_rendition 58:2::255:0:128"],
+      ["sgr.underline-color-indexed", "select_graphic_rendition 58:5:2"],
+      ["sgr.underline-color-rgb", "select_graphic_rendition 58:2::255:0:128"],
+      ["sgr.underline-color-reset", "select_graphic_rendition 59"],
+    ] as const) {
+      const [dropped, forwarded] = await Promise.all([
+        runHerdrUnderline(featureId, []),
+        runHerdrUnderline(featureId, [forwardedLine]),
+      ])
+      expect(dropped, `${featureId} dropped`).toBe("unsupported")
+      expect(forwarded, `${featureId} forwarded`).toBe("probe-todo")
+    }
   })
 
   test("Item 1 (B1): finalizeVisualResult never blames outer Kitty for Screen's five color reset/stack rows", () => {

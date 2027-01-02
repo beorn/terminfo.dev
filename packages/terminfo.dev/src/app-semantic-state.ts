@@ -1557,13 +1557,17 @@ function muxSgrCommandPhases(text: string, nonce: string): OuterCommandScan<[str
       if (!parameters || !/^(?:\d+(?::\d+)*)(?:;\d+(?::\d+)*)*$/.test(parameters)) {
         error = `Unrecognized outer SGR command report: ${line}`
       } else if (
-        /^38:2:\d{1,3}:\d{1,3}:\d{1,3}$/.test(parameters) &&
-        parameters
-          .split(":")
-          .slice(2)
-          .every((channel) => Number(channel) <= 255)
+        // #34529 Piece 131 (c): tmux repaints its foreground (`38:2:R:G:B`), and Herdr repaints its pane background
+        // and foreground with standalone colon-form extended colours (`48:5:5`, `48:2:R:G:B`, `38:5:N`, `38:2:R:G:B`).
+        // Standalone colon-form fg/bg colours (`38`/`48`, never `58` underline colour, never semicolon-separated or
+        // compound `;...`) are colour operands, never text attributes.
+        ((/^[34]8:2:(?:\d{0,3}:)?\d{1,3}:\d{1,3}:\d{1,3}$/.test(parameters) &&
+          parameters
+            .split(":")
+            .slice(2)
+            .every((channel) => channel === "" || Number(channel) <= 255)) ||
+          (/^[34]8:5:\d{1,3}$/.test(parameters) && Number(parameters.split(":")[2]) <= 255))
       ) {
-        // tmux repaints its foreground between witnesses. These three operands are colour channels, never attributes.
         continue
       } else if (parameters.split(";").some((value) => [38, 48, 58].includes(Number(value.split(":")[0])))) {
         error = `Extended-colour outer SGR command report cannot identify attribute forwarding: ${line}`
@@ -2081,89 +2085,12 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
       const standard = controlTargetMatcher({
         label: row.label,
         target: { write: row.write, match },
+        ...(id === "extensions.osc9-progress" && { otherForm: /OSC.*9;4|desktop_notify 9/ }),
         artifact: "mux-outer-row",
       })
-      if (id !== "extensions.osc9-progress") return [id, standard]
-      // #34529 Piece 43 Step 6: Herdr 0.9.5 does not forward window titles as delivered, so it proves
-      // outer forwarding via a same-run OSC 52 clipboard write + printed marker after whole-window capture.
-      // Screen and Zellij keep the exact standard title+text matcher.
-      const progressMatcher: OuterCommandMatcher = {
-        label: row.label,
-        artifact: "mux-outer-row",
-        plan(writes, mux) {
-          if (mux !== "herdr") return standard.plan(writes, mux)
-          const clipMatches: Array<{ index: number; nonce: string; base64: string }> = []
-          for (let i = 0; i < writes.length; i += 1) {
-            const m = /^\x1b\]52;c;([A-Za-z0-9+/=]+)\x07$/.exec(writes[i]!)
-            if (!m) continue
-            let decoded: string
-            try {
-              decoded = Buffer.from(m[1]!, "base64").toString("utf8")
-            } catch {
-              continue
-            }
-            if (/^tdv-prog-[0-9a-f]{24}$/.test(decoded)) {
-              clipMatches.push({ index: i, nonce: decoded, base64: m[1]! })
-            }
-          }
-          if (clipMatches.length !== 1) {
-            throw new Error(`Outer ${row.label} trace for Herdr needs exactly one OSC 52 clipboard control write`)
-          }
-          const { index: clipIndex, nonce, base64 } = clipMatches[0]!
-          const printIndex = writes.findIndex((value, idx) => idx > clipIndex && value === `\r\n${nonce}\r\n`)
-          if (printIndex < 0) {
-            throw new Error(
-              `Outer ${row.label} trace for Herdr has no printed marker after its OSC 52 clipboard control`,
-            )
-          }
-          const targetBeforeControl = writes.slice(0, clipIndex).some((value) => value.includes(row.write))
-          if (!targetBeforeControl) {
-            throw new Error(
-              `Outer ${row.label} trace for Herdr has no OSC 9;4;1;50 write before its OSC 52 clipboard control`,
-            )
-          }
-          const expectedClipboardLine = `clipboard_control 52 c;${base64}`
-          return {
-            nonce,
-            window: "deadline",
-            scan(text) {
-              const unknown: string[] = []
-              const seen: { control?: number; clipboard?: number; target?: number } = {}
-              for (const lineMatch of text.matchAll(/([^\n]*)\n/g)) {
-                const line = lineMatch[1] ?? ""
-                if (line.startsWith("draw ") && line.slice(5).trim() === nonce) seen.control ??= lineMatch.index
-                else if (line === expectedClipboardLine) seen.clipboard ??= lineMatch.index
-                else if (match.test(line)) seen.target ??= lineMatch.index
-                else unknown.push(line)
-              }
-              return { commands: seen, start: seen.target ?? seen.clipboard ?? seen.control, unknown: named(unknown) }
-            },
-            decide(scan) {
-              const seen = scan.commands as { control?: number; clipboard?: number; target?: number }
-              const other = scan.unknown.lines.find((line) => /OSC.*9;4|desktop_notify 9/.test(line))
-              if (seen.target === undefined && other !== undefined) {
-                throw new Error(`Outer command record has OSC 9;4 in another form than the target line: ${other}`)
-              }
-              if (seen.target === undefined && seen.control === undefined) {
-                throw new NoPrintedControl(
-                  `The outer terminal's log doesn't show the text printed after ${row.label}, so a missing ${row.label} says nothing`,
-                )
-              }
-              if (seen.target === undefined && seen.clipboard === undefined) {
-                throw new NoPrintedControl(
-                  `The outer terminal's log shows the text printed after ${row.label}, but not the OSC 52 clipboard command sent in the same run, so a missing ${row.label} says nothing`,
-                )
-              }
-              return {
-                target: row.label,
-                targetSent: seen.target !== undefined,
-                findings: { clipboardArrived: seen.clipboard !== undefined },
-              }
-            },
-          }
-        },
-      }
-      return [id, progressMatcher]
+      // #34529 Piece 131 (b): Herdr uses the same printed-text and OSC 2 title controls as Screen and Zellij
+      // (Herdr writes OSC 52 locally to X11 and never passes it on to outer Kitty).
+      return [id, standard]
     }),
   ),
   // Kitty 0.51.1 asked directly, run 6db37959: "clipboard_control 52 c;?". A write names its text instead of "?".
@@ -2800,6 +2727,14 @@ export function beginMuxSgrCommandRead(input: {
     const { subject, proof } = input
     const env = process.env
     const titlesForwarded = muxForwardsTitle(subject.id, subject.config)
+    // #34529 Piece 131 (e): tmux forwards OSC 2 titles only when `set-titles on` is configured. In tmux's default
+    // setup, reading the outer Kitty log would leave `extensions.kitty-graphics.transmit` open for missing title,
+    // reopening today's No; keep the pre-Piece-127 direct query probe unless `set-titles` is on.
+    if (subject.id === "tmux" && input.featureId === "extensions.kitty-graphics.transmit" && titlesForwarded !== true) {
+      throw new Error(
+        "Outer command read for tmux extensions.kitty-graphics.transmit requires set-titles on; default setup keeps the direct query probe",
+      )
+    }
     if (
       subject.kind !== "mux" ||
       !declarations.some(

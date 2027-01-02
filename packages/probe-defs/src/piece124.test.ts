@@ -234,9 +234,13 @@ describe("Piece 124 Part B: testable library rows", () => {
   })
 })
 
-describe("Piece 124 Part C: multiplexer SGR 59 probe draws characters between SGR 58 and SGR 59 and after", () => {
-  test("Item 8: MUX_OUTER_UNDERLINE_COLOUR_ROWS['sgr.underline-color-reset'].write paints before and after SGR 59", () => {
-    const write = MUX_OUTER_UNDERLINE_COLOUR_ROWS["sgr.underline-color-reset"]!.write
-    expect(write).toMatch(/\x1b\[58:2::255:0:128m[^\x1b]+\x1b\[59m[^\x1b]+/)
+describe("Piece 124 Part C & Piece 131 (a): multiplexer SGR 58/59 probes draw characters so cell-based muxes cannot coalesce them", () => {
+  test("Item 8 & Piece 131 (a): MUX_OUTER_UNDERLINE_COLOUR_ROWS paints after SGR 58 and before/after SGR 59", () => {
+    const resetWrite = MUX_OUTER_UNDERLINE_COLOUR_ROWS["sgr.underline-color-reset"]!.write
+    expect(resetWrite).toMatch(/\x1b\[58:2::255:0:128m[^\x1b]+\x1b\[59m[^\x1b]+/)
+    for (const id of ["sgr.underline-color-indexed", "sgr.underline-color-rgb", "sgr.underline.color"] as const) {
+      const write = MUX_OUTER_UNDERLINE_COLOUR_ROWS[id]!.write
+      expect(write, id).toMatch(/\x1b\[58:[0-9:]+m[^\x1b]+/)
+    }
   })
 })

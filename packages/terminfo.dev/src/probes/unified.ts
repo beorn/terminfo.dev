@@ -27,6 +27,7 @@ import {
   localeOf,
   finalizeVisualResult,
   fontLigatureMuxCoverage,
+  hasVerifiedWezTermHiddenControl,
   withReplyFailureEvidence,
   storedAssertion,
   withDecidingCalls,
@@ -3205,6 +3206,25 @@ async function runProbeBatchInRun(
           })
         : undefined
     if (outerCommands?.status === "ready") probeSource.outerCommandLog = true
+    // #34529 Piece 131 (d): let `sgr.hidden` resolve a mux DECRQSS `0;8` vs visible-text conflict ONLY when a
+    // stored direct WezTerm control run proves `sgr.hidden` for this exact outer WezTerm version and config hash.
+    let muxOuterHiddenContext: MuxOuterImageContext | undefined
+    if (subject?.kind === "mux" && probe.id === "sgr.hidden") {
+      const recordPath =
+        options.outerImageControlRecordPath?.trim() || process.env.TERMINFO_OUTER_IMAGE_CONTROL_RECORD?.trim()
+      const control: OuterImageControlRun | undefined =
+        options.outerImageControl ??
+        (subject.outerTerminal === "wezterm" && recordPath ? readOuterImageControlRecord(recordPath) : undefined)
+      muxOuterHiddenContext = {
+        ...(control ? { control } : {}),
+        outerVersion: options.outerVersion ?? process.env.TERMINFO_TARGET_VERSION,
+        outerConfigSha256: options.outerConfigSha256 ?? process.env.TERMINFO_OUTER_CONFIG_SHA256,
+        redAndBlueVerified: false,
+      }
+      if (hasVerifiedWezTermHiddenControl(subject, muxOuterHiddenContext)) {
+        probeSource.outerHiddenTextControlVerified = true
+      }
+    }
     // The launcher starts Kitty with a background of its own when a multiplexer run asks for that color.
     const outerBackground = process.env.TERMINFO_OUTER_BACKGROUND
     if (outerBackground && outerCommands?.status === "ready") probeSource.outerBackground = outerBackground
@@ -4260,32 +4280,36 @@ async function runProbeBatchInRun(
           subject.kind === "mux" &&
           (probe.id === "extensions.iterm2-images" || probe.id === "extensions.sixel" || probe.id === "sgr.hidden")
         ) {
-          const recordPath =
-            options.outerImageControlRecordPath?.trim() || process.env.TERMINFO_OUTER_IMAGE_CONTROL_RECORD?.trim()
-          const control: OuterImageControlRun | undefined =
-            options.outerImageControl ??
-            (subject.outerTerminal === "wezterm" && recordPath ? readOuterImageControlRecord(recordPath) : undefined)
-          const rawCallback = batch.rawReplies[`${probe.id}.callbackResponse`]
-          let redAndBlueVerified = false
-          if (probe.id !== "sgr.hidden" && typeof rawCallback === "string") {
-            try {
-              const parsed = JSON.parse(rawCallback) as {
-                muxImageNegative?: { ordinaryColorControlSeen?: boolean; red?: string | null; blue?: string | null }
+          if (probe.id === "sgr.hidden" && muxOuterHiddenContext !== undefined) {
+            muxOuterImage = muxOuterHiddenContext
+          } else {
+            const recordPath =
+              options.outerImageControlRecordPath?.trim() || process.env.TERMINFO_OUTER_IMAGE_CONTROL_RECORD?.trim()
+            const control: OuterImageControlRun | undefined =
+              options.outerImageControl ??
+              (subject.outerTerminal === "wezterm" && recordPath ? readOuterImageControlRecord(recordPath) : undefined)
+            const rawCallback = batch.rawReplies[`${probe.id}.callbackResponse`]
+            let redAndBlueVerified = false
+            if (probe.id !== "sgr.hidden" && typeof rawCallback === "string") {
+              try {
+                const parsed = JSON.parse(rawCallback) as {
+                  muxImageNegative?: { ordinaryColorControlSeen?: boolean; red?: string | null; blue?: string | null }
+                }
+                const neg = parsed.muxImageNegative
+                redAndBlueVerified =
+                  neg?.ordinaryColorControlSeen === true &&
+                  (neg.red === "unchanged" || neg.red === "bytes-as-text") &&
+                  neg.red === neg.blue
+              } catch {
+                redAndBlueVerified = false
               }
-              const neg = parsed.muxImageNegative
-              redAndBlueVerified =
-                neg?.ordinaryColorControlSeen === true &&
-                (neg.red === "unchanged" || neg.red === "bytes-as-text") &&
-                neg.red === neg.blue
-            } catch {
-              redAndBlueVerified = false
             }
-          }
-          muxOuterImage = {
-            ...(control ? { control } : {}),
-            outerVersion: options.outerVersion ?? process.env.TERMINFO_TARGET_VERSION,
-            outerConfigSha256: options.outerConfigSha256 ?? process.env.TERMINFO_OUTER_CONFIG_SHA256,
-            redAndBlueVerified,
+            muxOuterImage = {
+              ...(control ? { control } : {}),
+              outerVersion: options.outerVersion ?? process.env.TERMINFO_TARGET_VERSION,
+              outerConfigSha256: options.outerConfigSha256 ?? process.env.TERMINFO_OUTER_CONFIG_SHA256,
+              redAndBlueVerified,
+            }
           }
         }
         try {

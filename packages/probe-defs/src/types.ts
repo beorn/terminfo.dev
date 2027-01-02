@@ -2422,6 +2422,12 @@ export interface TermProbeSource {
   /** This row's outer command log is ready to read: a multiplexer run in the Kitty the reader is made for (#34529). */
   outerCommandLog?: true
   /**
+   * True only when this multiplexer run's outer WezTerm version and start-settings hash match a stored direct
+   * WezTerm control run proving `sgr.hidden` (#34529 Piece 131 (d)). Allows two equal pictures (with focus key
+   * check) to decide No against a mux's own DECRQSS `0;8` claim; absent when no verified control exists.
+   */
+  outerHiddenTextControlVerified?: true
+  /**
    * True when the collector already verified disposable-terminal ownership for this row (a verified disposable
    * receipt or a verified run-scoped process owner whose scope covers this row's footprint). Absent in an
    * unowned user terminal (`npx terminfo.dev test`), so query-first probes (OSC 10/11/12) stay read-only there.
@@ -2624,8 +2630,8 @@ export interface TermProbeSource {
   /** Stored direct outer-terminal control run proving Kitty animation playback for mux runs (#34529 Piece 43 Step 3). */
   outerKittyAnimationControl?: OuterKittyAnimationControl
   /**
-   * Installed only on Herdr's `extensions.osc9-progress` run (#34529 Piece 43 Step 6): requires whole-window
-   * capture unchanged + same-run OSC 52 clipboard control and printed marker in Kitty's outer log.
+   * Installed only on Herdr's `extensions.osc9-progress` run (#34529 Piece 43 Step 6, Piece 131 (b)): requires
+   * whole-window capture unchanged + same-run printed text and window title in Kitty's outer log.
    */
   herdrProgressOuterCheck?: true
   /** Stored direct WezTerm control run proving red and blue images for mux image rows (#34529 Piece 43 Step 1). */

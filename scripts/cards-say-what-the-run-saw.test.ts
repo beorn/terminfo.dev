@@ -23,6 +23,7 @@ import { cardProofViolations, proveRedCard } from "../docs/.vitepress/theme/card
 import { appSuppliesNote, handsUnhandledToApp, takesHandlersFromApp } from "../docs/data/app-supplies.ts"
 import { offByDefaultOf } from "../docs/data/off-by-default.ts"
 import { classifyUntestableCause, currentTrace, macFolderCommands } from "../docs/data/run-trace.ts"
+import { muxOsc9ProgressGrade } from "@terminfo/probe-defs"
 import { runTraceFacts } from "@terminfo/run-parser"
 import { preloadStoredRuns, storedRow } from "./stored-row.fixture.ts"
 
@@ -3662,40 +3663,42 @@ describe("Piece 82 Point 1: multiplexer scrollback.viewport-hold-output (#34529)
   })
 })
 
-describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
-  // Exact output from muxOsc9ProgressGrade (packages/probe-defs/src/mux-outer-rows.ts:962-1045, 899102ad23).
-  const expected =
-    "whole window unchanged after OSC 9;4;1;50, and outer log shows same-run OSC 52 clipboard command and printed text with no OSC 9;4"
-  const graded = {
-    outerCommands: {
-      status: "measured",
-      outer: { app: "kitty", version: "0.51.1" },
-      target: "OSC 9;4 (progress)",
-      targetSent: false,
-      findings: { clipboardArrived: true },
-      trace: { lines: 12, sha256: "a".repeat(64) },
-      detail: { nonce: "tdv-prog-1", commands: { control: 10, clipboard: 8 }, unknown: { lines: [] } },
-    },
-    seen: { herdrProgressCheck: true, wholeWindowUnchanged: true, fenceAnswered: true },
-  }
-  const storedForProgress = (callback: unknown) =>
-    ({
-      runId: "piece82-p4",
+describe("Piece 82 Point 4 & Piece 131 (b): Herdr extensions.osc9-progress (#34529)", () => {
+  // Wire the real Herdr grader (muxOsc9ProgressGrade) into the page reader (evidenceFacts) so the two cannot drift.
+  type ProgressOuterRead = Parameters<typeof muxOsc9ProgressGrade>[0]
+  const seen = { herdrProgressCheck: true, wholeWindowUnchanged: true, fenceAnswered: true }
+  const outerRead = (passedOn: "title" | "title-by-setting" = "title-by-setting"): ProgressOuterRead => ({
+    status: "measured",
+    outer: { app: "kitty", version: "0.51.1" },
+    target: "OSC 9;4 (progress)",
+    targetSent: false,
+    passedOn,
+    trace: { lines: 12, sha256: "a".repeat(64), window: { offset: 0, endOffset: 512 } },
+    detail: { nonce: "tdv-prog-1", commands: { control: 10, titleBySetting: 11 }, unknown: { lines: [] } },
+  })
+  const storedFromGrader = (read: ProgressOuterRead = outerRead()) => {
+    const graded = muxOsc9ProgressGrade(read, { pass: false, response: JSON.stringify(seen) })
+    expect(graded.observation?.outcome).toBe("unsupported")
+    expect(graded.response).toBeDefined()
+    return {
+      runId: "piece131-b",
+      subjectId: "herdr",
       featureId: "extensions.osc9-progress",
       subjectKind: "mux",
       os: "linux",
       status: "unsupported",
       assertionType: "buffer_state",
-      writes: ["\x1b]9;4;1;50\x07", "\x1b]52;c;dGVzdA==\x07", "tdv-prog-1"],
+      writes: ["\x1b]9;4;1;50\x07", "\x1b]2;tdv-prog-1\x07", "tdv-prog-1"],
       queries: [],
       frameKinds: [],
       exchangeExtra: {},
-      callback,
-      assertions: [{ kind: "negative", expected, observed: JSON.stringify(callback) }],
-    }) as unknown as StoredEvidence
+      callback: JSON.parse(graded.response!) as Record<string, unknown>,
+      assertions: graded.assertions ?? [],
+    } as unknown as StoredEvidence
+  }
 
-  it("renders the decided Expected, Actual and clipboard+text+window evidence", () => {
-    const stored = storedForProgress(graded)
+  it("renders the decided Expected, Actual and window-title+text+window evidence from the real Herdr grader", () => {
+    const stored = storedFromGrader(outerRead("title-by-setting"))
     const evidence = evidenceSentences("extensions.osc9-progress", evidenceFacts(stored))
     const events = stored.writes.map((sequence) => ({ kind: "write" as const, sequence }))
     const model = buildCardModel({
@@ -3716,37 +3719,40 @@ describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
     )
     expect(model.steps.find((s) => s.result === "fail")?.code).toBe("ESC ]9;4;1;50 BEL")
     expect(evidence[1]).toBe(
-      "The OSC 9;4 command did not reach the terminal around it, but the clipboard command and the text sent after it did. Nothing changed in the window.",
+      "The OSC 9;4 command did not reach the terminal around it, but the window title and the text sent after it did, with the multiplexer's window_title setting on. Nothing changed in the window.",
+    )
+    const directTitle = evidenceSentences("extensions.osc9-progress", evidenceFacts(storedFromGrader(outerRead("title"))))
+    expect(directTitle[1]).toBe(
+      "The OSC 9;4 command did not reach the terminal around it, but the window title and the text sent after it did. Nothing changed in the window.",
     )
   })
 
-  it("refuses when clipboardArrived, printed text control, or wholeWindowUnchanged is missing", () => {
+  it("refuses when the window title, printed text control, or wholeWindowUnchanged is missing", () => {
+    const base = storedFromGrader(outerRead("title-by-setting"))
+    const cb = base.callback as { outerCommands: Record<string, unknown>; seen: Record<string, unknown> }
     expect(() =>
-      evidenceFacts(
-        storedForProgress({
-          ...graded,
-          outerCommands: { ...graded.outerCommands, findings: { clipboardArrived: false } },
-        }),
-      ),
+      evidenceFacts({
+        ...base,
+        callback: { ...cb, outerCommands: { ...cb.outerCommands, passedOn: undefined } },
+      }),
     ).toThrow(/progress outer-log reading/)
     expect(() =>
-      evidenceFacts(
-        storedForProgress({
-          ...graded,
-          seen: { ...graded.seen, wholeWindowUnchanged: false },
-        }),
-      ),
+      evidenceFacts({
+        ...base,
+        callback: { ...cb, seen: { ...cb.seen, wholeWindowUnchanged: false } },
+      }),
     ).toThrow(/progress outer-log reading/)
     expect(() =>
-      evidenceFacts(
-        storedForProgress({
-          ...graded,
+      evidenceFacts({
+        ...base,
+        callback: {
+          ...cb,
           outerCommands: {
-            ...graded.outerCommands,
-            detail: { nonce: "tdv-prog-1", commands: { clipboard: 8 }, unknown: { lines: [] } },
+            ...cb.outerCommands,
+            detail: { nonce: "tdv-prog-1", commands: { titleBySetting: 11 }, unknown: { lines: [] } },
           },
-        }),
-      ),
+        },
+      }),
     ).toThrow(/progress outer-log reading/)
   })
 })

@@ -3922,26 +3922,15 @@ async function wholeWindowOscAppCapture(
       if (ctx.outerCommandLog !== true) {
         return notTestedResult(OSC9_PROGRESS_APP_NO_OBSERVER, state())
       }
-      if (!ctx.withClipboardFixture) {
-        return notTestedResult(
-          `${id}: Herdr outer progress check requires an owned clipboard fixture for the OSC 52 control`,
-          state(),
-        )
-      }
-      const clipRun = await ctx.withClipboardFixture(async () => {
-        const nonce = `tdv-prog-${sourceRandomUUID(ctx).replaceAll("-", "").slice(0, 24)}`
-        const clipboardBase64 = btoa(nonce)
-        ctx.write(`\x1b]52;c;${clipboardBase64}\x07`)
-        ctx.write(`\r\n${nonce}\r\n`)
-        const fence = await ctx.queryCursorPosition()
-        return { pass: fence !== null, response: nonce }
-      })
+      // #34529 Piece 131 (b): Herdr writes OSC 52 locally to X11 and never passes it on to outer Kitty, so prove
+      // outer forwarding with the same printed text and OSC 2 title controls the other outer-log rows use.
+      writeMuxOuterControls(ctx)
+      const fence = await ctx.queryCursorPosition()
       return waitingForOuterLog(MUX_OUTER_LOG_ROWS["extensions.osc9-progress"]!, {
         ...state(),
         herdrProgressCheck: true,
         wholeWindowUnchanged: true,
-        fenceAnswered: clipRun.pass,
-        clipboardNonce: clipRun.response ?? "",
+        fenceAnswered: fence !== null,
       })
     }
     if (ctx.mux === undefined) return notTestedResult(OSC9_PROGRESS_APP_NO_OBSERVER, state())
@@ -12594,8 +12583,8 @@ const extensionDefinitions: ProbeDefinition[] = [
         )
       },
       // #44175 B6: a tmux pane reads its own stored 9;4 state instead of the outer window's picture;
-      // Screen/Zellij read Kitty's outer log directly; Herdr runs whole-window capture + OSC 52 outer log
-      // (#34529 Piece 43 Step 6); other terminal apps keep the pixel capture.
+      // Screen/Zellij read Kitty's outer log directly; Herdr runs whole-window capture + printed/title outer log
+      // (#34529 Piece 43 Step 6, Piece 131 (b)); other terminal apps keep the pixel capture.
       (ctx) => {
         if (ctx.conhostTaskbarProgress) return ctx.conhostTaskbarProgress(ctx.write, ctx.queryCursorPosition)
         if (ctx.readMuxProgress) return measureMuxOsc94Progress(ctx, ctx.readMuxProgress)

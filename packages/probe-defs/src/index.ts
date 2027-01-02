@@ -450,7 +450,12 @@ export function resolveProbeIds(
 
 export { collectorIds } from "./helpers.ts"
 export { BLINK_CLASS_MAX_PERIOD_MS, BLINK_CLASS_MIN_PERIOD_MS } from "./blink-coverage.ts"
-export { finalizeVisualResult, fontLigatureMuxCoverage, MUX_FONT_LIGATURE_NO_OBSERVABLE } from "./sgr.ts"
+export {
+  finalizeVisualResult,
+  fontLigatureMuxCoverage,
+  hasVerifiedWezTermHiddenControl,
+  MUX_FONT_LIGATURE_NO_OBSERVABLE,
+} from "./sgr.ts"
 export {
   colourSiblingSeparation,
   type ColourSiblingDecision,

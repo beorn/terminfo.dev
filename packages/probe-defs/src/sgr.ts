@@ -2210,6 +2210,28 @@ export function fontLigatureMuxCoverage(
   return declaredUntestableResult(MUX_FONT_LIGATURE_NO_OBSERVABLE, state)
 }
 
+/**
+ * Whether this multiplexer run has a verified stored direct WezTerm control run proving `sgr.hidden` for the exact
+ * same outer WezTerm version and start-settings hash (#34529 Piece 49 Part 3 & Piece 131 (d)).
+ */
+export function hasVerifiedWezTermHiddenControl(
+  target: Pick<ProbeSubject, "kind"> & Partial<Pick<ProbeSubject, "outerTerminal">>,
+  muxOuterImage?: MuxOuterImageContext,
+): boolean {
+  if (target.kind !== "mux" || target.outerTerminal !== "wezterm") return false
+  const ctrl = muxOuterImage?.control
+  return (
+    ctrl !== undefined &&
+    ctrl.terminalId === "wezterm" &&
+    ctrl.controlRunId.trim().length > 0 &&
+    ctrl.version.trim().length > 0 &&
+    ctrl.configSha256.trim().length > 0 &&
+    ctrl.supportedFeatures.includes("sgr.hidden") &&
+    muxOuterImage?.outerVersion === ctrl.version &&
+    muxOuterImage?.outerConfigSha256 === ctrl.configSha256
+  )
+}
+
 function finalizeMuxVisualNegative(
   recorded: ProbeResult,
   target: Pick<ProbeSubject, "kind"> & Partial<Pick<ProbeSubject, "outerTerminal">>,
@@ -2283,15 +2305,15 @@ export function finalizeVisualResult(
   /** #34529 Piece 43 Step 1: stored WezTerm control-run witness for mux image negatives. */
   muxOuterImage?: MuxOuterImageContext,
 ): ProbeResult {
-  // #33630 Slice B (@cto 04909b3f, e6fa5a2c): on a Screen subject the four underline-colour rows' outer-row arm is
-  // decided by the outer terminal's command record, which takes no frame; their paint criterion is not the evidence
-  // there. Keyed to Screen as well as the branch, so a later widening of the arm cannot silently exempt another mux.
-  // A capture-geometry refusal says only that frames could not be cropped; the command record does not depend on
-  // them, so it does not unmake this result.
+  // #33630 Slice B (@cto 04909b3f, e6fa5a2c), #34529 Piece 131 (a): on Screen and Herdr the four underline-colour
+  // rows' outer-row arm is decided by the outer terminal's command record, which takes no frame; their paint criterion
+  // is not the evidence there. Keyed to Screen/Herdr as well as the branch, so a later widening of the arm cannot
+  // silently exempt another mux (e.g. tmux). A capture-geometry refusal says only that frames could not be cropped;
+  // the command record does not depend on them, so it does not unmake this result.
   if (
     target.kind === "mux" &&
     "id" in target &&
-    target.id === "screen" &&
+    (target.id === "screen" || target.id === "herdr") &&
     recorded.criterionBranch !== undefined &&
     UNDERLINE_COLOUR_OUTER_BRANCHES.has(recorded.criterionBranch)
   ) {

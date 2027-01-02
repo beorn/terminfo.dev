@@ -2314,8 +2314,9 @@ it("any other Windows refusal or unfinished trace stays PROBE INVALID", () => {
   expect(graded.status).toBe("probe-invalid")
 })
 
-// #33630 Slice B (@cto 04909b3f): on Screen the four underline-colour rows are decided by the outer command record,
-// which takes no frame, so the mux paint gate passes their outer-row branch through; the paint branch still demotes.
+// #33630 Slice B (@cto 04909b3f) & #34529 Piece 131 (a): on Screen and Herdr the four underline-colour rows are
+// decided by the outer command record, which takes no frame, so the mux paint gate passes their outer-row branch
+// through; the paint branch still demotes, and tmux still demotes as before.
 it("keeps an underline-colour outer-row result on a mux subject and still demotes its frameless paint result", () => {
   for (const [featureId, row] of Object.entries(MUX_OUTER_UNDERLINE_COLOUR_ROWS)) {
     const outer = finalizeProbeResult({
@@ -2326,14 +2327,68 @@ it("keeps an underline-colour outer-row result on a mux subject and still demote
       reason: `Unsupported: the multiplexer did not forward ${row.label}`,
       tests: [{ id: "parser", status: "unsupported", attempt, assertionRefs: [0] }],
     })
-    const screen = { kind: "mux" as const, id: "screen", outerTerminal: "kitty" }
-    expect(finalizeVisualResult(outer, screen, [])).toEqual(outer)
-    const paint = { ...outer, criterionBranch: "visual-review" }
-    expect(finalizeVisualResult(paint, screen, []).status).toBe("probe-todo")
-    // @cto e6fa5a2c control: the arm is Screen-only, and the same result on tmux still demotes as today.
+    for (const muxId of ["screen", "herdr"] as const) {
+      const subject = { kind: "mux" as const, id: muxId, outerTerminal: "kitty" }
+      expect(finalizeVisualResult(outer, subject, []), `${muxId} ${featureId}`).toEqual(outer)
+      const paint = { ...outer, criterionBranch: "visual-review" }
+      expect(finalizeVisualResult(paint, subject, []).status, `${muxId} paint ${featureId}`).toBe("probe-todo")
+    }
+    // @cto e6fa5a2c control: the arm is Screen/Herdr-only, and the same result on tmux still demotes as today.
     const tmux = { kind: "mux" as const, id: "tmux", outerTerminal: "kitty" }
     expect(finalizeVisualResult(outer, tmux, []).status).toBe("probe-todo")
   }
+})
+
+// #34529 Piece 131 (c): Herdr renders SGR 7 (inverse) as swapped RGB colours rather than emitting
+// `select_graphic_rendition 7`, so `sgr.overline` uses SGR 4 (single underline) as its handled phase when
+// `outerCommandLog` is active (keeping SGR 7 when no outer command log is being read).
+it("uses SGR 4 as sgr.overline's handled phase when outerCommandLog is active", async () => {
+  const probe = ALL_PROBES.find((entry) => entry.id === "sgr.overline")!
+  const runWrites = async (outerCommandLog?: true) => {
+    const writes: string[] = []
+    let tick = 0
+    let witnessTick = 0
+    await probe.term!({
+      rows: 24,
+      cols: 80,
+      captureGeometry: { geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 }, source: "test" },
+      ...(outerCommandLog ? { outerCommandLog } : {}),
+      randomUUID: () => "01234567-89ab-cdef-0123-456789abcdef",
+      write: (bytes: string) => void writes.push(bytes),
+      queryWithSentinelOutcome: async () => ({
+        raw: "\x1b[?62;22c",
+        rawBase64: btoa("\x1b[?62;22c"),
+        match: null,
+        reason: "sentinel",
+        sentinel: { atMs: 1, graceMs: 10 },
+      }),
+      queryCursorPosition: async () => ({ row: 1, col: 1 }),
+      capture: async ({ role, label }) => {
+        tick += 1
+        const isWitness = label.includes("paint witness") || label.includes("—")
+        const key = isWitness
+          ? (++witnessTick % 2 === 1 ? "w1" : "w2")
+          : label.includes("capture stability")
+            ? "stable"
+            : label.split(":").at(-1)?.trim() ?? label
+        const hex = Buffer.from(key).toString("hex").padEnd(64, "0").slice(0, 64)
+        const digest = `sha256:${hex}`
+        return {
+          frame: { kind: "pixels", role, label, capturedAt: tick, ref: digest, pixelsDigest: digest, regionDigest: digest },
+          trace: {},
+        }
+      },
+    } as unknown as TermProbeSource)
+    return writes
+  }
+  const paintPattern = /^\x1b\[0m\x1b\[2J\x1b\[3;3H((?:\x1b\[[0-9;:]*m)*)([^\x1b]*)\x1b\[0m\x1b\[2;1H\x1b\[1;1H $/
+  const phasesOf = (writes: string[]) =>
+    writes.flatMap((value) => {
+      const match = paintPattern.exec(value)
+      return match ? [match[1]!] : []
+    })
+  expect(phasesOf(await runWrites(true))[3]).toBe("\x1b[4m")
+  expect(phasesOf(await runWrites(undefined))[3]).toBe("\x1b[7m")
 })
 
 it("reset.ris cursor-setup miss supplies explicit probe-todo test row instead of writer default (#39486)", async () => {

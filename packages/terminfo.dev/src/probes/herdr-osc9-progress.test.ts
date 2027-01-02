@@ -1,8 +1,9 @@
 /**
  * @failure Through the real app batch caller (`runProbeBatch`), Herdr 0.9.5 `extensions.osc9-progress` either
  *   fails to grade Unsupported when whole-window capture stays unchanged after OSC 9;4;1;50 and Kitty's outer
- *   log shows this run's OSC 52 clipboard write + printed marker with no OSC 9;4 passed on, OR grades Unsupported
- *   when any safeguard fails, OR fails to restore clipboard/progress on error (#34529 Piece 43 Step 6).
+ *   log shows this run's printed text + window title with no OSC 9;4 passed on (without requiring OSC 52 clipboard),
+ *   OR grades Unsupported when any safeguard fails, OR fails to send OSC 9;4;0 clear on error
+ *   (#34529 Piece 43 Step 6, Piece 131 (b)).
  * @level l1
  * @consumer `runProbeBatch`, `muxOsc9ProgressGrade`, and `beginMuxSgrCommandRead`.
  * @testonly none
@@ -40,15 +41,14 @@ function mkTempDir(prefix: string): string {
 }
 
 interface Scenario {
-  readonly omitClipboardFixture?: boolean
   readonly windowChangesOnProgress?: boolean
   readonly paintControlFails?: boolean
   readonly unknownOscChangesWindow?: boolean
   readonly progressForwardedInLog?: boolean
-  readonly omitClipboardInLog?: boolean
+  readonly omitTitleInLog?: boolean
   readonly omitPrintedInLog?: boolean
   readonly failFence?: boolean
-  readonly throwInClipboard?: boolean
+  readonly throwInTitleWrite?: boolean
 }
 
 async function runHerdrProgress(scenario: Scenario = {}) {
@@ -76,7 +76,6 @@ async function runHerdrProgress(scenario: Scenario = {}) {
   let unknownOscSeen = false
   let progressActive = false
   let frameSeq = 0
-  let clipboardRestored = false
   let sawClearAfterThrow = false
   const daemonLines: string[] = []
 
@@ -96,16 +95,16 @@ async function runHerdrProgress(scenario: Scenario = {}) {
     }
     if (text.includes("\x1b]9;4;0\x07")) {
       progressActive = false
-      if (scenario.throwInClipboard) sawClearAfterThrow = true
+      if (scenario.throwInTitleWrite) sawClearAfterThrow = true
     }
-    const osc52 = /^\x1b\]52;c;([A-Za-z0-9+/=]+)\x07$/.exec(text)
-    if (osc52) {
-      if (scenario.throwInClipboard) throw new Error("simulated clipboard write failure")
-      if (!scenario.omitClipboardInLog) appendDaemon(`clipboard_control 52 c;${osc52[1]!}`)
-    }
-    const printed = /^\r\n(tdv-prog-[0-9a-f]{24})\r\n$/.exec(text)
+    const printed = /^\x1b\[1;1H\x1b\[2K\x1b\[38;5;\d+m(tdv-title-[0-9a-f]{24})\x1b\[0m$/.exec(text)
     if (printed && !scenario.omitPrintedInLog) {
       appendDaemon(`draw ${printed[1]!}`)
+    }
+    const title = /^\x1b\]2;(tdv-title-[0-9a-f]{24})\x1b\\$/.exec(text)
+    if (title) {
+      if (scenario.throwInTitleWrite) throw new Error("simulated title control write failure")
+      if (!scenario.omitTitleInLog) appendDaemon(`set_title host: workspace | ${title[1]!}`)
     }
     if (text.includes("\x1b[6n")) {
       if (!scenario.failFence) {
@@ -157,73 +156,44 @@ async function runHerdrProgress(scenario: Scenario = {}) {
       readGeometry: async () => measured,
       assertOwned: async () => {},
       dispose: async () => {},
+      // Deliberately no clipboard fixture: Piece 131 (b) proves outer forwarding via printed text + window title,
+      // not OSC 52 (which Herdr writes locally to X11 and never passes on to Kitty).
       muxAttachmentProof: {
         platform: "linux",
         mux: "herdr",
         launchRunId: RUN_ID,
         collector: { pid: process.pid },
       } as never,
-      ...(scenario.omitClipboardFixture
-        ? {}
-        : {
-            clipboard: {
-              profile: "default",
-              assertOwned: async () => {},
-              muxAttachmentProof: {
-                platform: "linux",
-                mux: "herdr",
-                launchRunId: RUN_ID,
-                collector: { pid: process.pid },
-              },
-              withClipboardFixture: async (work) => {
-                try {
-                  return await work({
-                    baseline: "run-baseline-sentinel",
-                    writeDeadlineMs: 100,
-                    writePollMs: 5,
-                    readText: async () => "run-baseline-sentinel",
-                    writeText: async () => {},
-                  })
-                } finally {
-                  clipboardRestored = true
-                }
-              },
-            } as never,
-          }),
     },
   })
 
-  return { batch, clipboardRestored, sawClearAfterThrow }
+  return { batch, sawClearAfterThrow }
 }
 
-describe("Piece 43 Step 6: Herdr 0.9.5 extensions.osc9-progress", () => {
+describe("Piece 43 Step 6 & Piece 131 (b): Herdr 0.9.5 extensions.osc9-progress", () => {
   test(
-    "through runProbeBatch grades Unsupported when whole window is unchanged and Kitty log shows same-run OSC 52 + printed text without OSC 9;4",
+    "through runProbeBatch grades Unsupported when whole window is unchanged and Kitty log shows same-run printed text + window title without OSC 9;4 (no OSC 52 clipboard needed)",
     { timeout: 20_000 },
     async () => {
-      const { batch, clipboardRestored } = await runHerdrProgress()
+      const { batch } = await runHerdrProgress()
       const res = batch.results.find((e) => e.featureId === "extensions.osc9-progress")
       expect(res?.status, String(res?.reason)).toBe("unsupported")
       const obs = batch.observations.find((e) => e.featureId === "extensions.osc9-progress")
       expect(obs?.outcome).toBe("unsupported")
       expect(obs?.note).toContain(HERDR_OSC9_PROGRESS_SOURCE_NOTE)
+      expect(obs?.note).toContain("printed text and window title")
       expect(obs?.note).not.toContain("control run")
       expect(obs?.frames?.length).toBeGreaterThanOrEqual(6)
-      expect(clipboardRestored).toBe(true)
     },
   )
 
   test(
-    "every safeguard keeps the row Open (never Unsupported): forwarded OSC 9;4, missing OSC 52, missing printed text, unanswered fence, changed window, failed controls, or missing clipboard fixture",
+    "every safeguard keeps the row Open (never Unsupported): forwarded OSC 9;4, missing window title, missing printed text, unanswered fence, changed window, or failed controls",
     { timeout: 90_000 },
     async () => {
       const cases: Array<[string, Scenario, string]> = [
         ["OSC 9;4 forwarded to outer Kitty", { progressForwardedInLog: true }, "reached the outer terminal"],
-        [
-          "OSC 52 clipboard command missing from outer log",
-          { omitClipboardInLog: true },
-          "but not the OSC 52 clipboard command",
-        ],
+        ["window title missing from outer log", { omitTitleInLog: true }, "but not the title sent with it"],
         ["printed marker missing from outer log", { omitPrintedInLog: true }, "text printed after"],
         ["cursor-position fence unanswered", { failFence: true }, "cursor-position answer"],
         ["whole window changed after OSC 9;4;1;50", { windowChangesOnProgress: true }, "normal 37/73/37"],
@@ -233,7 +203,6 @@ describe("Piece 43 Step 6: Herdr 0.9.5 extensions.osc9-progress", () => {
           { unknownOscChangesWindow: true },
           "paint/restore or made-up OSC controls failed",
         ],
-        ["missing clipboard fixture", { omitClipboardFixture: true }, "owned clipboard fixture"],
       ]
       for (const [label, scenario, expectedReason] of cases) {
         const { batch } = await runHerdrProgress(scenario)
@@ -247,21 +216,20 @@ describe("Piece 43 Step 6: Herdr 0.9.5 extensions.osc9-progress", () => {
     },
   )
 
-  test("cleanup (Rule 9): restores clipboard fixture and sends OSC 9;4;0 clear even when clipboard write throws", async () => {
-    const { batch, clipboardRestored, sawClearAfterThrow } = await runHerdrProgress({ throwInClipboard: true })
-    expect(clipboardRestored).toBe(true)
+  test("cleanup (Rule 9): sends OSC 9;4;0 clear even when control write throws", async () => {
+    const { batch, sawClearAfterThrow } = await runHerdrProgress({ throwInTitleWrite: true })
     expect(sawClearAfterThrow).toBe(true)
     expect(batch.results.find((e) => e.featureId === "extensions.osc9-progress")?.status).not.toBe("unsupported")
   })
 
-  test("muxOsc9ProgressGrade refuses Unsupported when wholeWindowUnchanged, fenceAnswered, or clipboardArrived is false", () => {
+  test("muxOsc9ProgressGrade refuses Unsupported when wholeWindowUnchanged, fenceAnswered, or passedOn title is missing", () => {
     const read = {
       status: "measured" as const,
       outer: { app: "kitty", version: "0.51.1" },
       target: "OSC 9;4",
       targetSent: false,
+      passedOn: "title-by-setting" as const,
       trace: { sha256: "a".repeat(64), lines: 12 },
-      findings: { clipboardArrived: true },
     }
     const baseSeen = {
       herdrProgressCheck: true,
@@ -280,9 +248,9 @@ describe("Piece 43 Step 6: Herdr 0.9.5 extensions.osc9-progress", () => {
     ).toContain("cursor-position answer")
     expect(
       muxOsc9ProgressGrade(
-        { ...read, findings: { clipboardArrived: false } },
+        { ...read, passedOn: undefined },
         { pass: false, response: JSON.stringify(baseSeen) },
       ).tests?.[0]?.reason,
-    ).toContain("OSC 52 clipboard command arrived")
+    ).toContain("window title arrived")
   })
 })
