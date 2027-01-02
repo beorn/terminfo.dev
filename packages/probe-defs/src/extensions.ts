@@ -12766,10 +12766,20 @@ const extensionDefinitions: ProbeDefinition[] = [
   ),
 
   // The report routes own the write and its cleanup. A cursor position never reads context state.
+  // A direct Kitty control run opting into TERMINFO_DUMP_COMMANDS=1 still writes the exact mux
+  // target plus its end cleanup so Kitty's --dump-commands log records `osc_context ...` without
+  // changing the row's verdict.
   probe(
     "extensions.osc3008-context",
     () => notTestedResult("OSC 3008 has no qualified context or command-report reader", {}),
-    () => notTestedResult("OSC 3008 has no qualified context or command-report reader", {}),
+    async (ctx) => {
+      if (typeof process !== "undefined" && process.env.TERMINFO_DUMP_COMMANDS === "1") {
+        ctx.write("\x1b]3008;start=terminfo-probe;type=command\x07")
+        ctx.write("\x1b]3008;end=terminfo-probe\x07")
+        await ctx.queryCursorPosition()
+      }
+      return notTestedResult("OSC 3008 has no qualified context or command-report reader", {})
+    },
     null,
   ),
 
