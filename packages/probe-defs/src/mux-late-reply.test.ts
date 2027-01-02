@@ -52,6 +52,7 @@ function terminal(kind: Terminal) {
   const saved: (string | undefined)[] = []
   const source = {
     ...(kind.insideMultiplexer && { insideMultiplexer: true }),
+    ...(kind.cursorColourOnceSet && { disposableTerminal: true as const }),
     randomUUID: () => ID,
     write: (bytes: string) => {
       const colour = /^\x1b\](\d+);(rgb:[^\x07]+)\x07$/.exec(bytes)

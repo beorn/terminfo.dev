@@ -11509,7 +11509,6 @@ describe("#34529 Piece 23: answer-only colour rows, iTerm2 order, and legacy sta
     const capture = vi.fn()
     const ids = [
       "extensions.osc5-special-color",
-      "extensions.osc12-cursor-color",
       "extensions.osc104-reset-palette",
       "extensions.osc110-reset-fg",
       "extensions.osc111-reset-bg",
@@ -11539,7 +11538,7 @@ describe("#34529 Piece 23: answer-only colour rows, iTerm2 order, and legacy sta
     const geom = JSON.parse(batch.rawReplies["collector.geometry"]!) as {
       checks: Array<{ featureId: string; diagnostic?: string; widthChange?: { decidedByAnswersOnly: boolean } }>
     }
-    for (const id of ids.slice(0, 8)) {
+    for (const id of ids.slice(0, 7)) {
       const check = geom.checks.find((c) => c.featureId === id)
       expect(check?.diagnostic, id).toContain("25x81")
       expect(check?.widthChange?.decidedByAnswersOnly, id).toBe(false)
@@ -11596,5 +11595,97 @@ describe("#34529 Piece 23: answer-only colour rows, iTerm2 order, and legacy sta
     })
     const decoded = decodeCollectorDraft("legacy-iterm2-startup.json", JSON.stringify(stored), manifest, sourceRevision)
     expect(decoded.run.rawReplies["collector.iterm2Osc10Startup"]).toContain('"settled"')
+  })
+
+  it("runs OSC 10, 11 and 12 read-only in somebody else's terminal and seeds only in our disposable terminal", async () => {
+    const colorRows = [
+      ["extensions.osc10-fg-color", 10, 110],
+      ["extensions.osc11-bg-color", 11, 111],
+      ["extensions.osc12-cursor-color", 12, 112],
+    ] as const
+    const ids = colorRows.map(([id]) => id)
+    const writesOf = (batch: Awaited<ReturnType<typeof runProbeBatch>>, id: string) =>
+      (JSON.parse(batch.rawReplies[id]!) as { writes: string[] }).writes
+
+    // 1. Somebody else's terminal (no ownedTerminal, no disposable receipt) that answers -> Supported & 0 writes
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = Buffer.from(chunk).toString("utf8")
+      const query = /^\x1b\](10|11|12);\?\x07\x1b\[c$/.exec(text)
+      if (query) {
+        process.stdin.emit("data", Buffer.from(`\x1b]${query[1]};rgb:1010/2020/3030\x1b\\\x1b[?64;1;2;4c`))
+      }
+      return true
+    }) as typeof process.stdout.write
+    const unownedAnswered = await runProbeBatch({ ids })
+    for (const [id] of colorRows) {
+      expect(unownedAnswered.results.find((r) => r.featureId === id)?.status, id).toBe("supported")
+      expect(writesOf(unownedAnswered, id), id).toEqual([])
+    }
+
+    // 2. Somebody else's terminal that stays silent -> open (probe-todo, never unsupported) & 0 writes
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = Buffer.from(chunk).toString("utf8")
+      if (/^\x1b\](10|11|12);\?\x07\x1b\[c$/.test(text)) {
+        process.stdin.emit("data", Buffer.from("\x1b[?64;1;2;4c"))
+      }
+      return true
+    }) as typeof process.stdout.write
+    const unownedSilent = await runProbeBatch({ ids })
+    for (const [id] of colorRows) {
+      const row = unownedSilent.results.find((r) => r.featureId === id)!
+      expect(row.status, id).toBe("probe-todo")
+      expect(row.reason, id).toContain("we don't change your colors to find out")
+      expect(writesOf(unownedSilent, id), id).toEqual([])
+    }
+
+    // 3a. Our disposable terminal silent initially, answers after seed -> Supported & seed + single reset
+    verifiedBatchFixture()
+    installDisposableReceipt()
+    const seeded = new Map<string, string>()
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = Buffer.from(chunk).toString("utf8")
+      const set = /^\x1b\](10|11|12);(rgb:[^\x07\x1b]+)\x07$/.exec(text)
+      if (set) {
+        seeded.set(set[1]!, set[2]!.replace(/^rgb:([0-9a-f]{2})\/([0-9a-f]{2})\/([0-9a-f]{2})$/i, "rgb:$1$1/$2$2/$3$3"))
+        return true
+      }
+      const reset = /^\x1b\]1(10|11|12)\x07$/.exec(text)
+      if (reset) {
+        seeded.delete(reset[1]!)
+        return true
+      }
+      const query = /^\x1b\](10|11|12);\?\x07\x1b\[c$/.exec(text)
+      if (query) {
+        const value = seeded.get(query[1]!)
+        process.stdin.emit(
+          "data",
+          Buffer.from(value ? `\x1b]${query[1]};${value}\x1b\\\x1b[?64;1;2;4c` : "\x1b[?64;1;2;4c"),
+        )
+      }
+      return true
+    }) as typeof process.stdout.write
+    const ownedSeeded = await runProbeBatch({ ids, subject: { kind: "term", id: "kitty", os: "linux" } })
+    for (const [id, code, resetCode] of colorRows) {
+      expect(ownedSeeded.results.find((r) => r.featureId === id)?.status, id).toBe("supported")
+      const writes = writesOf(ownedSeeded, id)
+      expect(writes, id).toContain(`\x1b]${code};rgb:12/34/56\x07`)
+      expect(writes.filter((w) => w === `\x1b]${resetCode}\x07`), id).toHaveLength(1)
+    }
+
+    // 3b. Our disposable terminal silent before and after seed -> Unsupported & seed + single reset
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = Buffer.from(chunk).toString("utf8")
+      if (/^\x1b\](10|11|12);\?\x07\x1b\[c$/.test(text)) {
+        process.stdin.emit("data", Buffer.from("\x1b[?64;1;2;4c"))
+      }
+      return true
+    }) as typeof process.stdout.write
+    const ownedSilent = await runProbeBatch({ ids, subject: { kind: "term", id: "kitty", os: "linux" } })
+    for (const [id, code, resetCode] of colorRows) {
+      expect(ownedSilent.results.find((r) => r.featureId === id)?.status, id).toBe("unsupported")
+      const writes = writesOf(ownedSilent, id)
+      expect(writes, id).toContain(`\x1b]${code};rgb:12/34/56\x07`)
+      expect(writes.filter((w) => w === `\x1b]${resetCode}\x07`), id).toHaveLength(1)
+    }
   })
 })

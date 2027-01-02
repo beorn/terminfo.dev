@@ -37,7 +37,6 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "editing.sl": NO_REGION,
   "editing.sr": NO_REGION,
   "erase.character": "in an app, where the cursor stands afterwards.",
-  "erase.ed-scroll-region": "the rows below the bottom margin.",
   "erase.line.all": "in an app, where the cursor stands afterwards.",
   "erase.line.left": "in an app, where the cursor stands afterwards.",
   "erase.screen.all": "in an app, where the cursor stands afterwards.",

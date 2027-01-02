@@ -452,7 +452,6 @@ export function scheduleAppProbes<T extends { readonly id: string }>(
 // the width refusal still stands unchanged.
 const ANSWER_ONLY_COLOUR_GEOMETRY_PROBES = new Set([
   "extensions.osc5-special-color",
-  "extensions.osc12-cursor-color",
   "extensions.osc104-reset-palette",
   "extensions.osc110-reset-fg",
   "extensions.osc111-reset-bg",
@@ -1827,19 +1826,21 @@ async function runProbeBatchInRun(
     // 34606: an owned App reader may write only through its private writer (WezTerm OSC 7), leaving no write
     // event; its reading is still this row's recorded evidence, so the assertion must cite the row's trace.
     let appSemanticRead = false
+    const disposableRefusal = !authorizedToWrite
+      ? "neither a verified owned terminal nor a verified disposable-ownership receipt was presented"
+      : !disposable && !processOwnerBasis
+        ? "no verified disposable-ownership receipt was presented"
+        : !disposable && processOwnerBasis && !basisScopeAdmits(processOwnerBasis.scope, probe.id)
+          ? basisScopeRefusal(processOwnerBasis.scope, probe.id)
+          : undefined
     const needsOwnership = probe.termWrites !== "query" || probe.termNeedsDisposable === true
     const refusedBecause = !needsOwnership
       ? undefined
-      : !authorizedToWrite
-        ? "neither a verified owned terminal nor a verified disposable-ownership receipt was presented"
-        : probe.termNeedsDisposable === true && !disposable && !processOwnerBasis
-          ? "no verified disposable-ownership receipt was presented"
-          : probe.termNeedsDisposable === true &&
-              !disposable &&
-              processOwnerBasis &&
-              !basisScopeAdmits(processOwnerBasis.scope, probe.id)
-            ? basisScopeRefusal(processOwnerBasis.scope, probe.id)
-            : undefined
+      : probe.termNeedsDisposable === true
+        ? disposableRefusal
+        : !authorizedToWrite
+          ? "neither a verified owned terminal nor a verified disposable-ownership receipt was presented"
+          : undefined
     if (refusedBecause) {
       batch.rawReplies[probe.id] = JSON.stringify({ writes: [], queries, events })
       const pending = batch.results.find((result) => result.featureId === probe.id)
@@ -1977,6 +1978,9 @@ async function runProbeBatchInRun(
         backendVersion: options.subject.version,
       }),
     })
+    if (disposableRefusal === undefined) {
+      probeSource.disposableTerminal = true
+    }
     if (ownsTerminal) {
       // The verified owner knows which rows its reader observes. Other rows retain their original term
       // callbacks, including wrappers whose unavailable reading does not fall back.
@@ -4080,7 +4084,12 @@ async function runProbeBatchInRun(
             : `grid size changed from ${startText} at start to ${afterText ?? beforeText} after row; decided from replies without pictures`
         observation.note = `${observation.note ? `${observation.note}; ` : ""}${widthNote}`
       }
-      if (probe.termNeedsDisposable && !disposable && processOwnerBasis && observation) {
+      if (
+        (probe.termNeedsDisposable || (probe.termFootprint !== undefined && rowWrites.length > 0)) &&
+        !disposable &&
+        processOwnerBasis &&
+        observation
+      ) {
         observation.note = `${observation.note ? `${observation.note}; ` : ""}${processOwnerBasis.basis}`
       }
       const rawCallbackResponse = batch.rawReplies[`${probe.id}.callbackResponse`]

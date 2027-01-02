@@ -1000,7 +1000,10 @@ export function createSemanticSurface(options: SemanticSurfaceOptions = {}): Sem
     ) {
       return
     }
+    const clamped =
+      mode === 0 && (regionTop > 0 || regionBottom < rows - 1) && mutations.has("ed-scroll-region-clamped")
     for (let row = 0; row < rows; row++) {
+      if (clamped && row > regionBottom) continue
       for (let col = 0; col < cols; col++) {
         const inside =
           mode === 0
