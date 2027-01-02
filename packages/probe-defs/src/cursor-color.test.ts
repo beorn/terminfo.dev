@@ -90,7 +90,7 @@ test.each([
   expect(seeded.writes).toContain(`\x1b]${code};rgb:12/34/56\x07`)
   expect(seeded.writes).toContain(`\x1b]${resetCode}\x07`)
 
-  // Silent both before and after seed -> Unsupported (query_reply) and resets
+  // Silent both before and after seed -> Unsupported (query_reply) and resets exactly once
   const silent = harness([silence, silence])
   const no = await term(silent.ctx)
   expect(no.pass).toBe(false)
@@ -98,5 +98,24 @@ test.each([
     outcome: "unsupported",
     assertionType: "query_reply",
   })
-  expect(silent.writes).toContain(`\x1b]${resetCode}\x07`)
+  expect(silent.writes.filter((w) => w === `\x1b]${resetCode}\x07`)).toHaveLength(1)
+
+  // Post-seed reply with a different RGB stays open (never Supported)
+  const wrongColor = harness([silence, { reason: "reply", raw: `\x1b]${code};rgb:ffff/ffff/ffff\x07` }])
+  const mismatch = await term(wrongColor.ctx)
+  expect(mismatch.pass).toBe(false)
+  expect(mismatch.observation?.outcome).not.toBe("supported")
+  expect(mismatch.observation?.outcome).not.toBe("unsupported")
+  expect(wrongColor.writes.filter((w) => w === `\x1b]${resetCode}\x07`)).toHaveLength(1)
+
+  // Post-seed sentinel with stray bytes stays open (never throws on nullable sentinelSilenceResult)
+  const noisy = harness([
+    silence,
+    { reason: "sentinel", raw: "stray\x1b[?62;22c", sentinel: { atMs: 3, graceMs: 250 } },
+  ])
+  const stray = await term(noisy.ctx)
+  expect(stray.pass).toBe(false)
+  expect(stray.observation?.outcome).not.toBe("supported")
+  expect(stray.observation?.outcome).not.toBe("unsupported")
+  expect(noisy.writes.filter((w) => w === `\x1b]${resetCode}\x07`)).toHaveLength(1)
 })

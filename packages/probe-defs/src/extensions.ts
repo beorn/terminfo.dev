@@ -2366,6 +2366,12 @@ async function oscColorQueryApp(
   if (!silence) return oscOutcomeResult(first, expected, ctx)
   const seed = "rgb:12/34/56"
   const reset = `\x1b]${oscCode + 100}\x07`
+  let resetSent = false
+  const sendReset = () => {
+    if (resetSent) return
+    resetSent = true
+    ctx.write(reset)
+  }
   ctx.write(`\x1b]${oscCode};${seed}\x07`)
   try {
     const after = await ctx.queryWithSentinelOutcome(query, pattern)
@@ -2376,14 +2382,21 @@ async function oscColorQueryApp(
       ? /rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}/i.exec(after.match[0])?.[0]
       : undefined
     if (!colour || !sameRgbText(colour, seed)) {
-      ctx.write(reset)
       if (oscCode === 12 && after.reason === "sentinel" && ctx.outerCommandLog === true) {
+        sendReset()
         writeMuxOuterControls(ctx)
         return waitingForOuterLog(MUX_CURSOR_COLOR_ROW, { initial: first.raw, set: after.raw })
       }
-      if (after.reason === "sentinel") {
+      if (after.match) {
+        return colorReadbackReviewResult(
+          `OSC ${oscCode} answered ${colour ?? "an unreadable colour"} instead of the seeded ${seed}`,
+          { initial: first.raw, set: after.raw },
+        )
+      }
+      const afterSilence = sentinelSilenceResult(after, expected)
+      if (afterSilence) {
         return {
-          ...sentinelSilenceResult(after, expected)!,
+          ...afterSilence,
           response: JSON.stringify({ initial: first.raw, set: after.raw }),
         }
       }
@@ -2407,7 +2420,7 @@ async function oscColorQueryApp(
       ],
     }
   } finally {
-    ctx.write(reset)
+    sendReset()
   }
 }
 
