@@ -5196,6 +5196,17 @@ export async function readAppSemanticState(
       }
     }
     const mux = input.mux === "tmux"
+    // #34529 Piece 123 pt 3: never fall into the direct-outer-terminal branch (e.g. Kitty's "report"
+    // reader) for non-tmux multiplexers (herdr, zellij, screen). Run 117 fell through here for Herdr
+    // 0.9.5, wrote Kitty's unknown-OSC 7654/7655 sentinels inside Herdr, and hung waiting for Kitty's
+    // daemon.log to print 7655 completion when Herdr drops unknown OSCs.
+    if (input.mux !== undefined && !mux) {
+      return {
+        status: "unavailable",
+        reason: `No reviewed App semantic reader for ${input.mux} ${input.featureId}`,
+        detail,
+      }
+    }
     let pane: string | undefined
     let tmux: ((...args: string[]) => string) | undefined
     let appPid: number | undefined

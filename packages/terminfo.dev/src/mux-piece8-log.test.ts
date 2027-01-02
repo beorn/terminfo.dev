@@ -13,7 +13,7 @@ import { createCallLog, snapshotCallLog, withCallLog } from "viprobe"
 import { afterEach, expect, test, vi } from "vitest"
 import { ALL_PROBES, type LinuxMuxAttachmentProof, type ProbeAssertion } from "@terminfo/probe-defs"
 import { parseObservation, validateCurrentAssertions } from "../../run-parser/src/observations.ts"
-import { beginMuxSgrCommandRead } from "./app-semantic-state.ts"
+import { beginMuxSgrCommandRead, readAppSemanticState } from "./app-semantic-state.ts"
 import { TMUX_SET_TITLES_CONFIG } from "./disposable-receipt.ts"
 import * as terminalOwnership from "./owned-terminal.ts"
 import { runProbeBatch } from "./probes/unified.ts"
@@ -471,5 +471,158 @@ test(
     // Safeguard 3: missing CPR fence -> Open
     const noCpr = await runTmux633eThroughBatch({ cpr: false })
     expect(noCpr.results.find((r) => r.featureId === featureId)?.status).toBe("probe-todo")
+  },
+)
+
+test(
+  "PIECE 123 pt 3: readAppSemanticState never impersonates outer Kitty for Herdr/Zellij/Screen, and Herdr 0.9.5 OSC 633;E grades via outer Kitty log",
+  LONG,
+  async () => {
+    // 1. Direct readAppSemanticState guard: non-tmux muxes must return unavailable immediately,
+    //    never falling into Kitty's direct "report" reader and writing OSC 7654/7655.
+    const directDir = mkdtempSync(join(tmpdir(), "mux-piece123-herdr-guard-"))
+    try {
+      const artifacts = join(directDir, "artifacts")
+      mkdirSync(artifacts)
+      writeFileSync(join(directDir, "daemon.log"), "")
+      vi.stubEnv("TERMINFO_CAPTURE_DIRECTORY", artifacts)
+      vi.stubEnv("TERMINFO_RUN_ID", RUN)
+      vi.stubEnv("TERMINFO_TARGET_ID", "kitty")
+      vi.stubEnv("TERMINFO_TARGET_VERSION", "0.51.1")
+      const directWrites: string[] = []
+      const reading = await readAppSemanticState({
+        appId: "kitty",
+        mux: "herdr",
+        featureId: "extensions.osc633-e",
+        write: (text) => void directWrites.push(text),
+        runId: RUN,
+        executable: { path: "/usr/bin/kitty", sha256: "a".repeat(64) },
+      })
+      expect(reading.status).toBe("unavailable")
+      expect(reading.status === "unavailable" ? reading.reason : "").toBe(
+        "No reviewed App semantic reader for herdr extensions.osc633-e",
+      )
+      expect(directWrites).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(directDir, { recursive: true })
+    }
+
+    // 2. End-to-end runProbeBatch for Herdr 0.9.5 with readAppSemanticState wired (matching Run 117):
+    //    uses outer Kitty command record (draw + set_title + CPR fence), writes zero OSC 7654/7655,
+    //    and grades Unsupported cleanly.
+    const runHerdr633eThroughBatch = async (opts: {
+      readonly cpr?: boolean
+      readonly titleControl?: boolean
+      readonly forwardedLine?: string
+    }) => {
+      const directory = mkdtempSync(join(tmpdir(), "mux-piece123-herdr-633e-"))
+      const origWrite = process.stdout.write
+      const origRead = process.stdin.read
+      let written = ""
+      try {
+        const daemon = join(directory, "daemon.log")
+        const artifacts = join(directory, "artifacts")
+        mkdirSync(artifacts)
+        writeFileSync(daemon, "")
+        vi.stubEnv("TERMINFO_CAPTURE_DIRECTORY", artifacts)
+        vi.stubEnv("TERMINFO_RUN_ID", RUN)
+        vi.stubEnv("TERMINFO_MUX_KIND", "herdr")
+        vi.stubEnv("TERMINFO_TARGET_ID", "kitty")
+        vi.stubEnv("TERMINFO_TARGET_VERSION", "0.51.1")
+        vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+
+        process.stdout.write = ((chunk: string | Uint8Array) => {
+          const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+          written += text
+          if (text.includes("\x1b[6n") && (opts.cpr ?? true)) {
+            queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;1R")))
+          }
+          const match = /tdv-title-[0-9a-f]{24}/.exec(written)
+          if (match) {
+            const name = match[0]
+            const lines = [
+              ...(opts.forwardedLine ? [opts.forwardedLine] : []),
+              `draw ${name}`,
+              ...((opts.titleControl ?? true) ? [`set_title host1: ws1 | ${name}`] : []),
+              "",
+            ]
+            writeFileSync(daemon, lines.join("\n"))
+          }
+          return true
+        }) as typeof process.stdout.write
+
+        const batch = await runProbeBatch({
+          ids: ["extensions.osc633-e"],
+          subject: {
+            kind: "mux",
+            id: "herdr",
+            version: "0.9.5",
+            os: "linux",
+            outerTerminal: "kitty",
+            config: "empty",
+          },
+          ownedTerminal: {
+            geometrySource: "stty size on test PTY",
+            geometryAtGrant: { status: "measured" as const, rows: 24, cols: 80, source: "stty size on test PTY" },
+            summary: "{}",
+            readGeometry: async () => ({
+              status: "measured" as const,
+              rows: 24,
+              cols: 80,
+              source: "stty size on test PTY",
+            }),
+            readAppSemanticState: (featureId, write) =>
+              readAppSemanticState({
+                appId: "kitty",
+                mux: "herdr",
+                featureId,
+                write,
+                runId: RUN,
+                executable: { path: "/usr/bin/kitty", sha256: "a".repeat(64) },
+              }),
+            dispose: async () => {},
+            muxAttachmentProof: {
+              platform: "linux",
+              mux: "herdr",
+              bootId: "fixture-boot",
+              receiptSha256: `sha256:${"a".repeat(64)}`,
+              launchRunId: RUN,
+              captureRunId: RUN,
+              preflightCollector: { pid: process.pid, startTicks: "1" },
+              outerShell: { pid: process.pid, startTicks: "1", ttyRdev: 0 },
+              outerTerminal: { pid: process.pid, startTicks: "1" },
+              collector: { pid: process.pid, startTicks: "1", ttyRdev: 0 },
+              attachedClient: { pid: process.pid, startTicks: "1", ttyRdev: 0 },
+              chain: [],
+            } satisfies LinuxMuxAttachmentProof,
+          },
+        })
+        return { batch, written }
+      } finally {
+        process.stdout.write = origWrite
+        process.stdin.read = origRead
+        vi.restoreAllMocks()
+        vi.unstubAllEnvs()
+        rmSync(directory, { recursive: true })
+      }
+    }
+
+    const { batch: noBatch, written } = await runHerdr633eThroughBatch({})
+    const featureId = "extensions.osc633-e"
+    expect(written).not.toContain("7654;")
+    expect(written).not.toContain("7655;")
+    expect(noBatch.results.find((r) => r.featureId === featureId)?.status).toBe("unsupported")
+    expect((await runHerdr633eThroughBatch({ titleControl: false })).batch.results.find((r) => r.featureId === featureId)?.status).toBe(
+      "probe-todo",
+    )
+    expect(
+      (await runHerdr633eThroughBatch({ forwardedLine: "[1.234] Ignoring OSC 633, use by Windows Terminal" })).batch.results.find(
+        (r) => r.featureId === featureId,
+      )?.status,
+    ).toBe("probe-todo")
+    expect((await runHerdr633eThroughBatch({ cpr: false })).batch.results.find((r) => r.featureId === featureId)?.status).toBe(
+      "probe-todo",
+    )
   },
 )
