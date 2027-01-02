@@ -239,16 +239,19 @@ export const eraseReadbackRows: readonly RegionReadbackRow[] = [
   {
     id: "erase.ed-scroll-region",
     textClaim: "characters",
-    expected: "ED0 erases below the cursor inside a scroll region and preserves the preceding row",
-    seed: "\x1b[1;1HKEEP!\x1b[3;1HERASE",
+    expected: "ED0 inside a scroll region erases from the cursor through rows below the bottom margin while preserving rows above",
+    seed: "\x1b[1;1HABOVE\x1b[3;1HINSID\x1b[6;1HBELOW",
     before: [
-      ["K", "E", "E", "P", "!"],
+      ["A", "B", "O", "V", "E"],
       [" ", " ", " ", " ", " "],
-      ["E", "R", "A", "S", "E"],
+      ["I", "N", "S", "I", "D"],
+      [" ", " ", " ", " ", " "],
+      [" ", " ", " ", " ", " "],
+      ["B", "E", "L", "O", "W"],
     ],
     steps: [
       {
-        write: "\x1b[3;10r\x1b[3;1H\x1b[J",
+        write: "\x1b[2;5r\x1b[3;1H\x1b[J",
         cursor: {
           x: 0,
           y: 2,
@@ -257,18 +260,20 @@ export const eraseReadbackRows: readonly RegionReadbackRow[] = [
       },
     ],
     after: [
-      ["K", "E", "E", "P", "!"],
+      ["A", "B", "O", "V", "E"],
+      [" ", " ", " ", " ", " "],
+      [" ", " ", " ", " ", " "],
+      [" ", " ", " ", " ", " "],
       [" ", " ", " ", " ", " "],
       [" ", " ", " ", " ", " "],
     ],
     controls: [],
     seedNote: "Scroll-region ED0 seed was not measured",
-    controlNote: "Scroll-region ED0 names no control: its preserved row is the claim",
+    controlNote: "Scroll-region ED0 names no control: its preserved row above the cursor is the control",
     reset: "\x1b[r",
     cleanup: "\x1b[r",
-    // The sequence sets a scroll region whose bottom is row 10, so the fixture needs ten rows even
-    // though it compares three.
-    minRows: 10,
+    // Scroll region rows 2-5 with witness row 6 strictly below the bottom margin (#45888 Piece 122 pt 2).
+    minRows: 6,
   },
   {
     id: "erase.el-with-attrs",

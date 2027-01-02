@@ -18,6 +18,7 @@ import {
 } from "../index.ts"
 import { libProbeSource } from "./group-harness.ts"
 import { createSemanticSurface } from "./semantic-surface.ts"
+import { NOT_TESTED } from "../../../../docs/data/not-tested.ts"
 
 const FEATURE = "editing.delete-chars"
 const SUITE = "452ac343b55d"
@@ -469,4 +470,19 @@ test.each(Object.keys(DECCARA_WRITERS))("%s: the whole screen is the scroll regi
   const lastDeccara = bytes.lastIndexOf("$r")
   expect(lastDeccara, "the arm wrote a DECCARA").toBeGreaterThan(-1)
   expect(bytes.indexOf("\u001b[r", lastDeccara), "CSI r follows the arm's last DECCARA").toBeGreaterThan(lastDeccara)
+})
+
+test("Piece 122 pt 2: erase.ed-scroll-region checks below the bottom margin and fails a terminal that stops at the edge", async () => {
+  const probe = probeNamed("erase.ed-scroll-region")
+  const ok = await probe.lib!(libProbeSource(createSemanticSurface()))
+  expect(ok.pass).toBe(true)
+  expect(ok.observation?.outcome).toBe("supported")
+
+  // Bad case: ED 0 stops at the scroll region's bottom margin, leaving row 6 ("BELOW") intact.
+  const clamped = await probe.lib!(libProbeSource(createSemanticSurface({ mutations: ["ed-scroll-region-clamped"] })))
+  expect(clamped.pass).toBe(false)
+  expect(clamped.observation?.outcome).toBe("unsupported")
+
+  // Now that rows below the bottom margin are tested, the Not tested entry is gone.
+  expect(NOT_TESTED["erase.ed-scroll-region"]).toBeUndefined()
 })
