@@ -310,7 +310,7 @@ describe("Warp ANSI debug-log parsing and privacy", () => {
         }),
       ).rejects.toThrow(/^Warp's private debug log couldn't be removed$/)
 
-      // Another failure to read is named by its code alone, and is not taken for a log without our lines.
+      // Another failure to read is recorded as unreadable (distinct from absent) with fixed words and no path or errno.
       const unread = await lookAtWarpParserLog({
         nonce: "nonce-unread",
         commands: ["133;C"],
@@ -323,10 +323,14 @@ describe("Warp ANSI debug-log parsing and privacy", () => {
         waitMs: 20,
         pollMs: 10,
       })
-      expect(unread.note).toBe("Warp's debug log couldn't be read (EACCES)")
+      expect(unread.logFile).toBe("unreadable")
+      expect(unread.note).toBe("Warp's private debug log could not be read")
       expect(unread.entries).toBeUndefined()
       expect(JSON.stringify(unread)).not.toContain(dir)
-      expect(warpParserTraceReading(unread, ["133;C"])).toMatchObject({ unavailable: expect.any(String) })
+      expect(JSON.stringify(unread)).not.toContain("EACCES")
+      expect(warpParserTraceReading(unread, ["133;C"])).toMatchObject({
+        unavailable: "Warp's private debug log could not be read",
+      })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

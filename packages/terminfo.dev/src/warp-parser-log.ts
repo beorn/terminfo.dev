@@ -126,7 +126,7 @@ export interface WarpParserLogLook {
   readonly app: "Warp"
   readonly nonce: string
   readonly logSwitch: typeof WARP_LOG_SWITCH | "not-enabled"
-  readonly logFile: "stderr" | "absent"
+  readonly logFile: "stderr" | "absent" | "unreadable"
   readonly positionAnswersOk: boolean
   readonly positionAnswerCount?: number
   readonly startFence?: WarpFenceMarker
@@ -630,16 +630,15 @@ export async function lookAtWarpParserLog(options: {
       let content: string | undefined
       try {
         content = readRawLog()
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException)?.code
+      } catch {
         return {
           app: "Warp",
           nonce,
           logSwitch: WARP_LOG_SWITCH,
-          logFile: "absent",
+          logFile: "unreadable",
           positionAnswersOk,
           positionAnswerCount,
-          note: `Warp's debug log couldn't be read (${/^E[A-Z]+$/.test(code ?? "") ? code : "unknown reason"})`,
+          note: "Warp's private debug log could not be read",
         }
       }
       if (content !== undefined) {
@@ -782,7 +781,7 @@ export function warpParserTraceReading(
     return fail(look.note ?? "Warp did not return a CSI 6 n position answer after every debug-log sequence")
   }
   if (
-    look.logFile === "absent" ||
+    look.logFile !== "stderr" ||
     !look.entries ||
     !look.controls ||
     !look.slots ||

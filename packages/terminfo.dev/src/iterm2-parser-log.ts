@@ -81,7 +81,7 @@ export interface ITerm2ParserLogLook {
   readonly appVersion?: string
   readonly executableSha256?: string
   readonly logSwitch: "StartDebugLoggingAutomatically" | "not-enabled"
-  readonly logFile: "debuglog.txt" | "absent"
+  readonly logFile: "debuglog.txt" | "absent" | "unreadable"
   readonly known?: ITerm2DebugLogKnown
   readonly unknownSlot?: ITerm2DebugLogPlan["unknownSlot"]
   readonly startFence?: string
@@ -366,7 +366,8 @@ export function extractAndDeleteITerm2DebugLogFile(
     const rawLog = readFileSync(logPath, "utf8")
     look = extractITerm2DebugLogLook(rawLog, plan, executableSha256)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+    const isAbsent = (error as NodeJS.ErrnoException)?.code === "ENOENT"
+    if (isAbsent) {
       existed = false
     }
     look = {
@@ -374,13 +375,13 @@ export function extractAndDeleteITerm2DebugLogFile(
       nonce: plan.nonce,
       ...(executableSha256 !== undefined && { executableSha256 }),
       logSwitch: plan.logSwitch,
-      logFile: "absent",
+      logFile: isAbsent ? "absent" : "unreadable",
       known: plan.known,
       unknownSlot: plan.unknownSlot,
       startFence: plan.startFence,
       finalFence: plan.finalFence,
       slots: plan.slots,
-      note: `iTerm2 debug log could not be read: ${error instanceof Error ? error.message : String(error)}`,
+      note: isAbsent ? "iTerm2's private debug log was not found" : "iTerm2's private debug log could not be read",
     }
   }
   if (existed) {

@@ -277,4 +277,31 @@ describe("iTerm2 3.7.10 debug-log unknown-OSC reader (Piece 45 points 3 & 9b)", 
     ).toThrow(/Failed to delete iTerm2 raw debug log.*EACCES/)
     expect(existsSync(logPath)).toBe(true)
   })
+
+  it("records non-ENOENT read errors as unreadable with fixed words (no path or error text) and keeps rows open", async () => {
+    const base = await runSimulatedLook()
+    const dir = makeTempDir()
+    const expected = { appVersion: "3.7.10", executableSha256: EXE_SHA, nonce: base.plan.nonce }
+
+    // Reading a directory triggers EISDIR with the host path in error.message; look must record unreadable with fixed words.
+    const unreadableLook = extractAndDeleteITerm2DebugLogFile(dir, base.plan, EXE_SHA, () => {})
+    expect(unreadableLook.logFile).toBe("unreadable")
+    expect(unreadableLook.note).toBe("iTerm2's private debug log could not be read")
+    expect(unreadableLook.entries).toBeUndefined()
+    expect(JSON.stringify(unreadableLook)).not.toContain(dir)
+    expect(JSON.stringify(unreadableLook)).not.toContain("EISDIR")
+    expect(iterm2ParserTraceReading(unreadableLook, ["176;terminfo-test"], expected)).toEqual({
+      unavailable: "iTerm2's private debug log could not be read",
+    })
+
+    // Missing file stays distinct as absent with fixed words and no host path.
+    const missingPath = join(dir, "missing-debuglog.txt")
+    const absentLook = extractAndDeleteITerm2DebugLogFile(missingPath, base.plan, EXE_SHA)
+    expect(absentLook.logFile).toBe("absent")
+    expect(absentLook.note).toBe("iTerm2's private debug log was not found")
+    expect(JSON.stringify(absentLook)).not.toContain(dir)
+    expect(iterm2ParserTraceReading(absentLook, ["176;terminfo-test"], expected)).toEqual({
+      unavailable: "iTerm2's private debug log was not found",
+    })
+  })
 })

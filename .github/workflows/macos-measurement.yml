@@ -678,6 +678,7 @@ jobs:
           ALACRITTY_RAW_LOG_PATH=""
           ALACRITTY_LOG_SWITCH=""
           ALACRITTY_PID=""
+          ALACRITTY_TMPDIR_LINE=""
           if [ "$APP_ID" = alacritty ] && [ -n "${PROBE_IDS:-}" ] && [ "$PROBE_IDS" != null ]; then
             alacritty_log_needed="$(PROBE_IDS="$PROBE_IDS" bun --eval '
               const { ALACRITTY_MACOS_DEBUG_LOG_PROBES } = require(process.cwd() + "/packages/probe-defs/src/console-facts.ts");
@@ -693,14 +694,15 @@ jobs:
               ALACRITTY_RAW_TMPDIR="$ALACRITTY_RAW_LOG_DIR/tmp"
               ALACRITTY_RAW_LOG_PATH="$ALACRITTY_RAW_LOG_DIR/alacritty-stdout.log"
               ALACRITTY_LOG_SWITCH="-vv ALACRITTY_EXTRA_LOG_TARGETS=vte"
+              ALACRITTY_TMPDIR_LINE="$(printf 'export TMPDIR="%s"\nx' "${TMPDIR:-/tmp}")"
+              ALACRITTY_TMPDIR_LINE="${ALACRITTY_TMPDIR_LINE%x}"
             fi
           fi
           cat > "$COMMAND_PATH" <<SCRIPT
           #!/bin/bash
           $TARGET_VERSION_EXPORT
           export PATH="$BUN_DIR:$NODE_DIR:/usr/local/bin:/opt/homebrew/bin:\$PATH"
-          export TMPDIR="${TMPDIR:-/tmp}"
-          export TERMINFO_DISPOSABLE_RECEIPT="$OUT/host-measured.json"
+          ${ALACRITTY_TMPDIR_LINE}export TERMINFO_DISPOSABLE_RECEIPT="$OUT/host-measured.json"
           export TERMINFO_CAPTURE_DIRECTORY="$OUT/artifacts"
           export TERMINFO_CAPTURE_RUN_ID="$CAPTURE_RUN_ID"
           # #30723: a LaunchServices launch (iTerm2, cmux, Terminal.app) runs this script with none of the job

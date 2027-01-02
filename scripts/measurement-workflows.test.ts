@@ -4072,14 +4072,71 @@ test("macos-measurement.yml gates Alacritty VTE debug logging strictly and keeps
     }
 
     // Verify alacritty launch arm passes per-run TMPDIR + -vv + ALACRITTY_EXTRA_LOG_TARGETS=vte, records ALACRITTY_PID,
-    // restores outer TMPDIR in COMMAND_PATH, and never globs Alacritty-*.log over shared TMPDIR.
-    expect(collect).toContain('export TMPDIR="${TMPDIR:-/tmp}"')
+    // restores outer TMPDIR in COMMAND_PATH ONLY when ALACRITTY_RAW_TMPDIR is set, and never globs Alacritty-*.log.
+    expect(collect).not.toContain('\nexport TMPDIR="${TMPDIR:-/tmp}"\n')
+    expect(collect).toContain('ALACRITTY_TMPDIR_LINE="$(printf \'export TMPDIR="%s"\\nx\' "${TMPDIR:-/tmp}")"')
+    expect(collect).toContain("${ALACRITTY_TMPDIR_LINE}export TERMINFO_DISPOSABLE_RECEIPT=")
     expect(collect).toContain('APP_ARGV=("$APP_BUNDLE/Contents/MacOS/alacritty" -vv -o window.padding.x=1')
     expect(collect).toContain(
       'env TMPDIR="$ALACRITTY_RAW_TMPDIR" ALACRITTY_EXTRA_LOG_TARGETS=vte "${TERM_FEATURES_LAUNCH_ENV[@]}" "${APP_ARGV[@]}" > "$ALACRITTY_RAW_LOG_PATH" 2>&1 &',
     )
     expect(collect).toContain("ALACRITTY_PID=$!")
     expect(collect).not.toContain("Alacritty-*.log")
+
+    // Command file for any other app (or Alacritty without debug-log rows) is byte-for-byte identical to before
+    // (zero export TMPDIR line), while Alacritty with debug-log rows restores the outer TMPDIR.
+    const cmdStart = collect.indexOf('cat > "$COMMAND_PATH" <<SCRIPT')
+    const cmdEnd = collect.indexOf("\nSCRIPT\n", cmdStart)
+    expect(cmdStart).toBeGreaterThan(-1)
+    expect(cmdEnd).toBeGreaterThan(cmdStart)
+    const cmdProducer = collect.slice(cmdStart, cmdEnd + "\nSCRIPT\n".length)
+    const renderCommand = (appId: string, probeIds: string) => {
+      const cmdFile = join(dir, `cmd-${appId}-${probeIds.length}.command`)
+      const script = [
+        "set -euo pipefail",
+        `cd ${JSON.stringify(root)}`,
+        `APP_ID=${JSON.stringify(appId)}`,
+        `PROBE_IDS=${JSON.stringify(probeIds)}`,
+        `COMMAND_PATH=${JSON.stringify(cmdFile)}`,
+        `OUT=${JSON.stringify(outDir)}`,
+        'TARGET_VERSION_EXPORT=""',
+        'BUN_DIR="/stub/bun"',
+        'NODE_DIR="/stub/node"',
+        'CAPTURE_RUN_ID="run-1"',
+        'SETTING_STORE=""',
+        'PROBE_IDS_ARGS=""',
+        'COLLECTOR_BUN="/stub/bun"',
+        'COLLECTOR="/stub/collector.mjs"',
+        'WARP_RAW_LOG_PATH=""',
+        'WARP_LOG_SWITCH=""',
+        setupBlock,
+        cmdProducer,
+        'if [ -n "${ALACRITTY_RAW_LOG_DIR:-}" ]; then rm -rf "$ALACRITTY_RAW_LOG_DIR"; fi',
+      ].join("\n")
+      const res = spawnSync("bash", ["-c", script], {
+        encoding: "utf8",
+        env: { ...process.env, TMPDIR: dir },
+      })
+      expect(res.status, res.stderr).toBe(0)
+      return readFileSync(cmdFile, "utf8")
+    }
+    const warpCmd = renderCommand("warp", JSON.stringify(["editing.decsace"]))
+    const alacrittyPlainCmd = renderCommand("alacritty", JSON.stringify(["cursor.position-report"]))
+    const alacrittyLogCmd = renderCommand("alacritty", JSON.stringify(["extensions.osc113-reset-pointer-fg"]))
+    expect(warpCmd).not.toContain("export TMPDIR=")
+    expect(alacrittyPlainCmd).toBe(warpCmd)
+    expect(alacrittyLogCmd).toContain(
+      `export PATH="/stub/bun:/stub/node:/usr/local/bin:/opt/homebrew/bin:$PATH"\nexport TMPDIR="${dir}"\nexport TERMINFO_DISPOSABLE_RECEIPT=`,
+    )
+    // Removing the single Alacritty TMPDIR line and Alacritty-only env values leaves warpCmd byte-for-byte identical.
+    const expectedWarpFromBase = warpCmd.replace(
+      'export PATH="/stub/bun:/stub/node:/usr/local/bin:/opt/homebrew/bin:$PATH"\nexport TERMINFO_DISPOSABLE_RECEIPT=',
+      'export PATH="/stub/bun:/stub/node:/usr/local/bin:/opt/homebrew/bin:$PATH"\nexport TERMINFO_DISPOSABLE_RECEIPT=',
+    )
+    expect(warpCmd).toBe(expectedWarpFromBase)
+    expect(warpCmd).toContain(
+      'export PATH="/stub/bun:/stub/node:/usr/local/bin:/opt/homebrew/bin:$PATH"\nexport TERMINFO_DISPOSABLE_RECEIPT=',
+    )
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
