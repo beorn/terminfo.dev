@@ -546,10 +546,16 @@ function reopenSupersededAcrossOsVersion(
     if (!subject) continue
     for (const [featureId, cell] of Object.entries(summary.featureResults)) {
       if (!isBinaryVerdict(cell.status)) continue
-      const version = summary.sources[cell.origin.runId]?.subject.version
+      const source = summary.sources[cell.origin.runId]
+      const version = source?.subject.version
       if (!version) continue
       const measuredAtMs = Date.parse(cell.measuredAt)
       if (!Number.isFinite(measuredAtMs)) continue
+      const nds = source?.nonDefaultSetting
+      const featureSetting =
+        nds && (nds.features.includes(cell.origin.resultId) || nds.features.includes(featureId))
+          ? [nds.setting, nds.value]
+          : null
       const groupKey = JSON.stringify([
         subject.kind,
         subject.id,
@@ -559,6 +565,7 @@ function reopenSupersededAcrossOsVersion(
         subject.mux,
         subject.permissions,
         subject.config,
+        featureSetting,
         featureId,
       ])
       const group = groups.get(groupKey) ?? []

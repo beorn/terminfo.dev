@@ -355,6 +355,13 @@ describe("Piece 134: reopen single superseded answers across osVersion (#34529)"
       measuredAt: string,
       manifest: ProbeSuiteManifest & { schemaVersion: 4 },
       measured: Record<string, "supported" | "unsupported">,
+      nonDefaultSetting?: {
+        setting: string
+        value: string
+        default: "off" | "asks-first"
+        features: string[]
+        launchEvidence: string
+      },
     ) => {
       const attempt = { scope: "probe" as const, startedAt: measuredAt }
       const draft = initializeRunDraft({
@@ -397,6 +404,7 @@ describe("Piece 134: reopen single superseded answers across osVersion (#34529)"
         `${runId}.json`,
         JSON.stringify({
           ...value,
+          ...(nonDefaultSetting && { nonDefaultSetting }),
           assertions: entries.map(([featureId, status]) => ({
             featureId,
             kind: status === "supported" ? "positive" : "negative",
@@ -428,13 +436,15 @@ describe("Piece 134: reopen single superseded answers across osVersion (#34529)"
       { "sgr.underline.color": "supported", "sgr.underline.curly": "supported", "sgr.bold": "supported" },
     )
     // Marked "older setup" on 7.0.0-48-generic by r-newer-48-other, yet still supersedes oldSameCfg (same config).
+    // Its nonDefaultSetting covers only sgr.bold, so sgr.bold stays separate while sgr.underline.color still reopens.
     const newSameCfg = buildRun(
       "r-new-same",
       "7.0.0-48-generic",
       "/out/mux-empty.conf",
       "2026-12-24T10:00:00.000Z",
       newSuite,
-      { "sgr.underline.color": "unsupported", "sgr.underline.curly": "supported", "sgr.bold": "supported" },
+      { "sgr.underline.color": "unsupported", "sgr.underline.curly": "supported", "sgr.bold": "unsupported" },
+      { setting: "bold_opt", value: "true", default: "off", features: ["sgr.bold"], launchEvidence: "bold_opt=true" },
     )
     const newer48OtherCfg = buildRun(
       "r-newer-48-other",
@@ -480,7 +490,7 @@ describe("Piece 134: reopen single superseded answers across osVersion (#34529)"
     expect(ctxOldSame.counts.supported).toBe(2)
     expect(ctxOldSame.score.supported).toBe(2)
     expect(ctxOldSame.complete).toBe(false)
-    // Neighbours in the same setup stay untouched.
+    // Neighbour in the same setup and feature-scoped nonDefaultSetting row both stay untouched.
     expect(ctxOldSame.featureResults["sgr.underline.curly"]?.status).toBe("supported")
     expect(ctxOldSame.featureResults["sgr.bold"]?.status).toBe("supported")
     // Same pair with another setting stays untouched.
