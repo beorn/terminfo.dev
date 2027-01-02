@@ -62,9 +62,8 @@ async function measureControlledRow(featureId: string, opts: MeasureOpts) {
   const recorded = withCallLog(
     {
       kind: "live",
+      // Matches real unified.ts: probeContextMux sets mux only for screen/tmux, and backendName is undefined on mux runs.
       mux: opts.mux === "screen" || opts.mux === "tmux" ? opts.mux : undefined,
-      backendName: opts.mux,
-      backendVersion: VERSIONS[opts.mux],
       insideMultiplexer: true,
       outerCommandLog: true,
       disposableTerminal: true as const,

@@ -1110,20 +1110,23 @@ export function withMuxControlledKittyLogRows(definition: ProbeDefinition): Prob
   return {
     ...definition,
     term: async (ctx) => {
+      if (ctx.outerCommandLog !== true) return term(ctx)
+      // #34529: unified.ts sets ctx.mux only for "screen" | "tmux" (probeContextMux) and leaves ctx.mux and
+      // ctx.backendName undefined on Herdr/Zellij mux runs, while outerCommandLog === true is granted only when
+      // beginMuxSgrCommandRead matched this exact (mux, version, featureId) declaration in app-semantic-state.ts.
       const muxId = ctx.mux ?? ctx.backendName
-      if (
-        ctx.outerCommandLog !== true ||
-        (muxId !== "screen" && muxId !== "tmux" && muxId !== "zellij" && muxId !== "herdr") ||
-        !row.muxes.includes(muxId)
-      ) {
-        return term(ctx)
-      }
+      const allowed =
+        muxId !== undefined
+          ? (muxId === "screen" || muxId === "tmux" || muxId === "zellij" || muxId === "herdr") &&
+            row.muxes.includes(muxId)
+          : row.muxes.includes("zellij") || row.muxes.includes("herdr")
+      if (!allowed) return term(ctx)
       ctx.write(row.write)
       const fence = await ctx.queryCursorPosition()
       writeMuxOuterControls(ctx)
       return waitingForOuterLog(row, {
         controlledKittyLog: true,
-        mux: muxId,
+        ...(muxId !== undefined && { mux: muxId }),
         command: row.write,
         fence,
       })
