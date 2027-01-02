@@ -5505,8 +5505,10 @@ describe("Piece 120 Point 5: nine single-sentence fixes and no mux-only sentence
       { link?: string }
     >
 
-    // 1. kitty-graphics-transmit: Warp answers nothing to I=N; needs client-chosen i=id
-    expect(features["extensions.kitty-graphics.transmit"]?.body).toContain("Warp answers nothing to <code>I=N</code>")
+    // 1. kitty-graphics-transmit: Warp doesn't answer I=N; the program has to choose the ID (i=…)
+    expect(features["extensions.kitty-graphics.transmit"]?.body).toContain(
+      "Warp doesn't answer <code>I=N</code>; there the program has to choose the ID.",
+    )
     expect(
       supportNote({
         run: { subject: { kind: "term", id: "warp" } },
@@ -5514,7 +5516,7 @@ describe("Piece 120 Point 5: nine single-sentence fixes and no mux-only sentence
         status: "supported",
         result: { status: "supported" },
       }),
-    ).toBe("answers nothing to I=N; takes a client-chosen i=id instead")
+    ).toBe("doesn't answer I=N; the program has to choose the ID (i=…)")
 
     // 2. kitty-keyboard-report-events: shows ESC [ > 2 u and explains 2 vs 3
     expect(publicCommand("extensions.kitty-keyboard.report-events", "ESC [ > 3 u")).toBe("ESC [ > 2 u")

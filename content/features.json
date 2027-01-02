@@ -2553,7 +2553,7 @@
     "slug": "kitty-graphics-transmit",
     "url": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#transmitting-data",
     "tags": ["kitty-extensions"],
-    "body": "With <code>a=t</code>, a program sends an image to the terminal without showing it yet. It can give the image a number (<code>I=N</code>); the terminal answers with that number and an ID (<code>i=…</code>), with which the image is shown later. A program can also choose its own ID with <code>i=…</code> directly; Warp answers nothing to <code>I=N</code> and only shows the image with a client-chosen ID.",
+    "body": "With <code>a=t</code>, a program sends an image to the terminal without showing it yet. It can give the image a number (<code>I=N</code>); the terminal answers with that number and an ID (<code>i=…</code>), with which the image is shown later. A program can also choose the ID itself (<code>i=…</code>). Warp doesn't answer <code>I=N</code>; there the program has to choose the ID.",
     "probe": "Transmit one 1x1 raw-RGB pixel with <code>a=t,f=24</code> and a fresh image number. Verify the reply allocates an image ID and echoes that number; display behavior is not tested; this probe checks image-ID allocation only.",
     "baseline": "rich",
     "sequence": "ESC _ G a=t,f=24,s=1,v=1,t=d,I=N ; base64 ST → ESC _ G i=id,I=N ; OK ST"

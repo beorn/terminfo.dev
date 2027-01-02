@@ -51,7 +51,7 @@ const LOOKS_DIFFERENT: Readonly<Record<string, Readonly<Record<string, string>>>
   "extensions.osc2-title": seenInTheTab("sequence"),
   "extensions.osc9-progress": seenInTheTab("progress"),
   "extensions.osc12-cursor-color": { alacritty: "answers only after a program has set a color" },
-  "extensions.kitty-graphics.transmit": { warp: "answers nothing to I=N; takes a client-chosen i=id instead" },
+  "extensions.kitty-graphics.transmit": { warp: "doesn't answer I=N; the program has to choose the ID (i=…)" },
   "text.wide.emoji-flags": { "terminal-app": "writing over its second column leaves the first letter" },
   "modes.mouse-all": { conhost: "moves without a button end in a small m, like a release" },
   "modes.mouse-tracking": { warp: "reports only together with SGR mouse mode (1006)" },
