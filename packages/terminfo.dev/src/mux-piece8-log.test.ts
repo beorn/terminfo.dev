@@ -626,3 +626,69 @@ test(
     )
   },
 )
+
+test(
+  "PIECE 123 pt 4: OSC 5522 in Zellij 0.46.1 reads Kitty's outer command log after DECRPM silence; open without fence/control/sentinel or if forwarded",
+  LONG,
+  async () => {
+    const results = await Promise.all([
+      runOuterRow("extensions.osc5522-clipboard", { mux: "zellij" }),
+      // Missing CPR fence behind OSC 5522 -> open
+      runOuterRow("extensions.osc5522-clipboard", { mux: "zellij", cpr: null }),
+      // Missing title control -> open
+      runOuterRow("extensions.osc5522-clipboard", { mux: "zellij", controls: (n) => [`draw ${n}`] }),
+      // Missing printed text -> open
+      runOuterRow("extensions.osc5522-clipboard", { mux: "zellij", controls: (n) => [`set_title s | ${n}`] }),
+      // OSC 5522 write reached Kitty -> open
+      runOuterRow("extensions.osc5522-clipboard", { mux: "zellij", log: ["clipboard_control 5522 type=write"] }),
+      // DECRPM 5522 reached Kitty -> open
+      runOuterRow("extensions.osc5522-clipboard", { mux: "zellij", log: ["report_mode_status 5522 1"] }),
+      // Missing DA1 sentinel on CSI ? 5522 $ p -> open (never Unsupported)
+      runOuterRow("extensions.osc5522-clipboard", { mux: "zellij", sentinel: "timeout" }),
+      // Unaudited Zellij version -> unavailable
+      runOuterRow("extensions.osc5522-clipboard", { mux: "zellij", version: "0.46.2" }),
+    ])
+    expect(results[0]).toMatch(/^unsupported: The multiplexer neither answers OSC 5522 nor passes it on/)
+    expect(results[1]).toMatch(/^probe-todo: No cursor-position answer came back after OSC 5522/)
+    expect(results[2]).toMatch(/^probe-todo: .*not the title sent with it/)
+    expect(results[3]).toMatch(/^probe-todo: .*doesn't show the text/)
+    expect(results[4]).toMatch(/^probe-todo: Open: the multiplexer passed OSC 5522 on/)
+    expect(results[5]).toMatch(/^probe-todo: Open: the multiplexer passed OSC 5522 on/)
+    expect(results[6]).not.toMatch(/^(?:supported|unsupported):/)
+    expect(results[7]).toMatch(/^unavailable:/)
+  },
+)
+
+test("PIECE 123 pt 5: direct OSC 3008 writes start+end+CPR only when TERMINFO_DUMP_COMMANDS=1 and keeps probe-todo", async () => {
+  const definition = ALL_PROBES.find((probe) => probe.id === "extensions.osc3008-context")!
+  const runOnce = async (dumpCommands: string | undefined) => {
+    vi.unstubAllEnvs()
+    if (dumpCommands !== undefined) vi.stubEnv("TERMINFO_DUMP_COMMANDS", dumpCommands)
+    const writes: string[] = []
+    let cprCalls = 0
+    const result = await definition.term!({
+      kind: "live",
+      cols: 80,
+      rows: 24,
+      write: (bytes: string) => void writes.push(bytes),
+      queryCursorPosition: async () => {
+        cprCalls += 1
+        return { row: 1, col: 1 }
+      },
+    } as never)
+    return { writes, cprCalls, result }
+  }
+
+  const normal = await runOnce("")
+  expect(normal.writes).toEqual([])
+  expect(normal.cprCalls).toBe(0)
+  expect(normal.result.tests?.[0]?.status).toBe("probe-todo")
+
+  const control = await runOnce("1")
+  expect(control.writes).toEqual([
+    "\x1b]3008;start=terminfo-probe;type=command\x07",
+    "\x1b]3008;end=terminfo-probe\x07",
+  ])
+  expect(control.cprCalls).toBe(1)
+  expect(control.result.tests?.[0]?.status).toBe("probe-todo")
+})

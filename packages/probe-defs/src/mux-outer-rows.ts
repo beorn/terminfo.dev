@@ -714,6 +714,32 @@ export function muxOsc633eGrade(read: OuterCommandRead, callback?: ProbeCallback
   return defaultMuxOsc633eGrade(read, callback)
 }
 
+/**
+ * Kitty advanced clipboard (OSC 5522) in Zellij 0.46.1 (#34529 Piece 123 pt 4): zellij-server/src/panes/grid.rs
+ * csi_dispatch (:6223-6255) answers DECRPM only for 2026/2027/2031 (so 12 of 14 controls stay silent) and
+ * osc_dispatch (:5508-5904) drops OSC 5522 silently in `_ => {}` (:5898-5903). Outer Kitty 0.51.1 logs
+ * `clipboard_control 5522 ...` (kitty/vt-parser.c:649-653) and `report_mode_status 5522 ...` when forwarded.
+ */
+export const MUX_OSC5522_ROW: MuxOuterRow = {
+  branch: "osc5522-clipboard-mux-outer-command",
+  label: "OSC 5522",
+  write: "\u001b]5522;type=write\u0007",
+}
+const defaultMuxOsc5522Grade = muxOuterRowGrade(MUX_OSC5522_ROW, {
+  passedOn:
+    "Open: the multiplexer passed OSC 5522 on to the outer terminal; whether it was applied was not read here.",
+  dropped: "The multiplexer neither answers OSC 5522 nor passes it on",
+  unsettled: (_read, seen) =>
+    (seen as { fence?: unknown } | undefined)?.fence
+      ? undefined
+      : "No cursor-position answer came back after OSC 5522, so the multiplexer may not have read the command yet",
+})
+export function muxOsc5522Grade(read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult {
+  const seen = callback?.response ? (JSON.parse(callback.response) as { screenKittyLog?: unknown }) : undefined
+  if (seen?.screenKittyLog === true) return screenKittyLogGrade("extensions.osc5522-clipboard")(read, callback)
+  return defaultMuxOsc5522Grade(read, callback)
+}
+
 /** Exact card wording required for GNU Screen 5.0.3's 16 outer-Kitty-log rows (#34529 Piece 51 Step 2). */
 export const SCREEN_KITTY_LOG_NOTE = "Screen neither uses this command nor passes it on."
 
@@ -805,9 +831,9 @@ export const SCREEN_KITTY_LOG_ROWS: Readonly<Record<string, MuxOuterRow>> = {
     write: "\u001b]8;id=terminfo;https://terminfo.dev/osc8\u0007LINK\u001b]8;;\u0007",
   },
   "extensions.osc5522-clipboard": {
-    branch: "screen-kitty-log",
-    label: "OSC 5522",
-    write: "\u001b]5522;type=write\u0007",
+    branch: MUX_OSC5522_ROW.branch,
+    label: MUX_OSC5522_ROW.label,
+    write: MUX_OSC5522_ROW.write,
   },
 }
 
@@ -915,7 +941,7 @@ export function withScreenKittyLogRows(definition: ProbeDefinition): ProbeDefini
         screenSource: SCREEN_KITTY_LOG_SOURCE,
       })
     },
-    ...(is633e ? {} : { outerCommands: { branch: row.branch, grade: screenKittyLogGrade(definition.id) } }),
+    ...(is633e || is5522 ? {} : { outerCommands: { branch: row.branch, grade: screenKittyLogGrade(definition.id) } }),
   }
 }
 

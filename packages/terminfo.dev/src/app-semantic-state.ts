@@ -265,6 +265,7 @@ export const declarations: readonly AppSemanticCapability[] = [
         "extensions.osc22-pointer",
         "extensions.osc9-progress",
         "extensions.osc12-cursor-color",
+        "extensions.osc5522-clipboard",
         "extensions.osc720-scroll-up",
         "modes.alt-scroll-1007",
         "modes.decsclm",
