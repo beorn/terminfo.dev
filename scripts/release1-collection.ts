@@ -139,12 +139,9 @@ const macRow = (id: string): CollectionContext => ({
   os: "macos",
   kind: "term",
   route: "hosted-workflow",
-  // The workflow declares `on: workflow_dispatch:` with NO inputs, so a dispatch takes no -f:
-  // the printed `-f cli_version=<ver>` named a flag the workflow does not accept (and the
-  // "macos-terminal-measurement-artifacts" upload never existed — the matrix uploads
-  // per-app artifacts named macos-<app>-<run-id>-<attempt>).
+  // Workflow defaults are empty and fail fast; pass context_matrix and probe_ids explicitly.
   command:
-    "gh workflow run macos-measurement.yml --repo beorn/terminfo.dev --ref <exact-source-ref>, then " +
+    `gh workflow run macos-measurement.yml --repo beorn/terminfo.dev --ref <exact-source-ref> -f context_matrix='{"include":[{"id":"${id}","bundle":"<bundle>"}]}' -f probe_ids=null, then ` +
     "gh run download <run-id> --repo beorn/terminfo.dev for the macos-<app>-<run-id>-<attempt> artifacts",
   requires: null,
   sourceRun: null,
@@ -227,6 +224,40 @@ function hostedAppRows(os: "macos" | "windows"): Array<{ id: string; [key: strin
   return HOSTED_APP_ROWS[os].map((row) => ({ ...row }))
 }
 
+/** Build the `gh workflow run` argv for a hosted macOS or Windows collection dispatch. */
+export function hostedWorkflowDispatchArgs(options: {
+  os: "macos" | "windows"
+  workflow: string
+  dispatchRef: string
+  captureRunIds: Record<string, string>
+  contextIds: readonly string[]
+  probeIds?: readonly string[]
+  facts?: boolean
+}): string[] {
+  const { os, workflow, dispatchRef, captureRunIds, contextIds, probeIds, facts } = options
+  const wanted = new Set(contextIds)
+  return [
+    "gh",
+    "workflow",
+    "run",
+    `${workflow}.yml`,
+    "--repo",
+    "beorn/terminfo.dev",
+    "--ref",
+    dispatchRef,
+    "--field",
+    `capture_run_ids=${JSON.stringify(captureRunIds)}`,
+    "--field",
+    `context_matrix=${JSON.stringify({
+      include: hostedAppRows(os).filter((row) => wanted.has(row.id)),
+    })}`,
+    "--field",
+    `probe_ids=${JSON.stringify(probeIds ?? null)}`,
+    ...(os === "windows" ? ["--field", "windows_input=true"] : []),
+    ...(facts && os === "macos" ? ["--field", "cohort=true"] : []),
+  ]
+}
+
 export function collectionRoutes(
   expected: readonly CensusContext[],
   ownedMacApps: ReadonlySet<string> = LOCAL_OWNED_MAC_APPS,
@@ -285,7 +316,7 @@ export function collectionRoutes(
         kind: "term",
         route: "hosted-workflow",
         command:
-          "gh workflow run windows-measurement.yml --repo beorn/terminfo.dev --ref <exact-source-ref>, then " +
+          `gh workflow run windows-measurement.yml --repo beorn/terminfo.dev --ref <exact-source-ref> -f context_matrix='{"include":[{"id":"${id}"}]}' -f probe_ids=null -f windows_input=true, then ` +
           `gh run download <run-id> --repo beorn/terminfo.dev for the win32-${id}-<run-id>-<attempt> artifact`,
         requires: null,
         sourceRun: null,
@@ -1411,33 +1442,21 @@ function collectHostedArtifacts(
       const dispatchLogs = logs(output, "dispatch")
       const response =
         runChild(
-          [
-            "gh",
-            "workflow",
-            "run",
-            `${workflow}.yml`,
-            "--repo",
-            "beorn/terminfo.dev",
-            "--ref",
+          hostedWorkflowDispatchArgs({
+            os,
+            workflow,
             dispatchRef,
-            "--field",
-            `capture_run_ids=${JSON.stringify(
-              Object.fromEntries(
-                contexts.map((context) => {
-                  const initialized = drafts.get(coverageKey(context.kind, context.id, context.os))
-                  if (!initialized) throw new Error(`Missing hosted context draft ${context.id}`)
-                  return [context.id, initialized.draft.runId]
-                }),
-              ),
-            )}`,
-            "--field",
-            `context_matrix=${JSON.stringify({
-              include: hostedAppRows(os).filter((row) => contexts.some((context) => context.id === row.id)),
-            })}`,
-            "--field",
-            `probe_ids=${JSON.stringify(probeIds ?? null)}`,
-            ...(facts && os === "macos" ? ["--field", "cohort=true"] : []),
-          ],
+            captureRunIds: Object.fromEntries(
+              contexts.map((context) => {
+                const initialized = drafts.get(coverageKey(context.kind, context.id, context.os))
+                if (!initialized) throw new Error(`Missing hosted context draft ${context.id}`)
+                return [context.id, initialized.draft.runId]
+              }),
+            ),
+            contextIds: contexts.map((context) => context.id),
+            probeIds,
+            facts: Boolean(facts),
+          }),
           workflow,
           dispatchLogs,
         ) + readFileSync(dispatchLogs.stderr, "utf8")

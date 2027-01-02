@@ -2530,6 +2530,34 @@ test.each(["macos", "windows"] as const)(
   },
 )
 
+test("release1-collection explicitly enables windows_input=true on Windows only and sends explicit probe_ids", async () => {
+  const { hostedWorkflowDispatchArgs } = await import("./release1-collection.ts")
+  const winArgs = hostedWorkflowDispatchArgs({
+    os: "windows",
+    workflow: "windows-measurement",
+    dispatchRef: "main",
+    captureRunIds: { "windows-terminal": "run-wt" },
+    contextIds: ["windows-terminal"],
+  })
+  expect(winArgs).toContain("windows_input=true")
+  expect(winArgs).toContain("probe_ids=null")
+  expect(winArgs.some((arg) => arg.startsWith("conhost_input="))).toBe(false)
+  expect(winArgs.some((arg) => arg.startsWith("conhost_clipboard="))).toBe(false)
+
+  const macArgs = hostedWorkflowDispatchArgs({
+    os: "macos",
+    workflow: "macos-measurement",
+    dispatchRef: "main",
+    captureRunIds: { warp: "run-warp" },
+    contextIds: ["warp"],
+    probeIds: ["editing.decsace"],
+    facts: true,
+  })
+  expect(macArgs.some((arg) => arg.startsWith("windows_input="))).toBe(false)
+  expect(macArgs).toContain('probe_ids=["editing.decsace"]')
+  expect(macArgs).toContain("cohort=true")
+})
+
 // The native Windows child is PowerShell. Execute its actual bash producer, then inspect the
 // generated child; Linux does not prove PowerShell execution or hosted scheduler behavior.
 test.each(["null", '["cursor-position","device-attributes"]'])(

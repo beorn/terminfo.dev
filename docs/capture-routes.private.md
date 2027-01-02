@@ -286,9 +286,9 @@ Prepare these prerequisites before the selected collection command; retain any f
 
 These describe workflow and launcher code, not measured results.
 
-- The default matrix declares nine rows: Terminal, iTerm2, Ghostty, Alacritty, WezTerm,
-  Cursor, VS Code, Warp and cmux. The workflow exposes `context_matrix` and `probe_ids` inputs;
-  each job's `timeout-minutes` is 35.
+- The workflow exposes `context_matrix` and `probe_ids` inputs (both default empty and fail fast
+  before anything is installed if omitted); the hosted macOS matrix rows live in
+  `scripts/release1-collection.ts`, and each `measure-macos` job's `timeout-minutes` is 70.
 - The explicit iTerm2, editor, Warp and cmux installer downloads compare SHA-256 with
   declared pins. A mismatch reports expected and actual values and fails the job.
 - Before launching iTerm2 3.6.11, the job configures remembered consent for terminal-initiated
@@ -378,14 +378,17 @@ before spawning anything — [clipboard-config.ts](../packages/terminfo.dev/src/
 A change outside that set needs no hosted run. A change inside it is shown only by a run: the
 workflow is `workflow_dispatch` only, and nothing starts it on a pull request.
 
-Run one engine on the branch, before submit, through the workflow's own matrix input:
+Run one engine on the branch, before submit, through the workflow's own matrix and probe inputs
+(a start omitting either `context_matrix` or `probe_ids` fails at once before installing):
 
 ```sh
 gh workflow run macos-measurement.yml --ref <branch> \
-  -f context_matrix='{"include":[{"id":"iterm2","bundle":"/Applications/iTerm.app"}]}'
+  -f context_matrix='{"include":[{"id":"iterm2","bundle":"/Applications/iTerm.app"}]}' \
+  -f probe_ids=null
 ```
 
-Take the row's `id` and `bundle` from the default matrix above; its job is named `macOS <id>`.
+Pass the row's `id` and `bundle` explicitly (and either `probe_ids=null` for the full suite or a
+non-empty JSON array of probe IDs); its job is named `macOS <id>`.
 One row costs one engine's runtime instead of nine — run `42495897885` ran the single `iterm2`
 row on branch `task/32731-iterm-third-diagnostic-trial` in 87 seconds. Leave `sha` unset so the
 run measures the branch head; when it is set, the run refuses a checkout that differs.
