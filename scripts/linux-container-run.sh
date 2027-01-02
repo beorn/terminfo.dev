@@ -2156,6 +2156,20 @@ if [[ "${1:-}" == "--inside" ]]; then
       target_launch_args=("${target_launch_args[@]:2}")
       target_render_pin=dark-and-light-theme-files
     fi
+    # Ghostty 1.4.0 reports "light" on every scheme switch unless two themes are configured (Config.zig:4550-4590,
+    # 4758-4771; Termio.zig:785-797). Set it ONLY in a single-row Ghostty run holding ONLY modes.color-scheme-reporting
+    # so no other row runs with a changed theme (#34529 Piece 123 pt 1).
+    if [[ "$target_id" == ghostty && -z "${TERMINFO_MUX_KIND:-}" ]] &&
+       jq -e 'type == "array" and . == ["modes.color-scheme-reporting"]' <<<"${selected_ids-null}" >/dev/null; then
+      ghostty_theme_setting=$(jq -er '.setting' <<<"$TERMINFO_GHOSTTY_THEME_DECLARATION")
+      ghostty_theme_value=$(jq -er '.value' <<<"$TERMINFO_GHOSTTY_THEME_DECLARATION")
+      ghostty_theme_arg="--${ghostty_theme_setting}=${ghostty_theme_value}"
+      target_launch_args+=("$ghostty_theme_arg")
+      target_render_pin="${target_render_pin:+${target_render_pin},}theme-light-dark"
+      TERMINFO_NON_DEFAULT_SETTING=$(jq -c --arg ev "${ghostty_theme_arg#--}" '. + {launchEvidence: $ev}' \
+        <<<"$TERMINFO_GHOSTTY_THEME_DECLARATION")
+      export TERMINFO_NON_DEFAULT_SETTING
+    fi
   fi
 
   # xterm's default paste (Shift+Insert) reads X11 PRIMARY, not CLIPBOARD (#32164, @cto a4ec8fe2), so an
@@ -3032,6 +3046,7 @@ if [[ "$target_id" == wezterm ]]; then
   non_default_setting_declaration=$(wezterm_setting_declaration "$non_default_setting_declaration" "$probe_ids" "$mux_kind")
 fi
 theme_files_declaration=$(jq -ce '.["kitty-theme-files"]' "$vendor_root/packages/admin/src/non-default-settings.json")
+ghostty_theme_declaration=$(jq -ce '.["ghostty-theme"]' "$vendor_root/packages/admin/src/non-default-settings.json")
 container_id=$(docker create --user "$container_user" --network none --read-only \
   --cap-drop ALL "${container_cap_args[@]}" --security-opt no-new-privileges --pids-limit 128 --memory 2g --cpus 2 \
   --tmpfs "/tmp:rw,nosuid,nodev,mode=1777" \
@@ -3048,6 +3063,7 @@ container_id=$(docker create --user "$container_user" --network none --read-only
   --env "TERMINFO_TARGET_ID=$target_id" --env "TERMINFO_TARGET_PRESET=$preset" \
   --env "TERMINFO_NON_DEFAULT_SETTING_DECLARATION=$non_default_setting_declaration" \
   --env "TERMINFO_THEME_FILES_DECLARATION=$theme_files_declaration" \
+  --env "TERMINFO_GHOSTTY_THEME_DECLARATION=$ghostty_theme_declaration" \
   --env "TERMINFO_TARGET_BINARY=$target_binary" --env "TERMINFO_TARGET_VERSION=$target_version" \
   --env "TERMINFO_TARGET_SOURCE_URL=$source_url" --env "TERMINFO_TARGET_SOURCE_SRI=$source_sri" \
   --env "TERMINFO_TARGET_SOURCE_ARCHIVE=$target_source_archive" \

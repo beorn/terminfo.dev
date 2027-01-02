@@ -20,6 +20,12 @@
     "default": "off",
     "features": ["modes.color-scheme-reporting"]
   },
+  "ghostty-theme": {
+    "setting": "theme",
+    "value": "light:Adwaita,dark:Adwaita Dark",
+    "default": "off",
+    "features": ["modes.color-scheme-reporting"]
+  },
   "iterm2-clear-history": {
     "setting": "PreventEscapeSequenceFromClearingHistory",
     "value": "0",

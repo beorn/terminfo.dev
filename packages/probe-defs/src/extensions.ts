@@ -39,6 +39,7 @@ import {
   MUX_CLIPBOARD_READ_ROW,
   MUX_CURSOR_COLOR_ROW,
   MUX_OSC633E_ROW,
+  MUX_OSC5522_ROW,
   MUX_OSC720_ROW,
   MUX_OUTER_LOG_ROWS,
   MUX_OUTER_NO_READER,
@@ -47,6 +48,7 @@ import {
   muxClipboardReadGrade,
   muxCursorColorGrade,
   muxOsc633eGrade,
+  muxOsc5522Grade,
   muxOsc720Grade,
   muxOsc9ProgressGrade,
   muxOuterProof,
@@ -12354,6 +12356,16 @@ const extensionDefinitions: ProbeDefinition[] = [
         }
         // #32569 (@cto third-table ruling 2026-11-06): the same silent-sibling control as the library arm.
         if (sentinelSilenceResult(reply, "OSC5522 detection reply") !== null) {
+          if (ctx.outerCommandLog === true) {
+            ctx.write(MUX_OSC5522_ROW.write)
+            const fence = await ctx.queryCursorPosition()
+            writeMuxOuterControls(ctx)
+            return waitingForOuterLog(MUX_OSC5522_ROW, {
+              decrqmRaw: reply.raw,
+              command: MUX_OSC5522_ROW.write,
+              fence,
+            })
+          }
           const controls = []
           let allSilent = true
           for (const mode of OSC5522_DECRPM_SIBLINGS) {
@@ -12382,6 +12394,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       },
       "query_reply",
     ),
+    outerCommands: { branch: MUX_OSC5522_ROW.branch, grade: muxOsc5522Grade },
     libAssertionType: "query_reply",
   },
 
@@ -12766,10 +12779,20 @@ const extensionDefinitions: ProbeDefinition[] = [
   ),
 
   // The report routes own the write and its cleanup. A cursor position never reads context state.
+  // A direct Kitty control run opting into TERMINFO_DUMP_COMMANDS=1 still writes the exact mux
+  // target plus its end cleanup so Kitty's --dump-commands log records `osc_context ...` without
+  // changing the row's verdict.
   probe(
     "extensions.osc3008-context",
     () => notTestedResult("OSC 3008 has no qualified context or command-report reader", {}),
-    () => notTestedResult("OSC 3008 has no qualified context or command-report reader", {}),
+    async (ctx) => {
+      if (typeof process !== "undefined" && process.env.TERMINFO_DUMP_COMMANDS === "1") {
+        ctx.write("\x1b]3008;start=terminfo-probe;type=command\x07")
+        ctx.write("\x1b]3008;end=terminfo-probe\x07")
+        await ctx.queryCursorPosition()
+      }
+      return notTestedResult("OSC 3008 has no qualified context or command-report reader", {})
+    },
     null,
   ),
 

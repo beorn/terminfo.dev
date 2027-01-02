@@ -139,6 +139,11 @@ export function withAppSemanticObservation(definition: ProbeDefinition): ProbeDe
       }
       if (!ctx.readAppSemanticState) return term(ctx)
       if (semantic) {
+        // #34529 Piece 123: tmux 3.8a and Herdr 0.9.5 read OSC 633;E from the outer Kitty command record
+        // (extensions.ts:11918), not through readAppSemanticState. Bypass the semantic wrapper when the
+        // outer log is ready so mux runs reach extensions.ts's outerCommandLog branch instead of being
+        // intercepted here.
+        if (definition.id === "extensions.osc633-e" && ctx.outerCommandLog === true) return term(ctx)
         const reading = await ctx.readAppSemanticState(definition.id, ctx.write)
         if (
           (definition.id === "extensions.osc7-cwd" || definition.id === "extensions.osc8") &&

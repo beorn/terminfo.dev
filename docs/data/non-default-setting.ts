@@ -24,6 +24,28 @@ export function nonDefaultSettingQualifier(
 }
 
 /**
+ * The sentence under the name line of an opened Supported card when the row carries a condition qualifier
+ * (#45888, #34529 Piece 123 pt 1). Keeps every existing qualifier (including per-row qualifiers such as
+ * `after CSI ? 2027 h`), and on Ghostty's mode 2031 adds one plain sentence explaining why two themes are needed.
+ */
+export function conditionCardNote(
+  qualifier: string | undefined,
+  setting: Parameters<typeof nonDefaultSettingQualifier>[0],
+  featureId: string,
+): string | undefined {
+  if (!qualifier) return undefined
+  const base = `${qualifier[0]!.toUpperCase()}${qualifier.slice(1)}.`
+  if (
+    featureId === "modes.color-scheme-reporting" &&
+    setting?.setting === "theme" &&
+    setting.features.includes(featureId)
+  ) {
+    return `${base} Without two themes, Ghostty reports “light” after every switch.`
+  }
+  return base
+}
+
+/**
  * Some runs start the app without its scrollbar, because the bar fades in and out and no two pictures were the same.
  * Then every card about the lines above the screen says so (#34529). It reads the run's own start command.
  */
