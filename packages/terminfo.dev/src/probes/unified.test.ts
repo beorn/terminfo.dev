@@ -11509,7 +11509,6 @@ describe("#34529 Piece 23: answer-only colour rows, iTerm2 order, and legacy sta
     const capture = vi.fn()
     const ids = [
       "extensions.osc5-special-color",
-      "extensions.osc12-cursor-color",
       "extensions.osc104-reset-palette",
       "extensions.osc110-reset-fg",
       "extensions.osc111-reset-bg",
@@ -11539,7 +11538,7 @@ describe("#34529 Piece 23: answer-only colour rows, iTerm2 order, and legacy sta
     const geom = JSON.parse(batch.rawReplies["collector.geometry"]!) as {
       checks: Array<{ featureId: string; diagnostic?: string; widthChange?: { decidedByAnswersOnly: boolean } }>
     }
-    for (const id of ids.slice(0, 8)) {
+    for (const id of ids.slice(0, 7)) {
       const check = geom.checks.find((c) => c.featureId === id)
       expect(check?.diagnostic, id).toContain("25x81")
       expect(check?.widthChange?.decidedByAnswersOnly, id).toBe(false)

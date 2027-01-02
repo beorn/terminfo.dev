@@ -452,7 +452,6 @@ export function scheduleAppProbes<T extends { readonly id: string }>(
 // the width refusal still stands unchanged.
 const ANSWER_ONLY_COLOUR_GEOMETRY_PROBES = new Set([
   "extensions.osc5-special-color",
-  "extensions.osc12-cursor-color",
   "extensions.osc104-reset-palette",
   "extensions.osc110-reset-fg",
   "extensions.osc111-reset-bg",

@@ -1353,18 +1353,10 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
             response: JSON.stringify(state),
           })
         },
-        oscCode === 12
-          ? (ctx) => cursorColorQueryApp(ctx, querySeq, pattern, expected)
+        oscCode === 10 || oscCode === 11 || oscCode === 12
+          ? (ctx) => oscColorQueryApp(ctx, oscCode, querySeq, pattern, expected)
           : async (ctx) => {
               const reply = await ctx.queryWithSentinelOutcome(querySeq, pattern)
-              // Handed on by the multiplexer and answered with the color this run gave the terminal around it: the log
-              // then shows whether the question got there (@cpo/term f649c457).
-              const handedOn = oscCode === 11 && ctx.outerCommandLog === true && passedOnReply(ctx, reply) !== null
-              const answered = /rgb:([0-9a-f/]+)/i.exec(replyFrame(reply) ?? "")?.[1]?.toLowerCase()
-              if (handedOn && ctx.outerBackground !== undefined && answered === ctx.outerBackground.toLowerCase()) {
-                writeMuxOuterControls(ctx)
-                return waitingForOuterLog(MUX_BACKGROUND_ROW, { reply: reply.raw, startedWith: ctx.outerBackground })
-              }
               return oscOutcomeResult(reply, expected, ctx)
             },
         "query_reply",
@@ -1373,9 +1365,10 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
     ...(oscCode === 11 && { outerCommands: { branch: MUX_BACKGROUND_ROW.branch, grade: muxBackgroundGrade } }),
     ...(oscCode === 12 && { outerCommands: { branch: MUX_CURSOR_COLOR_ROW.branch, grade: muxCursorColorGrade } }),
     libAssertionType: "query_reply",
-    // #44175 B2: this probe sets a colour after a silent first read, so the terminal must be disposable.
-    ...(oscCode === 12
-      ? { termWrites: undefined, termNeedsDisposable: true as const, termNeedsGeometry: true as const }
+    // #44175 B2 / #45888 Piece 122 pt 1: OSC 10, 11 and 12 share one query-only rule (query, and if silent, seed a
+    // known colour, re-query and reset; never grade Supported from a picture). Setting a colour needs a disposable terminal.
+    ...(oscCode === 10 || oscCode === 11 || oscCode === 12
+      ? { termWrites: undefined, termNeedsDisposable: true as const }
       : {}),
     ...(hostInput === undefined
       ? {}
@@ -2345,22 +2338,35 @@ function colourNotChangedFirstResult(response: string): ProbeCallbackResult {
 }
 
 /**
- * #44175 B2: Alacritty deliberately stays silent on OSC 12 until a colour was set (event.rs, "Ignore cursor
- * color requests unless it was changed"), and tmux stores it. A silent first read is therefore not a
- * negative: set a known colour, query it, then reset. Silence after the set leaves the painted result open.
+ * #44175 B2 / #45888 Piece 122 pt 1: One query-only rule for OSC 10, OSC 11 and OSC 12.
+ * Supported requires an actual RGB reply to `?` — either on the first query, or after seeding a known colour
+ * (for terminals like Alacritty that stay silent until a colour is set). Silence after the seed is Unsupported
+ * (`query_reply`), never a picture fallback (visual set/reset lives on OSC 110/111/112).
  */
-async function cursorColorQueryApp(
+async function oscColorQueryApp(
   ctx: TermProbeSource,
+  oscCode: 10 | 11 | 12,
   query: string,
   pattern: RegExp,
   expected: string,
 ): Promise<ProbeCallbackResult> {
   const first = await ctx.queryWithSentinelOutcome(query, pattern)
+  // Handed on by the multiplexer and answered with the color this run gave the terminal around it: the log
+  // then shows whether the question got there (@cpo/term f649c457).
+  if (oscCode === 11) {
+    const handedOn = ctx.outerCommandLog === true && passedOnReply(ctx, first) !== null
+    const answered = /rgb:([0-9a-f/]+)/i.exec(replyFrame(first) ?? "")?.[1]?.toLowerCase()
+    if (handedOn && ctx.outerBackground !== undefined && answered === ctx.outerBackground.toLowerCase()) {
+      writeMuxOuterControls(ctx)
+      return waitingForOuterLog(MUX_BACKGROUND_ROW, { reply: first.raw, startedWith: ctx.outerBackground })
+    }
+  }
   if (first.match) return oscOutcomeResult(first, expected, ctx)
   const silence = sentinelSilenceResult(first, expected)
   if (!silence) return oscOutcomeResult(first, expected, ctx)
   const seed = "rgb:12/34/56"
-  ctx.write(`\x1b]12;${seed}\x07`)
+  const reset = `\x1b]${oscCode + 100}\x07`
+  ctx.write(`\x1b]${oscCode};${seed}\x07`)
   try {
     const after = await ctx.queryWithSentinelOutcome(query, pattern)
     const passedOn = passedOnReply(ctx, after)
@@ -2370,17 +2376,18 @@ async function cursorColorQueryApp(
       ? /rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}/i.exec(after.match[0])?.[0]
       : undefined
     if (!colour || !sameRgbText(colour, seed)) {
-      const open = colorReadbackReviewResult(
-        "OSC 12 did not report the seeded colour, and this run did not observe the painted cursor",
-        { initial: first.raw, set: after.raw },
-      )
-      // Put back before the controls or pictures: a kept seed can then not pass for an ignored set.
-      ctx.write("\x1b]112\x07")
-      if (after.reason === "sentinel" && ctx.outerCommandLog === true) {
+      ctx.write(reset)
+      if (oscCode === 12 && after.reason === "sentinel" && ctx.outerCommandLog === true) {
         writeMuxOuterControls(ctx)
         return waitingForOuterLog(MUX_CURSOR_COLOR_ROW, { initial: first.raw, set: after.raw })
       }
-      return after.reason === "sentinel" ? cursorColorSetupAppCapture(ctx, open, "extensions.osc12-cursor-color") : open
+      if (after.reason === "sentinel") {
+        return {
+          ...sentinelSilenceResult(after, expected)!,
+          response: JSON.stringify({ initial: first.raw, set: after.raw }),
+        }
+      }
+      return oscOutcomeResult(after, expected, ctx)
     }
     return {
       pass: true,
@@ -2388,19 +2395,19 @@ async function cursorColorQueryApp(
       observation: {
         outcome: "supported",
         assertionType: "query_reply",
-        note: "Answers OSC 12 once a colour is set; the starting cursor colour is not reported",
+        note: `Answers OSC ${oscCode} once a colour is set; the starting colour is not reported`,
       },
       assertions: [
         {
           assertionType: "query_reply" as const,
           kind: "positive" as const,
-          expected: `OSC 12 reports ${seed} after a colour is set`,
+          expected: `OSC ${oscCode} reports ${seed} after a colour is set`,
           observed: after.raw,
         },
       ],
     }
   } finally {
-    ctx.write("\x1b]112\x07")
+    ctx.write(reset)
   }
 }
 

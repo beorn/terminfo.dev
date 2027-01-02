@@ -9,7 +9,6 @@
  */
 import { createHash } from "node:crypto"
 import { expect, test } from "vitest"
-import { parseObservationFrames } from "../../run-parser/src/observations.ts"
 import { COLOUR_NOT_CHANGED_FIRST, NO_COLOUR_TO_RESET } from "./extensions.ts"
 import { ALL_PROBES } from "./index.ts"
 import { inertLibProbeSource } from "./testing/group-harness.ts"
@@ -648,31 +647,16 @@ test.each([
   expect(result.notTested?.noObservable).toContain("OSC 112 left the cursor colour changed")
 })
 
-/** A terminal that keeps the first colour asked for, whatever OSC 112 says, still shows the second one. */
+/** Piece 122 pt 1: OSC 12 is query-only (same rule as OSC 10 & 11); silence after set grades Unsupported without pictures. */
 test.each([
-  ["takes the colour", true, "works", false, "supported"],
-  ["takes the colour and ignores OSC 112", true, "ignored", false, "supported"],
-  ["takes the colour around a multiplexer", true, "works", true, "supported"],
-  ["ignores the colour", false, "works", false, "unsupported"],
-  ["ignores the colour around a multiplexer", false, "works", true, undefined],
-  ["stops showing its cursor", "goes away", "works", false, undefined],
-] as const)("OSC 12 without an answer, on a console that %s", async (_name, takes, reset, mux, status) => {
+  ["takes the colour visually", true, "works", false],
+  ["takes the colour visually and ignores OSC 112", true, "ignored", false],
+  ["ignores the colour", false, "works", false],
+] as const)("OSC 12 without an answer grades Unsupported by query_reply on a console that %s", async (_name, takes, reset, mux) => {
   const result = await runCursorRow(reset, mux, "extensions.osc12-cursor-color", takes)
-  if (!status) return expect(result.notTested?.noObservable).toMatch(/no control shows another color|went away/)
-  expect(result.observation).toMatchObject({ outcome: status, assertionType: "screenshot" })
-  const { frames, screenshotRef, assertionType } = result.observation!
-  // The reader of a run refuses a picture result whose frames do not carry it.
-  expect(
-    parseObservationFrames(
-      frames,
-      "run.json",
-      "extensions.osc12-cursor-color",
-      frames!.map(({ ref }) => ref),
-      [],
-      screenshotRef,
-      assertionType,
-    ),
-  ).toHaveLength(6)
+  expect(result.pass).toBe(false)
+  expect(result.observation).toMatchObject({ outcome: "unsupported", assertionType: "query_reply" })
+  expect(result.observation?.frames).toBeUndefined()
 })
 
 /** The background in the painted cells: OSC 11 sets it, OSC 111 puts it back or doesn't. */

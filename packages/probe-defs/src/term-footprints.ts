@@ -68,8 +68,10 @@ export const TERM_FOOTPRINTS: Readonly<Record<string, TermFootprint>> = {
   "extensions.osc110-reset-fg": "window",
   "extensions.osc111-reset-bg": "window",
   "extensions.osc112-reset-cursor": "window",
-  // The OSC 12 query sets and resets the cursor colour on a silent first read (#44175 B2), the same
-  // window-confined colour slot and restoration the OSC 112 reset row proved above.
+  // The OSC 10, 11 and 12 queries set and reset the colour slot on a silent first read (#44175 B2 / #45888 Piece 122),
+  // the same window-confined colour slots and restorations that OSC 110, 111 and 112 proved above.
+  "extensions.osc10-fg-color": "window",
+  "extensions.osc11-bg-color": "window",
   "extensions.osc12-cursor-color": "window",
 
   // Window-confined highlight reset (#39336): live Terminal.app 2.15 two-window probe 2026-11-28 10:01 PST (#39207 event):

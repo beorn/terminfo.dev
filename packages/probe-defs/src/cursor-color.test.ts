@@ -51,9 +51,52 @@ test("B2: a colour set before the query answers OSC 12 on a terminal silent at t
   expect(writes).toContain("\x1b]112\x07")
 })
 
-test("B2: a terminal silent after the set keeps its measured silence", async () => {
+test("B2 / Piece 122 pt 1: a terminal silent after the set grades Unsupported by query_reply even when capture is available", async () => {
   const { ctx, writes } = harness([silence, silence])
-  const result = await read(ctx)
-  expect(result.observation?.outcome).not.toBe("supported")
+  let captureCalled = false
+  const withCapture = {
+    ...ctx,
+    capture: async () => {
+      captureCalled = true
+      throw new Error("OSC 12 query-only rule must not take screenshots")
+    },
+  } as unknown as TermProbeSource
+  const result = await read(withCapture)
+  expect(captureCalled).toBe(false)
+  expect(result.pass).toBe(false)
+  expect(result.observation).toMatchObject({
+    outcome: "unsupported",
+    assertionType: "query_reply",
+  })
   expect(writes).toContain("\x1b]112\x07")
+})
+
+test.each([
+  ["extensions.osc10-fg-color", 10, 110],
+  ["extensions.osc11-bg-color", 11, 111],
+  ["extensions.osc12-cursor-color", 12, 112],
+] as const)("Piece 122 pt 1: %s uses the same query-then-seed-then-query rule", async (id, code, resetCode) => {
+  const term = ALL_PROBES.find((entry) => entry.id === id)?.term
+  if (!term) throw new Error(`${id} has no term arm`)
+
+  // Silent initially, answers with seeded colour -> Supported (query_reply) and resets
+  const seeded = harness([silence, { reason: "reply", raw: `\x1b]${code};rgb:1212/3434/5656\x07` }])
+  const yes = await term(seeded.ctx)
+  expect(yes.pass).toBe(true)
+  expect(yes.observation).toMatchObject({
+    outcome: "supported",
+    assertionType: "query_reply",
+  })
+  expect(seeded.writes).toContain(`\x1b]${code};rgb:12/34/56\x07`)
+  expect(seeded.writes).toContain(`\x1b]${resetCode}\x07`)
+
+  // Silent both before and after seed -> Unsupported (query_reply) and resets
+  const silent = harness([silence, silence])
+  const no = await term(silent.ctx)
+  expect(no.pass).toBe(false)
+  expect(no.observation).toMatchObject({
+    outcome: "unsupported",
+    assertionType: "query_reply",
+  })
+  expect(silent.writes).toContain(`\x1b]${resetCode}\x07`)
 })
