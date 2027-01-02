@@ -2365,6 +2365,61 @@ function colourNotChangedFirstResult(response: string): ProbeCallbackResult {
   }
 }
 
+const UNDECIDED_COLOR_PICTURE_NOTE =
+  "The picture check did not settle this color; the result stays on the app's answer."
+
+/**
+ * #34529 Piece 130: after a positive query reply, only a picture check that decides
+ * (`supported` or `unsupported` with `assertionType: "screenshot"`) changes the result.
+ * Any undecided picture keeps the app's query-reply Supported result, preserves the
+ * captured pictures in the callback record, and notes in one plain sentence that the
+ * picture did not settle it so cards never claim a screenshot.
+ */
+function keepReplyWhenPictureUndecided(
+  fallback: ProbeCallbackResult,
+  pictureResult: ProbeCallbackResult,
+  capturedFrames: readonly ObservationFrame[],
+): ProbeCallbackResult {
+  if (
+    fallback.pass !== true ||
+    fallback.observation?.outcome !== "supported" ||
+    fallback.observation.assertionType !== "query_reply"
+  ) {
+    return pictureResult
+  }
+  const outcome = pictureResult.observation?.outcome
+  if (pictureResult.observation?.assertionType === "screenshot" && (outcome === "supported" || outcome === "unsupported")) {
+    return pictureResult
+  }
+  const pictureFrames =
+    capturedFrames.length > 0 ? [...capturedFrames] : [...(pictureResult.observation?.frames ?? [])]
+  const pictureReason =
+    pictureResult === fallback
+      ? "The color picture check returned no decided screenshot."
+      : (pictureResult.observation?.note ?? pictureResult.note ?? pictureResult.tests?.find((t) => t.reason)?.reason)
+  const response = JSON.stringify({
+    initial: fallback.response,
+    pictureUndecided: UNDECIDED_COLOR_PICTURE_NOTE,
+    pictureOutcome:
+      pictureResult === fallback ? "undecided" : (outcome ?? pictureResult.tests?.[0]?.status ?? "undecided"),
+    ...(pictureReason !== undefined && { pictureReason }),
+    ...(pictureFrames.length > 0 && { pictureFrames }),
+    ...(pictureResult !== fallback && pictureResult.response !== undefined && { pictureResponse: pictureResult.response }),
+  })
+  return {
+    ...fallback,
+    pass: true,
+    note: UNDECIDED_COLOR_PICTURE_NOTE,
+    response,
+    observation: {
+      ...fallback.observation,
+      outcome: "supported",
+      assertionType: "query_reply",
+      note: UNDECIDED_COLOR_PICTURE_NOTE,
+    },
+  }
+}
+
 /**
  * #34529 Piece 130: confirm colour query/reset replies with screenshots whenever a calibrated pixel
  * capture adapter and verified disposable terminal ownership are both present.
@@ -2635,6 +2690,10 @@ async function colorSetupAppCapture(
   // The same independent SGR contrast must distinguish both the unknown control and the setter.
   const unknown = { ...spec, edit: `\x1b]7110;rgb:12/34/56\x07${paint}` }
   let control: ProbeCallbackResult | null = null
+  let setup: ProbeCallbackResult | null = null
+  let setup2: ProbeCallbackResult | null = null
+  let madeUp: ProbeCallbackResult | null = null
+  let again: ProbeCallbackResult | null = null
   let setupTried = false
   let usedFallbackColour = false
   // The first picture shows the starting colour only if this row's own exchange has not already set and reset it.
@@ -2688,201 +2747,213 @@ async function colorSetupAppCapture(
     return { changed, ignored }
   }
   try {
-    control = await captureRegionCallbackResult(ctx, id, unknown, true)
-    if (control?.observation?.outcome === "supported") {
-      return {
-        pass: false,
-        response: JSON.stringify({ initial: fallback.response, control }),
-        tests: [
-          {
-            id: "criterion",
-            status: "probe-invalid",
-            reason:
-              "Made-up OSC colour control changed the sample into the reference; this run cannot qualify colour setup",
-          },
-        ],
+    const raw = await (async (): Promise<ProbeCallbackResult> => {
+      control = await captureRegionCallbackResult(ctx, id, unknown, true)
+      if (control?.observation?.outcome === "supported") {
+        return {
+          pass: false,
+          response: JSON.stringify({ initial: fallback.response, control }),
+          tests: [
+            {
+              id: "criterion",
+              status: "probe-invalid",
+              reason:
+                "Made-up OSC colour control changed the sample into the reference; this run cannot qualify colour setup",
+            },
+          ],
+        }
       }
-    }
-    if (control?.observation?.outcome !== "unsupported") {
-      return control ?? fallback
-    }
-    setupTried = true
-    textColourSet ||= !palette
-    const setup = await captureRegionCallbackResult(
-      ctx,
-      id,
-      {
-        ...spec,
-        edit: `${writeSet("rgb:12/34/56")}${paint}`,
-      },
-      true,
-    )
-    const firstCheck = didSetupChange(setup)
-    let setup2: ProbeCallbackResult | null = null
-    let activeSetup = setup
-    let activeColour = "rgb:12/34/56"
-    let setterChanged = firstCheck.changed
-    if (firstCheck.ignored) {
-      // #34529 Piece 130: if the starting colour already happened to be #123456, try a distinct second colour
-      // (#c04020) before concluding that OSC set had no visual effect on screen.
-      setup2 = await captureRegionCallbackResult(
+      if (control?.observation?.outcome !== "unsupported") {
+        return control ?? fallback
+      }
+      setupTried = true
+      textColourSet ||= !palette
+      setup = await captureRegionCallbackResult(
         ctx,
         id,
         {
           ...spec,
-          ...(background && {
-            expected: `${at}\x1b[48;2;192;64;32mXX\x1b[0m`,
-            otherBackground: [192, 64, 32] as const,
-          }),
-          edit: `${writeSet("rgb:c0/40/20")}${paint}`,
+          edit: `${writeSet("rgb:12/34/56")}${paint}`,
         },
         true,
       )
-      const secondCheck = didSetupChange(setup2)
-      if (secondCheck.changed) {
-        usedFallbackColour = true
-        activeSetup = setup2
-        activeColour = "rgb:c0/40/20"
-        setterChanged = true
-      } else if (secondCheck.ignored) {
-        // The made-up OSC control stayed stable and the SGR reference painted distinctly, so the painted cells
-        // prove neither test colour changed the sample on screen.
-        textColourSet = false
-        if (setOnly) {
-          const label = palette ? `palette entry ${PALETTE_SAMPLE_INDEX}` : background ? "background" : "text"
-          const subject = ctx.insideMultiplexer ? "The multiplexer" : "The terminal"
-          const note = `${subject} answered OSC ${setCode}, but pictures showed neither #123456 nor #c04020 changed the painted ${label} cells while the SGR reference did.`
-          const response = JSON.stringify({ setCode, initial: fallback.response, control, setup, setup2 })
-          return {
-            pass: false,
-            note,
-            response,
-            tests: [{ id: "color", status: "unsupported", assertionRefs: [0] }],
-            assertions: [
-              {
-                assertionType: "screenshot",
-                kind: "negative",
-                expected: `OSC ${setCode} changes the painted ${label} cells on screen`,
-                observed: response,
-              },
-            ],
-            observation: {
-              outcome: "unsupported",
-              assertionType: "screenshot",
-              ...(setup2?.observation?.screenshotRef !== undefined && {
-                screenshotRef: setup2.observation.screenshotRef,
-              }),
-              frames: [control, setup, setup2].flatMap((result) => result?.observation?.frames ?? []),
-              note,
-            },
-          }
-        }
-        return colourSetIgnoredResult(
-          JSON.stringify({ resetCode, initial: fallback.response, control, setup, setup2 }),
-          false,
-        )
-      } else {
-        return setup2 ?? fallback
-      }
-    }
-    if (!setterChanged) return setup ?? fallback
-    if (setOnly) {
-      const label = palette ? `palette entry ${PALETTE_SAMPLE_INDEX}` : background ? "background" : "text"
-      const note = `OSC ${setCode} changed the painted ${label} cells on screen; the made-up command changed nothing.`
-      const response = JSON.stringify({
-        setCode,
-        initial: fallback.response,
-        control,
-        setup,
-        ...(setup2 && { setup2 }),
-      })
-      return {
-        pass: true,
-        note,
-        response,
-        tests: [{ id: "color", status: "supported", assertionRefs: [0] }],
-        assertions: [
+      const firstCheck = didSetupChange(setup)
+      let activeSetup = setup
+      let activeColour = "rgb:12/34/56"
+      let setterChanged = firstCheck.changed
+      if (firstCheck.ignored) {
+        // #34529 Piece 130: if the starting colour already happened to be #123456, try a distinct second colour
+        // (#c04020) before concluding that OSC set had no visual effect on screen.
+        setup2 = await captureRegionCallbackResult(
+          ctx,
+          id,
           {
-            assertionType: "screenshot",
-            kind: "positive",
-            expected: `OSC ${setCode} changes the painted ${label} cells on screen`,
-            observed: response,
+            ...spec,
+            ...(background && {
+              expected: `${at}\x1b[48;2;192;64;32mXX\x1b[0m`,
+              otherBackground: [192, 64, 32] as const,
+            }),
+            edit: `${writeSet("rgb:c0/40/20")}${paint}`,
           },
-        ],
-        observation: {
-          outcome: "supported",
-          assertionType: "screenshot",
-          ...(activeSetup?.observation?.screenshotRef !== undefined && {
-            screenshotRef: activeSetup.observation.screenshotRef,
-          }),
-          frames: [control, setup, setup2].flatMap((result) => result?.observation?.frames ?? []),
-          note,
-        },
-      }
-    }
-    const before = regionDigests(control).seed
-    if (stack && startsUntouched && before && !ctx.insideMultiplexer) {
-      const frames = [control, setup, setup2].flatMap((result) => result?.observation?.frames ?? [])
-      const decided = await colorStackPictures(ctx, id, stack, reset, before, frames)
-      if (decided) return decided
-    }
-    // The reset rows decide from the sample painted again behind their reset, when that capture passed its own crop,
-    // stability and made-up OSC controls.
-    if (startsUntouched && id === `extensions.osc${resetCode}`) {
-      // Inside a multiplexer the set colour first has to outlast a made-up command in the reset's place
-      // (#34529 Piece 130: extended from OSC 104 palette to OSC 110 text and OSC 111 background as well).
-      const madeUpReset = `\x1b]${7000 + resetCode}${palette ? `;${PALETTE_SAMPLE_INDEX}` : ""}\x07`
-      const madeUp =
-        ctx.insideMultiplexer && (palette || setCode === 10 || setCode === 11)
-          ? await captureRegionCallbackResult(
-              ctx,
-              id,
-              {
-                ...spec,
-                ...(background && usedFallbackColour
-                  ? {
-                      expected: `${at}\x1b[48;2;192;64;32mXX\x1b[0m`,
-                      otherBackground: [192, 64, 32] as const,
-                    }
-                  : {}),
-                edit: `${writeSet(activeColour)}${madeUpReset}${paint}`,
+          true,
+        )
+        const secondCheck = didSetupChange(setup2)
+        if (secondCheck.changed) {
+          usedFallbackColour = true
+          activeSetup = setup2
+          activeColour = "rgb:c0/40/20"
+          setterChanged = true
+        } else if (secondCheck.ignored) {
+          // The made-up OSC control stayed stable and the SGR reference painted distinctly, so the painted cells
+          // prove neither test colour changed the sample on screen.
+          textColourSet = false
+          if (setOnly) {
+            const label = palette ? `palette entry ${PALETTE_SAMPLE_INDEX}` : background ? "background" : "text"
+            const subject = ctx.insideMultiplexer ? "The multiplexer" : "The terminal"
+            const note = `${subject} answered OSC ${setCode}, but pictures showed neither #123456 nor #c04020 changed the painted ${label} cells while the SGR reference did.`
+            const response = JSON.stringify({ setCode, initial: fallback.response, control, setup, setup2 })
+            return {
+              pass: false,
+              note,
+              response,
+              tests: [{ id: "color", status: "unsupported", assertionRefs: [0] }],
+              assertions: [
+                {
+                  assertionType: "screenshot",
+                  kind: "negative",
+                  expected: `OSC ${setCode} changes the painted ${label} cells on screen`,
+                  observed: response,
+                },
+              ],
+              observation: {
+                outcome: "unsupported",
+                assertionType: "screenshot",
+                ...(setup2?.observation?.screenshotRef !== undefined && {
+                  screenshotRef: setup2.observation.screenshotRef,
+                }),
+                frames: [control, setup, setup2].flatMap((result) => result?.observation?.frames ?? []),
+                note,
               },
-              true,
-            )
-          : null
-      const again = await paintAgain()
-      const decided = resetPictureResult(
-        ctx,
-        resetCode,
+            }
+          }
+          return colourSetIgnoredResult(
+            JSON.stringify({ resetCode, initial: fallback.response, control, setup, setup2 }),
+            false,
+          )
+        } else {
+          return setup2 ?? fallback
+        }
+      }
+      if (!setterChanged) return setup ?? fallback
+      if (setOnly) {
+        const label = palette ? `palette entry ${PALETTE_SAMPLE_INDEX}` : background ? "background" : "text"
+        const note = `OSC ${setCode} changed the painted ${label} cells on screen; the made-up command changed nothing.`
+        const response = JSON.stringify({
+          setCode,
+          initial: fallback.response,
+          control,
+          setup,
+          ...(setup2 && { setup2 }),
+        })
+        return {
+          pass: true,
+          note,
+          response,
+          tests: [{ id: "color", status: "supported", assertionRefs: [0] }],
+          assertions: [
+            {
+              assertionType: "screenshot",
+              kind: "positive",
+              expected: `OSC ${setCode} changes the painted ${label} cells on screen`,
+              observed: response,
+            },
+          ],
+          observation: {
+            outcome: "supported",
+            assertionType: "screenshot",
+            ...(activeSetup?.observation?.screenshotRef !== undefined && {
+              screenshotRef: activeSetup.observation.screenshotRef,
+            }),
+            frames: [control, setup, setup2].flatMap((result) => result?.observation?.frames ?? []),
+            note,
+          },
+        }
+      }
+      const before = regionDigests(control).seed
+      if (stack && startsUntouched && before && !ctx.insideMultiplexer) {
+        const frames = [control, setup, setup2].flatMap((result) => result?.observation?.frames ?? [])
+        const decided = await colorStackPictures(ctx, id, stack, reset, before, frames)
+        if (decided) return decided
+      }
+      // The reset rows decide from the sample painted again behind their reset, when that capture passed its own crop,
+      // stability and made-up OSC controls.
+      if (startsUntouched && id === `extensions.osc${resetCode}`) {
+        // Inside a multiplexer the set colour first has to outlast a made-up command in the reset's place
+        // (#34529 Piece 130: extended from OSC 104 palette to OSC 110 text and OSC 111 background as well).
+        const madeUpReset = `\x1b]${7000 + resetCode}${palette ? `;${PALETTE_SAMPLE_INDEX}` : ""}\x07`
+        madeUp =
+          ctx.insideMultiplexer && (palette || setCode === 10 || setCode === 11)
+            ? await captureRegionCallbackResult(
+                ctx,
+                id,
+                {
+                  ...spec,
+                  ...(background && usedFallbackColour
+                    ? {
+                        expected: `${at}\x1b[48;2;192;64;32mXX\x1b[0m`,
+                        otherBackground: [192, 64, 32] as const,
+                      }
+                    : {}),
+                  edit: `${writeSet(activeColour)}${madeUpReset}${paint}`,
+                },
+                true,
+              )
+            : null
+        again = await paintAgain()
+        const decided = resetPictureResult(
+          ctx,
+          resetCode,
+          {
+            before: regionDigests(control).seed,
+            set: regionDigests(activeSetup).after,
+            after: again?.observation?.outcome === "unsupported" ? regionDigests(again).seed : undefined,
+            madeUp: regionDigests(madeUp).after,
+          },
+          {
+            set: laterTextIn(picture(activeSetup, "post-sequence target")),
+            after: laterTextIn(picture(again, "pre-edit seed")),
+          },
+          {
+            response: JSON.stringify({
+              initial: fallback.response,
+              control,
+              setup,
+              ...(setup2 && { setup2 }),
+              ...(madeUp && { madeUp }),
+              again,
+            }),
+            screenshotRef: again?.observation?.screenshotRef,
+            frames: [control, setup, setup2, madeUp, again].flatMap((result) => result?.observation?.frames ?? []),
+          },
+        )
+        if (decided) return decided
+      }
+      return notTestedResult(
+        `Open: OSC ${setCode} colour setup was not proved absent; the reset or colour-stack effect still needs its own readback`,
         {
-          before: regionDigests(control).seed,
-          set: regionDigests(activeSetup).after,
-          after: again?.observation?.outcome === "unsupported" ? regionDigests(again).seed : undefined,
-          madeUp: regionDigests(madeUp).after,
-        },
-        {
-          set: laterTextIn(picture(activeSetup, "post-sequence target")),
-          after: laterTextIn(picture(again, "pre-edit seed")),
-        },
-        {
-          response: JSON.stringify({
-            initial: fallback.response,
-            control,
-            setup,
-            ...(setup2 && { setup2 }),
-            ...(madeUp && { madeUp }),
-            again,
-          }),
-          screenshotRef: again?.observation?.screenshotRef,
-          frames: [control, setup, setup2, madeUp, again].flatMap((result) => result?.observation?.frames ?? []),
+          initial: fallback.response,
+          control,
+          setup,
+          ...(setup2 && { setup2 }),
+          ...(madeUp && { madeUp }),
+          ...(again && { again }),
         },
       )
-      if (decided) return decided
-    }
-    return notTestedResult(
-      `Open: OSC ${setCode} colour setup was not proved absent; the reset or colour-stack effect still needs its own readback`,
-      { initial: fallback.response, control, setup, ...(setup2 && { setup2 }) },
+    })()
+    const collectedFrames = [control, setup, setup2, madeUp, again].flatMap(
+      (entry) => entry?.observation?.frames ?? [],
     )
+    return keepReplyWhenPictureUndecided(fallback, raw, collectedFrames)
   } finally {
     if (textColourSet) await proveTextColourBack()
   }
@@ -2983,256 +3054,263 @@ async function cursorColorSetupAppCapture(
   if (!ctx.capture || ctx.captureKind === "text-cells" || !read) return fallback
   const region = { top: 2, left: 3, bottom: 2, right: 3 }
   const measured = await captureRegionGeometry(ctx, id, { region, sentinel: { row: 1, col: 1 }, cursorRow: 3 }, true)
-  if ("pass" in measured) return measured
+  if ("pass" in measured) return keepReplyWhenPictureUndecided(fallback, measured, [])
+  const capturedFrames: ObservationFrame[] = []
   try {
-    ctx.write("\x1b[0m\x1b[2J\x1b[2;1HL  R\x1b[2;3H\x1b[2 q\x1b[?25h")
-    const cursor = await ctx.queryCursorPosition()
-    if (cursor?.row !== 2 || cursor.col !== 3) {
-      return notTestedResult("Cursor-colour fixture CPR did not locate row 2 column 3", { cursor })
-    }
-    // #39207: the CPR-proven cell is the restore. Without these bytes the collector's sentinel paint
-    // saves and restores the cursor with ESC 7/ESC 8, which no closed write list admits.
-    const restoreAfterPaint = `\x1b[${cursor.row};${cursor.col}H`
-    const capture = (label: string, role: "control" | "target" = "control") =>
-      read({
-        role,
-        label: `${id}: ${label}`,
-        region,
-        pixelGeometry: measured.geometry,
-        restoreAfterPaint,
-        ...(!setOnly && { controlCells: LATER_TEXT_CELLS }),
-      })
-    const pair = await captureStabilityPair(
-      id,
-      "screenshot",
-      () => capture("shown first"),
-      () => capture("shown second"),
-    )
-    if (pair.refusal) return pair.refusal
-    ctx.write("\x1b[?25l")
-    const hidden = await capture("hidden")
-    let drawn: typeof hidden | undefined
-    if (setOnly) {
-      ctx.write(`\x1b[48;2;192;64;32m \x1b[0m${restoreAfterPaint}`)
-      drawn = await capture("cell drawn in the asked color")
-      ctx.write(` ${restoreAfterPaint}`)
-    }
-    ctx.write("\x1b[?25h")
-    const restored = await capture("shown restored")
-    ctx.write("\x1b]7110;rgb:12/34/56\x07")
-    const unknown = await capture("made-up OSC")
-    ctx.write(`\x1b]12;rgb:${setOnly ? "c0/40/20" : "12/34/56"}\x07`)
-    const target = await capture("colour set", "target")
-    const readings = [pair.second, hidden, ...(drawn ? [drawn] : []), restored, unknown, target]
-    const frames = readings.map((entry) => entry.frame)
-    const state = { initial: fallback.response, cursor, stability: pair.stability, frames }
-    const cropped = cropPositionRefusal({
-      id,
-      compared: frames.map((frame) => ({
-        role: frame.label,
-        rectangle: frame.regionRectangle,
-        ...(frame.kind === "text-cells" || frame.cellCrop === undefined ? {} : { crop: frame.cellCrop }),
-      })),
-      response: JSON.stringify(state),
-      frames,
-      screenshotRef: target.frame.ref,
-    })
-    if (cropped) return cropped
-    if (frames.some((frame) => !frame.regionRectangle)) {
-      return notTestedResult("Cursor-colour capture lacks registered crop rectangles", state)
-    }
-    const before = pair.second.regionDigest
-    if (hidden.regionDigest === before || restored.regionDigest !== before || unknown.regionDigest !== before) {
-      return notTestedResult(
-        "Cursor-colour shown/hidden/restored or made-up OSC controls failed; no visible unchanged cursor was qualified",
-        state,
-      )
-    }
-    if (setOnly) {
-      let activeSetTarget = target
-      let activeSetFrames = frames
-      if (activeSetTarget.regionDigest === before) {
-        // #34529 Piece 130: if the cursor already started at #c04020, try a distinct second colour (#123456)
-        // before concluding that OSC 12 left the cursor cell unchanged.
-        ctx.write("\x1b]12;rgb:12/34/56\x07")
-        const fallbackSetTarget = await capture("colour set (second colour)", "target")
-        activeSetFrames = [...frames, fallbackSetTarget.frame]
-        const fallbackSetState = { ...state, frames: activeSetFrames }
-        const fallbackSetCropped = cropPositionRefusal({
-          id,
-          compared: activeSetFrames.map((frame) => ({
-            role: frame.label,
-            rectangle: frame.regionRectangle,
-            ...(frame.kind === "text-cells" || frame.cellCrop === undefined ? {} : { crop: frame.cellCrop }),
-          })),
-          response: JSON.stringify(fallbackSetState),
-          frames: activeSetFrames,
-          screenshotRef: fallbackSetTarget.frame.ref,
+    const raw = await (async (): Promise<ProbeCallbackResult> => {
+      ctx.write("\x1b[0m\x1b[2J\x1b[2;1HL  R\x1b[2;3H\x1b[2 q\x1b[?25h")
+      const cursor = await ctx.queryCursorPosition()
+      if (cursor?.row !== 2 || cursor.col !== 3) {
+        return notTestedResult("Cursor-colour fixture CPR did not locate row 2 column 3", { cursor })
+      }
+      // #39207: the CPR-proven cell is the restore. Without these bytes the collector's sentinel paint
+      // saves and restores the cursor with ESC 7/ESC 8, which no closed write list admits.
+      const restoreAfterPaint = `\x1b[${cursor.row};${cursor.col}H`
+      const capture = async (label: string, role: "control" | "target" = "control") => {
+        const reading = await read({
+          role,
+          label: `${id}: ${label}`,
+          region,
+          pixelGeometry: measured.geometry,
+          restoreAfterPaint,
+          ...(!setOnly && { controlCells: LATER_TEXT_CELLS }),
         })
-        if (fallbackSetCropped) return fallbackSetCropped
-        if (!fallbackSetTarget.frame.regionRectangle) {
-          return notTestedResult("Cursor-colour capture lacks registered crop rectangles", fallbackSetState)
-        }
-        activeSetTarget = fallbackSetTarget
+        capturedFrames.push(reading.frame)
+        return reading
       }
-      if (activeSetTarget.regionDigest === hidden.regionDigest) {
-        return notTestedResult("The cursor went away after OSC 12, so its color was not seen", {
-          ...state,
-          frames: activeSetFrames,
-        })
-      }
-      const pass = activeSetTarget.regionDigest !== before
-      // Around a multiplexer another program draws the cursor, and nothing here shows that it could take a color.
-      if (!pass && (drawn?.regionDigest === before || ctx.insideMultiplexer)) {
-        return notTestedResult(
-          fallback.pass
-            ? "The cursor looks the same after OSC 12 despite the query reply, and no control shows another color here"
-            : "The cursor looks the same after OSC 12, and no control shows another color here",
-          { ...state, frames: activeSetFrames },
-        )
-      }
-      const note = pass
-        ? fallback.pass
-          ? "The cursor takes the color OSC 12 asks for, confirmed by picture and query reply."
-          : CURSOR_COLOR_SET
-        : fallback.pass
-          ? "The terminal answered OSC 12, but pictures showed neither #c04020 nor #123456 changed the cursor cell while a cell drawn in that color looked different."
-          : CURSOR_COLOR_IGNORED
-      const response = JSON.stringify({ ...state, frames: activeSetFrames })
-      return {
-        pass,
-        note,
-        response,
-        tests: [{ id: "color", status: pass ? "supported" : "unsupported", assertionRefs: [0] }],
-        assertions: [
-          {
-            assertionType: "screenshot" as const,
-            kind: pass ? ("positive" as const) : ("negative" as const),
-            expected: "The cursor is drawn in another color after OSC 12",
-            observed: response,
-          },
-        ],
-        observation: {
-          outcome: pass ? ("supported" as const) : ("unsupported" as const),
-          assertionType: "screenshot" as const,
-          screenshotRef: activeSetTarget.frame.ref,
-          frames: activeSetFrames,
-          note,
-        },
-      }
-    }
-    let activeTarget = target
-    let activeFrames = frames
-    if (activeTarget.regionDigest === before) {
-      // #34529 Piece 128 B5 (conhost OSC 112): if the cursor already had #123456 before this test started, try a
-      // distinct second RGB (#c04020) before concluding that OSC 12 cannot change the cursor colour.
-      ctx.write("\x1b]12;rgb:c0/40/20\x07")
-      const fallbackTarget = await capture("colour set (second colour)", "target")
-      activeFrames = [...frames, fallbackTarget.frame]
-      const fallbackState = { ...state, frames: activeFrames }
-      const fallbackCropped = cropPositionRefusal({
+      const pair = await captureStabilityPair(
         id,
-        compared: activeFrames.map((frame) => ({
+        "screenshot",
+        () => capture("shown first"),
+        () => capture("shown second"),
+      )
+      if (pair.refusal) return pair.refusal
+      ctx.write("\x1b[?25l")
+      const hidden = await capture("hidden")
+      let drawn: typeof hidden | undefined
+      if (setOnly) {
+        ctx.write(`\x1b[48;2;192;64;32m \x1b[0m${restoreAfterPaint}`)
+        drawn = await capture("cell drawn in the asked color")
+        ctx.write(` ${restoreAfterPaint}`)
+      }
+      ctx.write("\x1b[?25h")
+      const restored = await capture("shown restored")
+      ctx.write("\x1b]7110;rgb:12/34/56\x07")
+      const unknown = await capture("made-up OSC")
+      ctx.write(`\x1b]12;rgb:${setOnly ? "c0/40/20" : "12/34/56"}\x07`)
+      const target = await capture("colour set", "target")
+      const readings = [pair.second, hidden, ...(drawn ? [drawn] : []), restored, unknown, target]
+      const frames = readings.map((entry) => entry.frame)
+      const state = { initial: fallback.response, cursor, stability: pair.stability, frames }
+      const cropped = cropPositionRefusal({
+        id,
+        compared: frames.map((frame) => ({
           role: frame.label,
           rectangle: frame.regionRectangle,
           ...(frame.kind === "text-cells" || frame.cellCrop === undefined ? {} : { crop: frame.cellCrop }),
         })),
-        response: JSON.stringify(fallbackState),
-        frames: activeFrames,
-        screenshotRef: fallbackTarget.frame.ref,
+        response: JSON.stringify(state),
+        frames,
+        screenshotRef: target.frame.ref,
       })
-      if (fallbackCropped) return fallbackCropped
-      if (!fallbackTarget.frame.regionRectangle) {
-        return notTestedResult("Cursor-colour capture lacks registered crop rectangles", fallbackState)
+      if (cropped) return cropped
+      if (frames.some((frame) => !frame.regionRectangle)) {
+        return notTestedResult("Cursor-colour capture lacks registered crop rectangles", state)
       }
-      if (fallbackTarget.regionDigest === before) {
-        // Every visible-cursor control passed and both OSC 12 colours left the cursor cell unchanged: nothing to reset.
-        return colourSetIgnoredResult(JSON.stringify(fallbackState), false)
+      const before = pair.second.regionDigest
+      if (hidden.regionDigest === before || restored.regionDigest !== before || unknown.regionDigest !== before) {
+        return notTestedResult(
+          "Cursor-colour shown/hidden/restored or made-up OSC controls failed; no visible unchanged cursor was qualified",
+          state,
+        )
       }
-      activeTarget = fallbackTarget
-    }
-    // 33102: the reset is written before the read that judges it. Written only in cleanup, every app that DID
-    // colour its cursor stopped at "restoration remains unmeasured" with the changed frame already in hand.
-    ctx.write(`\x1b]112\x07${LATER_TEXT}${restoreAfterPaint}`)
-    const resetReads: Array<typeof hidden> = []
-    const takeReset = (label: string) => async () => {
-      const readback = await capture(label)
-      resetReads.push(readback)
-      return readback
-    }
-    const reset = await captureStabilityPair(
-      id,
-      "screenshot",
-      takeReset("reset after OSC 112 first"),
-      takeReset("reset after OSC 112 second"),
-    )
-    if (reset.refusal) return reset.refusal
-    const afterReset = {
-      ...state,
-      frames: activeFrames,
-      reset: { stability: reset.stability, digest: reset.second.regionDigest },
-    }
-    // 33442: the reset reads are compared with `before`, so they must have been cropped from the same cells as the
-    // pre-colour frames. A digest taken over another screen position is not the same measurement, whatever it says.
-    const comparedFrames = [...activeFrames, ...resetReads.map((entry) => entry.frame)]
-    const resetCropped = cropPositionRefusal({
-      id,
-      compared: comparedFrames.map((frame) => ({
-        role: frame.label,
-        rectangle: frame.regionRectangle,
-        ...(frame.kind === "text-cells" || frame.cellCrop === undefined ? {} : { crop: frame.cellCrop }),
-      })),
-      response: JSON.stringify(afterReset),
-      frames: comparedFrames,
-      screenshotRef: activeTarget.frame.ref,
-    })
-    if (resetCropped) return resetCropped
-    if (comparedFrames.some((frame) => !frame.regionRectangle)) {
-      return notTestedResult("OSC 112 reset capture lacks registered crop rectangles", afterReset)
-    }
-    if (reset.second.regionDigest !== before) {
-      const kept = resetPictureResult(
-        ctx,
-        112,
-        { before, set: activeTarget.regionDigest, after: reset.second.regionDigest },
-        { set: laterTextIn(activeTarget.frame), after: laterTextIn(reset.second.frame) },
-        {
-          response: JSON.stringify(afterReset),
+      if (setOnly) {
+        let activeSetTarget = target
+        let activeSetFrames = frames
+        if (activeSetTarget.regionDigest === before) {
+          // #34529 Piece 130: if the cursor already started at #c04020, try a distinct second colour (#123456)
+          // before concluding that OSC 12 left the cursor cell unchanged.
+          ctx.write("\x1b]12;rgb:12/34/56\x07")
+          const fallbackSetTarget = await capture("colour set (second colour)", "target")
+          activeSetFrames = [...frames, fallbackSetTarget.frame]
+          const fallbackSetState = { ...state, frames: activeSetFrames }
+          const fallbackSetCropped = cropPositionRefusal({
+            id,
+            compared: activeSetFrames.map((frame) => ({
+              role: frame.label,
+              rectangle: frame.regionRectangle,
+              ...(frame.kind === "text-cells" || frame.cellCrop === undefined ? {} : { crop: frame.cellCrop }),
+            })),
+            response: JSON.stringify(fallbackSetState),
+            frames: activeSetFrames,
+            screenshotRef: fallbackSetTarget.frame.ref,
+          })
+          if (fallbackSetCropped) return fallbackSetCropped
+          if (!fallbackSetTarget.frame.regionRectangle) {
+            return notTestedResult("Cursor-colour capture lacks registered crop rectangles", fallbackSetState)
+          }
+          activeSetTarget = fallbackSetTarget
+        }
+        if (activeSetTarget.regionDigest === hidden.regionDigest) {
+          return notTestedResult("The cursor went away after OSC 12, so its color was not seen", {
+            ...state,
+            frames: activeSetFrames,
+          })
+        }
+        const pass = activeSetTarget.regionDigest !== before
+        // Around a multiplexer another program draws the cursor, and nothing here shows that it could take a color.
+        if (!pass && (drawn?.regionDigest === before || ctx.insideMultiplexer)) {
+          return notTestedResult(
+            fallback.pass
+              ? "The cursor looks the same after OSC 12 despite the query reply, and no control shows another color here"
+              : "The cursor looks the same after OSC 12, and no control shows another color here",
+            { ...state, frames: activeSetFrames },
+          )
+        }
+        const note = pass
+          ? fallback.pass
+            ? "The cursor takes the color OSC 12 asks for, confirmed by picture and query reply."
+            : CURSOR_COLOR_SET
+          : fallback.pass
+            ? "The terminal answered OSC 12, but pictures showed neither #c04020 nor #123456 changed the cursor cell while a cell drawn in that color looked different."
+            : CURSOR_COLOR_IGNORED
+        const response = JSON.stringify({ ...state, frames: activeSetFrames })
+        return {
+          pass,
+          note,
+          response,
+          tests: [{ id: "color", status: pass ? "supported" : "unsupported", assertionRefs: [0] }],
+          assertions: [
+            {
+              assertionType: "screenshot" as const,
+              kind: pass ? ("positive" as const) : ("negative" as const),
+              expected: "The cursor is drawn in another color after OSC 12",
+              observed: response,
+            },
+          ],
+          observation: {
+            outcome: pass ? ("supported" as const) : ("unsupported" as const),
+            assertionType: "screenshot" as const,
+            screenshotRef: activeSetTarget.frame.ref,
+            frames: activeSetFrames,
+            note,
+          },
+        }
+      }
+      let activeTarget = target
+      let activeFrames = frames
+      if (activeTarget.regionDigest === before) {
+        // #34529 Piece 128 B5 (conhost OSC 112): if the cursor already had #123456 before this test started, try a
+        // distinct second RGB (#c04020) before concluding that OSC 12 cannot change the cursor colour.
+        ctx.write("\x1b]12;rgb:c0/40/20\x07")
+        const fallbackTarget = await capture("colour set (second colour)", "target")
+        activeFrames = [...frames, fallbackTarget.frame]
+        const fallbackState = { ...state, frames: activeFrames }
+        const fallbackCropped = cropPositionRefusal({
+          id,
+          compared: activeFrames.map((frame) => ({
+            role: frame.label,
+            rectangle: frame.regionRectangle,
+            ...(frame.kind === "text-cells" || frame.cellCrop === undefined ? {} : { crop: frame.cellCrop }),
+          })),
+          response: JSON.stringify(fallbackState),
+          frames: activeFrames,
+          screenshotRef: fallbackTarget.frame.ref,
+        })
+        if (fallbackCropped) return fallbackCropped
+        if (!fallbackTarget.frame.regionRectangle) {
+          return notTestedResult("Cursor-colour capture lacks registered crop rectangles", fallbackState)
+        }
+        if (fallbackTarget.regionDigest === before) {
+          // Every visible-cursor control passed and both OSC 12 colours left the cursor cell unchanged: nothing to reset.
+          return colourSetIgnoredResult(JSON.stringify(fallbackState), false)
+        }
+        activeTarget = fallbackTarget
+      }
+      // 33102: the reset is written before the read that judges it. Written only in cleanup, every app that DID
+      // colour its cursor stopped at "restoration remains unmeasured" with the changed frame already in hand.
+      ctx.write(`\x1b]112\x07${LATER_TEXT}${restoreAfterPaint}`)
+      const resetReads: Array<typeof hidden> = []
+      const takeReset = (label: string) => async () => {
+        const readback = await capture(label)
+        resetReads.push(readback)
+        return readback
+      }
+      const reset = await captureStabilityPair(
+        id,
+        "screenshot",
+        takeReset("reset after OSC 112 first"),
+        takeReset("reset after OSC 112 second"),
+      )
+      if (reset.refusal) return reset.refusal
+      const afterReset = {
+        ...state,
+        frames: activeFrames,
+        reset: { stability: reset.stability, digest: reset.second.regionDigest },
+      }
+      // 33442: the reset reads are compared with `before`, so they must have been cropped from the same cells as the
+      // pre-colour frames. A digest taken over another screen position is not the same measurement, whatever it says.
+      const comparedFrames = [...activeFrames, ...resetReads.map((entry) => entry.frame)]
+      const resetCropped = cropPositionRefusal({
+        id,
+        compared: comparedFrames.map((frame) => ({
+          role: frame.label,
+          rectangle: frame.regionRectangle,
+          ...(frame.kind === "text-cells" || frame.cellCrop === undefined ? {} : { crop: frame.cellCrop }),
+        })),
+        response: JSON.stringify(afterReset),
+        frames: comparedFrames,
+        screenshotRef: activeTarget.frame.ref,
+      })
+      if (resetCropped) return resetCropped
+      if (comparedFrames.some((frame) => !frame.regionRectangle)) {
+        return notTestedResult("OSC 112 reset capture lacks registered crop rectangles", afterReset)
+      }
+      if (reset.second.regionDigest !== before) {
+        const kept = resetPictureResult(
+          ctx,
+          112,
+          { before, set: activeTarget.regionDigest, after: reset.second.regionDigest },
+          { set: laterTextIn(activeTarget.frame), after: laterTextIn(reset.second.frame) },
+          {
+            response: JSON.stringify(afterReset),
+            screenshotRef: activeTarget.frame.ref,
+            frames: [...activeFrames, ...resetReads.map((entry) => entry.frame)],
+          },
+        )
+        if (kept) return kept
+        return notTestedResult(
+          "OSC 112 left the cursor colour changed: the frame after the reset still differs from the pre-colour frame",
+          afterReset,
+        )
+      }
+      const response = JSON.stringify(afterReset)
+      const note = "OSC 112 restored the cursor cell to the frame it had before OSC 12 coloured it"
+      return {
+        pass: true,
+        note,
+        response,
+        tests: [{ id: "reset", status: "supported", assertionRefs: [0] }],
+        assertions: [
+          {
+            assertionType: "screenshot" as const,
+            kind: "positive" as const,
+            expected: "The cursor cell after OSC 112 matches the pre-colour frame, after OSC 12 provably changed it",
+            observed: response,
+          },
+        ],
+        observation: {
+          outcome: "supported" as const,
+          assertionType: "screenshot" as const,
+          // The primary names the frame this row decided on: the changed cursor cell. The reset reads
+          // are the control that proves it returned, and a screenshot row's primary is never a control.
           screenshotRef: activeTarget.frame.ref,
           frames: [...activeFrames, ...resetReads.map((entry) => entry.frame)],
+          note,
         },
-      )
-      if (kept) return kept
-      return notTestedResult(
-        "OSC 112 left the cursor colour changed: the frame after the reset still differs from the pre-colour frame",
-        afterReset,
-      )
-    }
-    const response = JSON.stringify(afterReset)
-    const note = "OSC 112 restored the cursor cell to the frame it had before OSC 12 coloured it"
-    return {
-      pass: true,
-      note,
-      response,
-      tests: [{ id: "reset", status: "supported", assertionRefs: [0] }],
-      assertions: [
-        {
-          assertionType: "screenshot" as const,
-          kind: "positive" as const,
-          expected: "The cursor cell after OSC 112 matches the pre-colour frame, after OSC 12 provably changed it",
-          observed: response,
-        },
-      ],
-      observation: {
-        outcome: "supported" as const,
-        assertionType: "screenshot" as const,
-        // The primary names the frame this row decided on: the changed cursor cell. The reset reads
-        // are the control that proves it returned, and a screenshot row's primary is never a control.
-        screenshotRef: activeTarget.frame.ref,
-        frames: [...activeFrames, ...resetReads.map((entry) => entry.frame)],
-        note,
-      },
-    }
+      }
+    })()
+    return keepReplyWhenPictureUndecided(fallback, raw, capturedFrames)
   } finally {
     ctx.write(`${restoreColor ? `\x1b]12;${restoreColor}\x07` : ""}\x1b]112\x07\x1b[0 q\x1b[?25h`)
   }

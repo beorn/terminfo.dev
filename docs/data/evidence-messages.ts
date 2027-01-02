@@ -3387,7 +3387,12 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
   }
 
   // 7. extensions.osc112-reset-cursor: shown, hidden, restored, made-up, set, and reset digest.
-  if (stored.featureId === "extensions.osc112-reset-cursor" && Array.isArray(cb.frames) && isRecord(cb.reset)) {
+  if (
+    stored.featureId === "extensions.osc112-reset-cursor" &&
+    stored.assertionType !== "query_reply" &&
+    Array.isArray(cb.frames) &&
+    isRecord(cb.reset)
+  ) {
     const findRegion = (suffix: string) =>
       at(
         (cb.frames as unknown[]).find(
@@ -4444,7 +4449,9 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
         : "app snapshot",
     }
   }
-  if (stored.assertionType === "screenshot" || "captures" in stored.exchangeExtra) {
+  const undecidedColorPicture =
+    stored.assertionType === "query_reply" && typeof at(stored.callback, "pictureUndecided") === "string"
+  if (stored.assertionType === "screenshot" || ("captures" in stored.exchangeExtra && !undecidedColorPicture)) {
     return { kind: "screen", ...screenResult(stored, "screen") }
   }
   // Screen passes this question on, and the terminal around it answers with the color it was started with: the answer
