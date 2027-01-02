@@ -1074,6 +1074,9 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
     if (r.includes("hands the ") && r.includes(" to the app")) {
       return "lib-delegated-to-app"
     }
+    if (r.includes("holds the output before it reaches this library")) {
+      return "lib-mux-holds-output"
+    }
     if (r.includes("ghostty-wasm-api.patch") || r.includes("not supported in wasm context")) {
       return "lib-wasm-omits-reply"
     }

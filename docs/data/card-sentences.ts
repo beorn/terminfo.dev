@@ -56,9 +56,23 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The terminal answers with another checksum",
   },
   "extensions.osc5-special-color": {
-    expected: "The bold text gets the special color",
-    yes: "The bold text got the special color.",
-    no: "The bold text kept its default color",
+    sides: {
+      app: {
+        expected: "The bold text gets the special color",
+        yes: "The bold text got the special color.",
+        no: "The bold text kept its default color",
+      },
+      lib: {
+        asked: "the special color for bold text",
+        expected: "The library answers with the special color for bold text",
+        no: "The library doesn’t answer",
+      },
+      mux: {
+        expected: "The bold text gets the special color",
+        yes: "The bold text got the special color.",
+        no: "The bold text kept its default color",
+      },
+    },
   },
   "extensions.osc701-locale": { asked: "the locale" },
   "extensions.osc702-version": { asked: "a version" },

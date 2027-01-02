@@ -2183,7 +2183,7 @@ function sgrExpectedStyleName(featureId: string, sentCommands: readonly string[]
 }
 
 const METHOD_DESCRIPTION_RE =
-  /(?:\bfrom the terminal's own text snapshot\b|\bfrom the console host's buffer\b|\bnot from its pixels\b|^Read rows?\b|^Compared rows?\b|^Checked (?:rows?|the screen)\b|^Sampled (?:rows?|the)\b|^Compared the\b|^Captured the\b|^Resized the terminal\b|^Scrolled into history\b|^Read the (?:(?:app|multiplexer)'s own record|outer terminal's own log|log of the terminal around the multiplexer)\b|^Set the (?:window title|working directory)\b|^Read the (?:icon name|window title)\b|^Printed two letters\b|^The terminal sent back \d+ replies:|^The terminal sent back ESC \[)/i
+  /(?:\bfrom the terminal's own text snapshot\b|\bfrom the console host's buffer\b|\bnot from its pixels\b|^Read rows?\b|^Compared rows?\b|^Compared pictures\b|^Checked (?:rows?|the screen)\b|^Sampled (?:rows?|the)\b|^Compared the\b|^Captured the\b|^Resized the terminal\b|^Scrolled into history\b|^Read the (?:(?:app|multiplexer)'s own record|outer terminal's own log|log of the terminal around the multiplexer)\b|^Set the (?:window title|working directory)\b|^Read the (?:icon name|window title)\b|^Printed two letters\b|^The terminal sent back \d+ replies:|^The terminal sent back ESC \[)/i
 
 function isMethodDescription(text: string | undefined): boolean {
   return Boolean(text && METHOD_DESCRIPTION_RE.test(text.trim()))
@@ -2485,6 +2485,8 @@ function untestableCauseExplanation(
       return "The library doesn’t remember earlier titles; that’s left to the app that uses it."
     case "lib-delegated-to-app":
       return "The library hands this command to the app that uses it, so there’s no result of its own to check."
+    case "lib-mux-holds-output":
+      return "The library answered mode 2026 as known but off, and output appeared right away; its multiplexer holds synchronized output before it reaches this library."
     case "lib-wasm-omits-reply":
       return "This WASM build of the library omits the host-app reply handler for this query."
     case "lib-no-cell-attr":
@@ -3425,12 +3427,12 @@ function buildInputBytesModel(opts: {
     words: r.words,
   }))
   if (steps.length === 0 && declaredSequence) {
-    const seqTrim = trimCode(formatControlBytes(declaredSequence))
     steps.push({
       num: 1,
-      code: seqTrim.code,
-      ...(seqTrim.fullCode ? { fullCode: seqTrim.fullCode } : {}),
-      words: `Send ${featureName} sequence`,
+      code: "",
+      codeMuted: "not recorded",
+      words: featureName,
+      note: "This run didn’t record the exact bytes",
     })
   }
   steps.push({
@@ -6239,12 +6241,12 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       words: isAppLog ? "Send working folder (OSC 7)" : "Send working folder (OSC 7) and read app state",
     })
   } else if (shownSteps.length === 0 && declaredSequence) {
-    const seqTrim = trimCode(formatControlBytes(declaredSequence))
     shownSteps.push({
       num: 1,
-      code: seqTrim.code,
-      ...(seqTrim.fullCode ? { fullCode: seqTrim.fullCode } : {}),
-      words: `Send ${featureName} sequence`,
+      code: "",
+      codeMuted: "not recorded",
+      words: featureName,
+      note: "This run didn’t record the exact bytes",
     })
   }
 
@@ -6439,7 +6441,9 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
   } else if (isScreen) {
     let words: string
     const sameAsBefore = Boolean(
-      cleanEv && /never changed|did not change|didn’t change|didn't change|changed nothing/i.test(cleanEv),
+      status !== "supported" &&
+        cleanEv &&
+        /never changed|did not change|didn’t change|didn't change|changed nothing/i.test(cleanEv),
     )
     if (partWords) {
       words = status === "supported" ? partWords.expected : partWords.no
@@ -7740,14 +7744,16 @@ export function csiUNamesItsCommand(
   featureId: string | undefined,
   observed: string | undefined,
 ): CardModel {
-  if (featureId !== "input.csi-u" || typeof observed !== "string") return model
-  let seen: { command?: unknown; report?: unknown }
-  try {
-    seen = JSON.parse(observed) as typeof seen
-  } catch {
-    return model
+  if (featureId !== "input.csi-u") return model
+  let seen: { command?: unknown; report?: unknown } | undefined
+  if (typeof observed === "string") {
+    try {
+      seen = JSON.parse(observed) as typeof seen
+    } catch {
+      seen = undefined
+    }
   }
-  if (model.verdict?.tone === "no" && seen.report === "\x1b[27;5;105~") {
+  if (model.verdict?.tone === "no" && seen?.report === "\x1b[27;5;105~") {
     const said = "Ctrl+I arrives in xterm’s older form, not as CSI u"
     return {
       ...model,
@@ -7759,8 +7765,8 @@ export function csiUNamesItsCommand(
   if (model.verdict?.tone !== "ok") return model
   // A library's own encoder needs no command, so pressing the key is the whole test (#34529).
   if (
-    seen.command === null &&
-    seen.report === "\x1b[105;5u" &&
+    seen?.command === null &&
+    seen?.report === "\x1b[105;5u" &&
     model.steps.every((step) => step.codeMuted === "not recorded")
   ) {
     const { value: _stored, codeMuted: _muted, ...received } = model.received ?? { words: "Ctrl+I sends its own code" }
@@ -7771,7 +7777,15 @@ export function csiUNamesItsCommand(
     }
   }
   const by =
-    seen.command === "Kitty's" ? "Kitty’s command" : seen.command === "xterm's" ? "xterm’s commands" : undefined
+    seen?.command === "Kitty's"
+      ? "Kitty’s command"
+      : seen?.command === "xterm's"
+        ? "xterm’s commands"
+        : seen?.command === undefined &&
+            model.steps.some((step) => /^ESC \[ >1 u\b/.test(step.fullCode ?? step.code ?? "")) &&
+            !model.steps.some((step) => /^ESC \[ >4;[12] [fm]\b/.test(step.fullCode ?? step.code ?? ""))
+          ? "Kitty’s command"
+          : undefined
   if (by === undefined) return model
   const words = `Ctrl+I sends its own code after ${by}`
   return {
@@ -10101,7 +10115,9 @@ export function runSentence(
       ((one.on ?? (one.yes === undefined ? "no" : "ok")) === tone || one.on === "both") &&
       (!one.check || one.check.test(checks)) &&
       (!one.when || one.when.test(stored)) &&
-      (!one.sent || model.steps.some((step) => one.sent!.test(step.fullCode ?? step.code))) &&
+      (!one.sent ||
+        model.steps.filter((step) => one.sent!.test(step.fullCode ?? step.code)).length >= (one.sentMin ?? 1)) &&
+      (!one.notSent || !model.steps.some((step) => one.notSent!.test(step.fullCode ?? step.code))) &&
       (!one.reply || one.reply.test(model.received?.fullCode ?? model.received?.code ?? "")),
   )
   if (!row) return model
@@ -10569,7 +10585,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => graphicsRefusalIsQuoted(m, input.featureId, input.traceEvidence),
     (m) => decorateStrips(m, input.featureId),
     (m) => showRealReply(m, input),
-    (m) => csiUNamesItsCommand(m, input.featureId, pick('"command"')),
+    (m) => csiUNamesItsCommand(m, input.featureId, pick('"command"') ?? pick('"report"')),
     (m) => applyTopLine(m, input.featureId, input.hasPicture === true),
     (m) => saidOsc99OtherForm(m, input),
     (m) => marginPrintCarriesTheMark(m, input.featureId),

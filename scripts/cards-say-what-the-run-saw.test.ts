@@ -187,7 +187,7 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
         },
       },
     )
-    expect(set.received?.words).toBe("The prompt is marked, but not a command’s output or its end")
+    expect(set.received?.words).toBe("The terminal doesn’t handle the output and command-end marks (OSC 133;C and 133;D)")
     expect(set.steps.map(({ words, code, result }) => [words, code, result])).toEqual([
       ["Send the command", "ESC ]133;C BEL", "fail"],
       ["Send the command", "ESC ]133;D;0 BEL", "fail"],
@@ -2434,7 +2434,9 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       "abcd-g012",
     ])
     expect(tot.evidence[1]).toBe("We read back 12 lines of history; we didn't reach the end of the history.")
-    expect(tot.model.received?.words).toBe("Older lines can be scrolled back into view")
+    expect(tot.model.received?.words).toBe(
+      "At least one older line can be scrolled back into view (with the mouse wheel; total cap not reached)",
+    )
 
     expect(() =>
       evidenceFacts(storedFor("scrollback.total-lines", "supported", { ...readBackCb, endOfHistoryReached: true })),
@@ -4831,7 +4833,14 @@ describe("Piece 82 Point 5: multiplexer text.wide.emoji-flags (#34529)", () => {
 
 describe("Piece 82 Point 8: Zellij shell marks record and 133;Z / 633;Z sent pattern (#34529)", () => {
   it("says 'the multiplexer's own record' and matches 133;Z and 633;Z in the sent pattern", () => {
-    const zellijState = (featureId: string, status: "supported" | "unsupported", after: string, expectedState: string, madeUp: string) => {
+    const zellijState = (
+      featureId: string,
+      status: "supported" | "unsupported",
+      after: string,
+      expectedState: string,
+      madeUp: string,
+      extraWrites: readonly string[] = [],
+    ) => {
       const callback = {
         status: "measured",
         reader: "state",
@@ -4848,7 +4857,7 @@ describe("Piece 82 Point 8: Zellij shell marks record and 133;Z / 633;Z sent pat
         os: "linux",
         status,
         assertionType: "buffer_state",
-        writes: [madeUp],
+        writes: [madeUp, ...extraWrites],
         queries: [],
         frameKinds: [],
         exchangeExtra: {},
@@ -4869,8 +4878,8 @@ describe("Piece 82 Point 8: Zellij shell marks record and 133;Z / 633;Z sent pat
         exchange: {
           status,
           evidence,
-          writes: [madeUp],
-          events: [{ kind: "write", sequence: madeUp }],
+          writes: [madeUp, ...extraWrites],
+          events: [madeUp, ...extraWrites].map((sequence) => ({ kind: "write", sequence })),
           assertions: stored.assertions,
         },
       } as never)
@@ -4887,11 +4896,25 @@ describe("Piece 82 Point 8: Zellij shell marks record and 133;Z / 633;Z sent pat
     expect(b633.model.received?.words).toBe("The end of the prompt isn’t marked")
     expect(b633.evidence[0]).toBe("Read the multiplexer's own record of the command before and after it.")
 
-    const c = zellijState("extensions.osc133-c", "supported", '["Running","cmd-0"]', '["Running","cmd-0"]', "\x1b]133;Z\x07")
+    const c = zellijState(
+      "extensions.osc133-c",
+      "supported",
+      '["Running","cmd-0"]',
+      '["Running","cmd-0"]',
+      "\x1b]133;Z\x07",
+      ["\x1b]133;C\x07", "\x1b]133;C\x07"],
+    )
     expect(c.model.expected?.words).toBe("Both commands are recorded as running")
     expect(c.model.received?.words).toBe("Both commands are recorded as running")
 
-    const c633 = zellijState("extensions.osc633-c", "supported", '["Running","cmd-0"]', '["Running","cmd-0"]', "\x1b]633;Z\x07")
+    const c633 = zellijState(
+      "extensions.osc633-c",
+      "supported",
+      '["Running","cmd-0"]',
+      '["Running","cmd-0"]',
+      "\x1b]633;Z\x07",
+      ["\x1b]633;C\x07", "\x1b]633;C\x07"],
+    )
     expect(c633.model.expected?.words).toBe("Both commands are recorded as running")
   })
 })

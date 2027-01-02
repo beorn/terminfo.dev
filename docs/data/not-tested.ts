@@ -49,7 +49,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.notifications": "OSC 777 for its own sake; it has its own page.",
   "extensions.osc-633-vscode": "the properties sent with <code>P</code>; they have their own page.",
   "extensions.osc0-icon-title":
-    "in an app, whether the icon name is exactly the text we sent; we check that it changes.",
+    "in an app, the icon name on macOS and Windows (neither has one apart from the title); on Linux, whether the icon name is exactly the text we sent, since we only check that it changes.",
   "extensions.osc10-fg-color": "whether the color is the right one; we check the form of the answer.",
   "extensions.osc104-reset-palette": "the form without a number.",
   "extensions.osc11-bg-color": "whether the color is the right one; we check the form of the answer.",
@@ -82,7 +82,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.osc9-progress": "the states error and paused, and in apps progress without a percentage.",
   "extensions.osc99-kitty-notify":
     "buttons, icons and urgency. When the terminal answers that it knows OSC 99, we don't check that a notification appears.",
-  "extensions.semantic-prompts": "the mark <code>B</code>; it has its own page.",
+  "extensions.semantic-prompts": "the mark <code>B</code> in tmux and in apps that have no reader for it; it has its own page.",
   "extensions.reflow": "an app’s scroll history, and mode 2028; we only resize the window.",
   "extensions.truecolor": "the background and the form with colons.",
   "input.button-event-mouse":
@@ -127,6 +127,8 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "scrollback.reverse-index": "the plain move up, and a scroll region.",
   "scrollback.scroll-down": NO_REGION,
   "scrollback.set-region": "the rows below the scroll region.",
+  "scrollback.total-lines":
+    "the total size of the history, and in Warp whether all 10 extra lines are kept (the mouse wheel read back 3 lines without reaching the top).",
   "sgr.bg.256": "in an app, the exact shade on the screen.",
   "sgr.bg.bright": "the exact color; it has to differ from plain text and from a second color.",
   "sgr.bg.standard": "the exact color; it has to differ from plain text and from a second color.",

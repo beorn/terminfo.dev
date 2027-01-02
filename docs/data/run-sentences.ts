@@ -15,6 +15,10 @@ export interface RunSentence {
   readonly when?: RegExp
   /** A command the run sent, as the steps show it. */
   readonly sent?: RegExp
+  /** Minimum number of steps matching `sent` (defaults to 1). */
+  readonly sentMin?: number
+  /** A command the run must NOT have sent, as the steps show it. */
+  readonly notSent?: RegExp
   /** The reply the card shows. */
   readonly reply?: RegExp
   /** Which results the row is for. Without it: passed ones if it has `yes`, failed ones if not. */
@@ -100,10 +104,26 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "modes.altscreen-1047",
     kind: "lib",
+    when: /(?=[^]*"blankA":false,"blankB":false)(?=[^]*"seedShown":true)/,
+    expected: "The library switches to an empty second screen",
+    no: "The library stayed on the first screen",
+    step: /^ESC \[ \?1047 h/,
+  },
+  {
+    test: "modes.altscreen-1047",
+    kind: "lib",
     when: /"blankA":false,"blankB":false/,
     expected: "The second screen is empty at first",
     no: "The second screen isn’t empty at first",
     step: /^ESC \[ \?1047 h/,
+  },
+  {
+    test: "modes.alt-screen.enter",
+    kind: "lib",
+    when: /(?=[^]*"blankA":false,"blankB":false)(?=[^]*"seedShown":true)/,
+    expected: "The library switches to an empty second screen",
+    no: "The library stayed on the first screen",
+    step: /^ESC \[ \?1049 h/,
   },
   {
     test: "modes.alt-screen.enter",
@@ -789,17 +809,36 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "None of the three is marked",
     value: false,
   },
-  // A multiplexer that records what each pane's shell is doing. Only the state was read, never a column. An older test
-  // has the same stored condition but ran one command only; this one compares with OSC 7999.
+  // A multiplexer that records what each pane's shell is doing. Only the state was read, never a column.
+  // Match the exact count of C commands and presence of mark B so single-command (tmux) and no-B runs never
+  // claim "Both commands" or "typing" (#45888 Piece 121 #4 & #13).
+  ...(["extensions.osc133-c", "extensions.osc633-c"] as const).flatMap((test) => {
+    const code = test === "extensions.osc133-c" ? "133" : "633"
+    return [
+      {
+        test,
+        kind: "mux" as const,
+        check: /App stores this row's semantic state/,
+        sent: new RegExp(`^ESC \\]${code};C\\b`),
+        sentMin: 2,
+        expected: "Both commands are recorded as running",
+        yes: "Both commands are recorded as running",
+      },
+      {
+        test,
+        kind: "mux" as const,
+        check: /App stores this row's semantic state/,
+        sent: new RegExp(`^ESC \\](?:7999;|${code};[CZ]\\b)`),
+        expected: "The command is recorded as running",
+        yes: "The command is recorded as running",
+      },
+    ]
+  }),
   ...(
     [
-      ["extensions.osc133-c", "Both commands are recorded as running"],
-      ["extensions.osc633-c", "Both commands are recorded as running"],
       ["extensions.osc133-d", "Both commands are recorded as finished, with exit codes 17 and 23"],
       ["extensions.osc633-d", "Both commands are recorded as finished, with exit codes 17 and 23"],
       ["extensions.osc633-e", "Both command lines are recorded exactly as we sent them"],
-      ["extensions.semantic-prompts", "Both rounds are recorded: at the prompt, typing, running, finished"],
-      ["extensions.osc-633-vscode", "Both rounds are recorded: at the prompt, typing, running, finished"],
     ] as const
   ).map(([test, words]) => ({
     test,
@@ -809,6 +848,25 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: words,
     yes: words,
   })),
+  ...(["extensions.semantic-prompts", "extensions.osc-633-vscode"] as const).flatMap((test) => [
+    {
+      test,
+      kind: "mux" as const,
+      check: /App stores this row's semantic state/,
+      sent: /^ESC \](?:133|633);B\b/,
+      expected: "Both rounds are recorded: at the prompt, typing, running, finished",
+      yes: "Both rounds are recorded: at the prompt, typing, running, finished",
+    },
+    {
+      test,
+      kind: "mux" as const,
+      check: /App stores this row's semantic state/,
+      sent: /^ESC \](?:7999;|(?:133|633);Z\b)/,
+      notSent: /^ESC \](?:133|633);B\b/,
+      expected: "Both rounds are recorded: at the prompt, running, finished",
+      yes: "Both rounds are recorded: at the prompt, running, finished",
+    },
+  ]),
   ...(["extensions.semantic-prompts", "extensions.osc-633-vscode"] as const).map((test) => ({
     test,
     check:
@@ -1146,8 +1204,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     kind: "term",
     when: /It lists ESC \]133;C BEL and ESC \]133;D;0 BEL as unhandled/,
     on: "no",
-    expected: "The prompt, the command, the output and the end are each marked",
-    no: "The prompt is marked, but not a command’s output or its end",
+    expected: "{who} handles all four prompt marks (OSC 133;A, B, C and D)",
+    no: "{who} doesn’t handle the output and command-end marks (OSC 133;C and 133;D)",
     value: false,
   },
   {
@@ -1794,8 +1852,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "scrollback.total-lines",
     check: /^a line written more than one screen above the bottom is seen again after the wheel$/,
-    expected: "Older lines can be scrolled back into view",
-    yes: "Older lines can be scrolled back into view",
+    expected: "At least one older line can be scrolled back into view (with the mouse wheel; total cap not reached)",
+    yes: "At least one older line can be scrolled back into view (with the mouse wheel; total cap not reached)",
     value: false,
   },
   {
