@@ -39,6 +39,7 @@ import {
   recordCollectionFailure,
   recordCollectorSelection,
   recordCollectorAttempt,
+  ALACRITTY_MACOS_DEBUG_LOG_PROBES,
   EDITOR_LOG_TRACED_PROBES,
   ITERM2_DEBUG_LOG_PROBES,
   WARP_DEBUG_LOG_PROBES,
@@ -69,6 +70,7 @@ import type { ConsoleTraceLook } from "./windows-console-trace.ts"
 import type { EditorLogAppId, EditorParserLogLook } from "./editor-parser-log.ts"
 import type { ITerm2ParserLogLook } from "./iterm2-parser-log.ts"
 import type { WarpParserLogLook } from "./warp-parser-log.ts"
+import type { AlacrittyParserLogLook } from "./alacritty-parser-log.ts"
 import { createCmuxOsc9ProgressDriver } from "./cmux-osc9-progress.ts"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
@@ -2904,6 +2906,16 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       ),
                     ]
                   : []
+              const alacrittyTraced =
+                ownedTerminal?.hostedAppId === "alacritty"
+                  ? [
+                      ...new Set(
+                        selectedIds
+                          .filter((id) => ALACRITTY_MACOS_DEBUG_LOG_PROBES.includes(id))
+                          .flatMap((id) => TRACED_COMMANDS[id] ?? []),
+                      ),
+                    ]
+                  : []
               let readParserTrace: TermProbeSource["readParserTrace"]
               // Only the hosted receipt names this app id, so no machine that stays is ever traced.
               if (options.ids && traced.length > 0 && ownedTerminal?.hostedAppId === "conhost") {
@@ -3018,6 +3030,36 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 })
                 draft.rawReplies["collector.warpParserLog"] = JSON.stringify(look)
                 readParserTrace = async (commands) => warpParserTraceReading(look, commands, { nonce: expectedNonce })
+                checkpoint()
+              } else if (options.ids && alacrittyTraced.length > 0 && terminal.os === "macos") {
+                const { lookAtAlacrittyParserLog, alacrittyParserTraceReading, AlacrittyLogLeftBehind } =
+                  await import("./alacritty-parser-log.ts")
+                const expectedNonce = process.env.TERMINFO_RUN_ID ?? captureRunId
+                const logSwitch = process.env.TERMINFO_ALACRITTY_LOG_SWITCH
+                const rawLogPath = process.env.TERMINFO_ALACRITTY_RAW_LOG_PATH
+                const look: AlacrittyParserLogLook = await lookAtAlacrittyParserLog({
+                  nonce: expectedNonce,
+                  commands: alacrittyTraced,
+                  logSwitch,
+                  ...(rawLogPath && { rawLogPath }),
+                  send: async (output) => {
+                    const reply = await queryWithSentinelOutcome(`${output}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000)
+                    return Boolean(reply.match)
+                  },
+                }).catch((error: unknown) => {
+                  if (error instanceof AlacrittyLogLeftBehind) throw error
+                  return {
+                    app: "Alacritty" as const,
+                    nonce: expectedNonce,
+                    logSwitch: "not-enabled" as const,
+                    logFile: "absent" as const,
+                    positionAnswersOk: false,
+                    note: "The look at Alacritty's debug log stopped before its end",
+                  }
+                })
+                draft.rawReplies["collector.alacrittyParserLog"] = JSON.stringify(look)
+                readParserTrace = async (commands) =>
+                  alacrittyParserTraceReading(look, commands, { nonce: expectedNonce })
                 checkpoint()
               }
               let readCmuxNotifications: TermProbeSource["readCmuxNotifications"]

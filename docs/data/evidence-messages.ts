@@ -177,6 +177,7 @@ export type EvidenceFacts =
       editor?: readonly string[]
       iterm2?: true
       warp?: true
+      alacritty?: true
       csi?: true
     }
   | { kind: "app-state"; read: "own-trace"; bodies: readonly string[]; parser?: true; noText?: true }
@@ -2487,7 +2488,14 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
     fail(stored, "app-state", "a console report that doesn't prove the command unhandled")
   }
   const source = at(stored.callback, "source")
-  if (source !== undefined && source !== "VS Code" && source !== "Cursor" && source !== "iTerm2" && source !== "Warp") {
+  if (
+    source !== undefined &&
+    source !== "VS Code" &&
+    source !== "Cursor" &&
+    source !== "iTerm2" &&
+    source !== "Warp" &&
+    source !== "Alacritty"
+  ) {
     fail(stored, "app-state", "a command report from an app without words of its own")
   }
   // The commands as they went out for the log, from the test's own fixed list. Anything else is not for the page.
@@ -2503,6 +2511,7 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
     ...(source !== undefined && { editor: bodies.filter(plain) }),
     ...(source === "iTerm2" && { iterm2: true as const }),
     ...(source === "Warp" && { warp: true as const }),
+    ...(source === "Alacritty" && { alacritty: true as const }),
     ...(csi && { csi: true as const }),
   }
 }
@@ -5384,11 +5393,17 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     if (facts.read === "clipboard-kept") {
       return ["Read the clipboard after the command.", "It still held the text our test had put there before."]
     }
+    if (facts.read === "console-trace" && facts.editor && facts.alacritty) {
+      return [
+        "Read Alacritty's own debug log, which we switched on for this run.",
+        `It lists ${oscList(facts.editor)} as unhandled by its parser, just like a made-up command; the title command isn't listed.`,
+      ]
+    }
     if (facts.read === "console-trace" && facts.editor && facts.warp) {
       return [
         "Read Warp's own debug log, which we switched on for this run.",
         facts.csi
-          ? `It lists ${oscList(facts.editor)} as unhandled, just like a made-up command; a known CSI command isn't listed.`
+          ? `It lists ${oscList(facts.editor)} as unhandled, just like a made-up command; a known command isn't listed.`
           : `It lists ${oscList(facts.editor)} as unhandled, just like a made-up command; it does handle the mark that starts a prompt.`,
       ]
     }

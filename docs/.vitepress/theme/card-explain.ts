@@ -7466,6 +7466,11 @@ const OWN_WORD: readonly { says: RegExp; app: string; no: (several: boolean) => 
     no: (several) => `iTerm2’s own debug log lists the ${several ? "commands" : "command"} as not supported`,
   },
   {
+    says: /^It lists ESC \].* as unhandled by its parser, just like a made-up command/,
+    app: "Alacritty",
+    no: (several) => `Alacritty’s own debug log lists the ${several ? "commands" : "command"} as unhandled`,
+  },
+  {
     says: /^It lists ESC (?:\[|\]).* as unhandled, just like a made-up command/,
     app: "Warp",
     no: (several) => `Warp’s own debug log lists the ${several ? "commands" : "command"} as unhandled`,
@@ -7486,7 +7491,9 @@ export function editorLogNamesItsFailure(model: CardModel, evidence: readonly st
   if (model.verdict?.tone !== "no" || !model.received) return model
   const word = OWN_WORD.find(({ says }) => (evidence ?? []).some((line) => says.test(line)))
   const listed = word && evidence!.find((line) => word.says.test(line))
-  const commands = [...(listed ?? "").matchAll(/ESC \][^]*? BEL/g)].map(([code]) => code)
+  const commands = [
+    ...(listed ?? "").matchAll(/ESC \][^]*? BEL|ESC \[(?:[0-9;:]+ )?(?:[\x20-\x2f]+ )?[\x40-\x7e]/g),
+  ].map(([code]) => code)
   if (!word || commands.length === 0) return model
   const several = commands.length > 1
   const did = word.no(several)

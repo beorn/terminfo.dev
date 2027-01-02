@@ -11,6 +11,8 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "vitest"
 import {
+  ALACRITTY_LOG_NOT_HANDLED,
+  ALACRITTY_MACOS_DEBUG_LOG_PROBES,
   ALL_PROBES,
   EDITOR_LOG_NOT_HANDLED,
   EDITOR_LOG_TRACED_PROBES,
@@ -28,6 +30,7 @@ import {
   type GhosttyUnifiedLogEvent,
 } from "./owned-terminal.ts"
 import { evidenceFacts, evidenceSentences } from "../../../docs/data/evidence-messages.ts"
+import { editorLogNamesItsFailure, type CardModel } from "../../../docs/.vitepress/theme/card-explain.ts"
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..")
 
@@ -120,7 +123,8 @@ describe("Piece 129 points 1-2: CSI rows registered in console-facts and wrapped
     const warpLines = evidenceSentences("sgr.underline-color-reset", warpFacts)
     expect(warpLines.join(" ")).toContain("ESC [59 m")
     expect(warpLines.join(" ")).not.toContain("ESC ]CSI")
-    expect(warpLines.join(" ")).toContain("known CSI command")
+    expect(warpLines.join(" ")).toContain("a known command isn't listed.")
+    expect(warpLines.join(" ")).not.toContain("known CSI command")
 
     const editorReading: ParserTraceReading = {
       source: "Cursor",
@@ -145,6 +149,47 @@ describe("Piece 129 points 1-2: CSI rows registered in console-facts and wrapped
     const editorLines = evidenceSentences("editing.decsace", editorFacts)
     expect(editorLines.join(" ")).toContain("ESC [2 * x")
     expect(editorLines.join(" ")).not.toContain("ESC ]CSI")
+
+    const alacrittyReading: ParserTraceReading = {
+      source: "Alacritty",
+      cardNote: ALACRITTY_LOG_NOT_HANDLED,
+      known: { body: "2", bel: "OK", st: "OK", effect: true },
+      unknown: { body: "7999", bel: "FAIL", st: "FAIL" },
+      commands: [{ body: "113", bel: "FAIL", st: "FAIL" }],
+    }
+    const alacrittyFacts = evidenceFacts({
+      featureId: "extensions.osc113-reset-pointer-fg",
+      subjectKind: "term",
+      subjectId: "alacritty",
+      status: "unsupported",
+      assertionType: "buffer_state",
+      writes: [],
+      queries: [],
+      callback: alacrittyReading,
+      exchangeExtra: {},
+      frameKinds: [],
+      assertions: [],
+    })
+    const alacrittyLines = evidenceSentences("extensions.osc113-reset-pointer-fg", alacrittyFacts)
+    expect(alacrittyLines.join(" ")).toContain("Alacritty's own debug log")
+    expect(alacrittyLines.join(" ")).toContain("ESC ]113 BEL")
+
+    const baseModel: CardModel = {
+      measured: true,
+      steps: [{ num: 1, words: "Send the command", code: "", underTest: true, result: "fail" }],
+      expected: { words: "expected" },
+      received: { words: "received" },
+      verdict: { tone: "no", text: "No." },
+      readouts: [],
+      closing: "No.",
+      truncated: false,
+    }
+    expect(editorLogNamesItsFailure(baseModel, warpLines).steps[0]?.code).toBe("ESC [59 m")
+    expect(editorLogNamesItsFailure(baseModel, editorLines).steps[0]?.code).toBe("ESC [2 * x")
+    const alacrittyCard = editorLogNamesItsFailure(baseModel, alacrittyLines)
+    expect(alacrittyCard.steps[0]?.code).toBe("ESC ]113 BEL")
+    expect(alacrittyCard.verdict?.text).toContain("Alacritty")
+    expect(ALACRITTY_MACOS_DEBUG_LOG_PROBES).toHaveLength(4)
   })
 })
 
@@ -291,17 +336,15 @@ describe("Piece 129 point 3: Ghostty 1.4.0 macOS default unified log reader (OSC
 })
 
 describe("Piece 129 point 4: content/annotations.json xterm.js OSC 10 & 11 accuracy", () => {
-  test("xtermjs OSC 10 and OSC 11 notes no longer claim 'not implemented in xterm.js'", () => {
+  test("xtermjs OSC 10 and OSC 11 notes explain browser vs headless in plain words", () => {
     const annotations = JSON.parse(readFileSync(join(ROOT, "content", "annotations.json"), "utf8")) as Record<
       string,
       { note: string }
     >
     for (const key of ["xtermjs:extensions.osc10-fg-color", "xtermjs:extensions.osc11-bg-color"]) {
-      const note = annotations[key]?.note
-      expect(note, key).toBeDefined()
-      expect(note, key).not.toMatch(/not implemented in xterm\.js/i)
-      expect(note, key).toMatch(/@xterm\/xterm 6\.0\.0/)
-      expect(note, key).toMatch(/@xterm\/headless 6\.0\.0/)
+      expect(annotations[key]?.note, key).toBe(
+        "The browser version of xterm.js answers this question. The headless version we test has no colors to report.",
+      )
     }
   })
 })

@@ -78,6 +78,19 @@ export const ITERM2_LOG_NOT_HANDLED = "iTerm2's own debug log lists the command 
 export const WARP_LOG_SWITCH = "RUST_LOG=warp_terminal::model::ansi=debug"
 export const WARP_LOG_NOT_HANDLED = `Warp's own debug log (${WARP_LOG_SWITCH}) lists the command as unhandled.`
 export const WARP_SEMANTIC_PROMPTS_NOT_HANDLED = `Warp reads the marks for the prompt, but not the ones for a command's output. Read from Warp's own debug log (${WARP_LOG_SWITCH}).`
+export const ALACRITTY_LOG_SWITCH = "-vv ALACRITTY_EXTRA_LOG_TARGETS=vte"
+export const ALACRITTY_LOG_NOT_HANDLED = `Alacritty's own debug log (${ALACRITTY_LOG_SWITCH}) lists the command as unhandled.`
+
+/**
+ * The macOS Alacritty rows observed through Alacritty's own VTE debug log (`-vv` with
+ * `ALACRITTY_EXTRA_LOG_TARGETS=vte`, #34529 Piece 129).
+ */
+export const ALACRITTY_MACOS_DEBUG_LOG_PROBES: readonly string[] = [
+  "extensions.osc113-reset-pointer-fg",
+  "extensions.osc114-reset-pointer-bg",
+  "extensions.osc117-reset-highlight-bg",
+  "extensions.osc119-reset-highlight-fg",
+]
 
 /** The macOS iTerm2 rows decided from iTerm2's own debug log (#34529 Piece 45 points 3 & 9b). */
 export const ITERM2_DEBUG_LOG_PROBES: readonly string[] = [

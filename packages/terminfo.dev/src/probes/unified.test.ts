@@ -3001,7 +3001,10 @@ it("keeps every row the console's trace decides readable in the finished run", {
     return true
   }) as typeof process.stdout.write
   const both = (body: string, verdict: "OK" | "FAIL") => ({ body, bel: verdict, st: verdict })
-  const ids = ["extensions.osc0-icon-title", ...Object.keys(TRACED_COMMANDS)]
+  const oscTracedIds = Object.entries(TRACED_COMMANDS)
+    .filter(([, cmds]) => cmds.every((cmd) => !cmd.startsWith("CSI ")))
+    .map(([id]) => id)
+  const ids = ["extensions.osc0-icon-title", ...oscTracedIds]
   const batch = await runProbeBatch({
     ids,
     subject: { kind: "term", id: "conhost", os: "windows" },
