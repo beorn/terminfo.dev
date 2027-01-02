@@ -1518,6 +1518,22 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "modes.application-keypad",
+    kind: "lib",
+    check: /^NumpadAdd yields /,
+    on: "ok",
+    expected: "The + key sends the keypad code",
+    yes: "The + key sends the keypad code",
+  },
+  {
+    test: "modes.application-keypad",
+    kind: "lib",
+    check: /^NumpadAdd yields /,
+    on: "no",
+    expected: "The + key sends the keypad code",
+    no: "The + key still sends a plain +",
+  },
+  {
+    test: "modes.application-keypad",
     kind: "mux",
     check: /^KP_Add followed by a yields \+a, SS3 k then a, \+a in numeric/,
     on: "no",

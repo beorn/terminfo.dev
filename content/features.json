@@ -1036,7 +1036,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "Mode 1016 gives mouse positions in pixels instead of cells, in the same form as SGR mouse mode (1006). It only sets the form: turn on the reports themselves too, for example with mode 1000. Asking whether a terminal knows it can mislead: iTerm2 3.7.10 answers that it’s always off, while its source code <a href=\"https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/VT100/VT100Terminal.m#L1012\">turns it on</a> and <a href=\"https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/VT100/VT100Terminal.m#L6136\">answers for it</a> under another number.",
-    "probe": "We confirm an ordinary click reaches the app, measure how many pixels a cell has, then enable CSI ? 1016 h and click again. A reported point inside the control cell is Supported and a point outside it is Unsupported. A missing target report gives no result. In a library we use its own mouse encoder. The Alacritty library instead uses a checked reply about the mode. A library without either measurement gives no result. A library that itself reports the code as unhandled is Unsupported.",
+    "probe": "We confirm an ordinary click reaches the app, measure how many pixels a cell has, then enable CSI ? 1016 h and click again. A reported point inside the control cell is Supported and a point outside it is Unsupported. A missing target report gives no result. In a library we use its own mouse encoder. A library without a mouse encoder instead uses a checked reply about the mode, or its own mode state beside an unknown mode. A library without either measurement gives no result. A library that itself reports the code as unhandled is Unsupported.",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "sequence": "ESC [ ? 1016 h"
   },
@@ -1046,7 +1046,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "Mode 1015 writes mouse positions in decimal numbers, so columns and rows above 223 can be reported. It only sets the form: turn on the reports themselves too, for example with mode 1000. It comes from rxvt-unicode.",
-    "probe": "We confirm an ordinary mouse click reaches the app, switch from SGR reports to urxvt reports with CSI ? 1015 h and click again. A report of the form <code>CSI button ; column ; row M</code> with the 32 button offset is Supported and an SGR report is Unsupported. In a library we check the report from its own encoder; Alacritty's library is judged by its mode reply. An app that sends no target report after the control gives no result.",
+    "probe": "We confirm an ordinary mouse click reaches the app, switch from SGR reports to urxvt reports with CSI ? 1015 h and click again. A report of the form <code>CSI button ; column ; row M</code> with the 32 button offset is Supported and an SGR report is Unsupported. In a library we check the report from its own encoder; a library without a mouse encoder is judged by a checked reply about the mode, or its own mode state beside an unknown mode. An app that sends no target report after the control gives no result.",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "sequence": "ESC [ ? 1015 h"
   },
@@ -1056,7 +1056,7 @@
     "tags": ["dec-private-modes"],
     "baseline": "modern",
     "body": "Mode 9 reports only presses of a mouse button, no releases and no movement. Turn it off with <code>ESC [ ? 9 l</code> before your program ends; otherwise it can stay on.",
-    "probe": "We confirm that an ordinary click reaches the app, turn off ordinary reporting and enable X10 with CSI ? 9 h. Once the terminal has answered a position question sent after that, we click again and then press a key. A CSI M report with three encoded bytes before the key is Supported, and the key with no report before it, after the successful control, is Unsupported. If the key does not arrive or the position question stays unanswered, there is no result. An unexpected SGR report alone gives no result. A library's own mouse encoder is checked, and a library with no encoder is Untestable. A library that itself reports the code as unhandled is Unsupported.",
+    "probe": "We confirm that an ordinary click reaches the app, turn off ordinary reporting and enable X10 with CSI ? 9 h. Once the terminal has answered a position question sent after that, we click again and then press a key. A CSI M report with three encoded bytes before the key is Supported, and the key with no report before it, after the successful control, is Unsupported. If the key does not arrive or the position question stays unanswered, there is no result. An unexpected SGR report alone gives no result. A library's own mouse encoder is checked; a library with no encoder is judged by a checked reply about the mode, or its own mode state beside an unknown mode. A library that itself reports the code as unhandled is Unsupported.",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "sequence": "ESC [ ? 9 h"
   },
@@ -1066,7 +1066,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "modern",
     "body": "Mode 1002 reports mouse button presses and releases, and movement while a button is held. Turn it off with <code>ESC [ ? 1002 l</code> before your program ends; otherwise it can stay on.",
-    "probe": "We confirm an ordinary click, enable button-event tracking with CSI ? 1002 h and drag while holding the button. An SGR motion report before release is Supported and a release without motion is Unsupported. An app that sends no target report after the control gives no result. A library's own encoder is checked, and a library with no encoder is Untestable. A library that itself reports the code as unhandled is Unsupported.",
+    "probe": "We confirm an ordinary click, enable button-event tracking with CSI ? 1002 h and drag while holding the button. An SGR motion report before release is Supported and a release without motion is Unsupported. An app that sends no target report after the control gives no result. A library's own encoder is checked; a library with no encoder is judged by a checked reply about the mode, or its own mode state beside an unknown mode. A library that itself reports the code as unhandled is Unsupported.",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "sequence": "ESC [ ? 1002 h"
   },

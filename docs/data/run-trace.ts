@@ -1004,6 +1004,12 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
     if (r.includes("only when the app takes the reports")) return "lib-app-takes-reports"
     if (r.includes("keeps no history of its own")) return "lib-no-history"
     if (r.includes("keeps no title stack")) return "lib-no-title-stack"
+    if (featureId === "modes.decsclm" && r.includes("drawn by the app")) return "lib-app-draws-scrolling"
+    if (featureId === "modes.application-keypad" && r.includes("never uses application keypad")) return "lib-unused-keypad"
+    if (featureId === "extensions.osc99-kitty-notify" && r.includes("answers the capability question in its place")) {
+      return "lib-adapter-answers-notify"
+    }
+    if (r.includes("fixed internal value that no app can read")) return "lib-private-echo-value"
     if (featureId === "device.term-features" || r.includes("spawns no application child")) return "lib-no-child-env"
     if (featureId === "device.xtwinops-14" || r.includes("no pixel dimensions")) return "lib-no-window-pixels"
     if (r.includes("has no font metrics") || r.includes("has no physical cell")) return "lib-no-font-metrics"

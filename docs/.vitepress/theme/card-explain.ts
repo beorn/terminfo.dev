@@ -2576,6 +2576,14 @@ function untestableCauseExplanation(
       return "The library doesn’t say whether it knows this command. An app can catch the command and handle it itself."
     case "lib-empty-keypad":
       return "The library does nothing with this command. Its source code leaves it to the app."
+    case "lib-app-draws-scrolling":
+      return "The app draws the scrolling; the library only stores the setting, so there’s no scrolling speed to measure."
+    case "lib-unused-keypad":
+      return "The headless package sends no keys, and xterm.js’s own key handling never uses application keypad mode."
+    case "lib-adapter-answers-notify":
+      return "The app shows notifications, not the library. Our adapter answered the capability question in its place and dropped real notifications."
+    case "lib-private-echo-value":
+      return "The library answers with an internal value that no app can read, and changing it has no effect."
     case "lib-no-default-color":
       return "The library has no theme colors until the app that uses it sets them."
     case "lib-no-viewport":
@@ -8909,7 +8917,12 @@ function questionThatSaysIt(
     if (steps[at]!.words.startsWith("Turn off") && asks(at - 1, question)) return at - 1
   }
   // The answer after the reset; a library that answers nothing before a color is set answers nothing again.
-  if (/after the reset rgb:|restored “rgb:|The original color is back/.test(said) && asks(at + 1, "Ask for the")) {
+  if (
+    /after the reset rgb:|restored “rgb:|The original color is back|It reports the (?:original|saved) color again/.test(
+      said,
+    ) &&
+    asks(at + 1, "Ask for the")
+  ) {
     return at + 1
   }
   if (/after the reset rgb:/.test(said) && asks(at + 1, "Ask for a palette color")) return at + 1
@@ -10094,7 +10107,19 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
       : undefined,
   "modes.altscreen-47": screenIsBack,
   "modes.application-cursor": modeOn,
-  "modes.application-keypad": (s) => (s.setMode === true && s.resetMode === false ? null : undefined),
+  "modes.application-keypad": (s) =>
+    s.key === "NumpadAdd" && typeof (s.withoutNumLockRule ?? s.application) === "string"
+      ? formatControlBytes(s.withoutNumLockRule ?? s.application)
+      : s.setMode === true && s.resetMode === false
+        ? onOff()
+        : undefined,
+  "modes.reverse-video": (s) =>
+    typeof s.prior?.setReply === "string" &&
+    /\x1b\[\?5;0\$y/.test(s.prior.setReply) &&
+    s.set === true &&
+    s.reset === false
+      ? "Answered “not recognized” (ESC [ ?5;0 $ y) to the mode question, though its own state turned on and off"
+      : undefined,
   "modes.auto-wrap": rows,
   "modes.bracketed-paste": modeOn,
   "modes.deccolm": (s) => `${s.initial.width} columns, then ${s.enabled.width}, then ${s.restored.width}`,
@@ -10196,7 +10221,10 @@ function librarySaysItInWords(
   state: unknown,
 ): CardModel {
   const { received } = model
-  if (kind !== "lib" || model.verdict?.tone !== "ok" || received?.value === undefined) return model
+  const alwaysRead = featureId === "modes.reverse-video" || featureId === "modes.application-keypad"
+  if (kind !== "lib" || model.verdict?.tone !== "ok" || !received || (received.value === undefined && !alwaysRead)) {
+    return model
+  }
   if (state === null || state === undefined) return model
   let said: string | null | undefined
   try {
@@ -10206,7 +10234,9 @@ function librarySaysItInWords(
     if (!(error instanceof TypeError)) throw error
   }
   // A bare field name says nothing: "Other key: “applicationCursor”", "Prior set reply empty / …".
-  if (said === undefined && /^(?:Other key: |Prior set reply )/.test(received.value)) said = null
+  if (said === undefined && received.value !== undefined && /^(?:Other key: |Prior set reply )/.test(received.value)) {
+    said = null
+  }
   if (said === undefined || /undefined|NaN|“”/.test(said ?? "")) return model
   const { value: _value, ...rest } = received
   if (said === null) return { ...model, received: rest }
@@ -10822,9 +10852,12 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       ...(judged.topLine !== undefined ? { topLine: words } : {}),
     }
   })()
+  // #34529 Piece 126 item 7: color resets and color stacks say "The original/saved color is back" only where a picture
+  // or cell readback showed it; where only the query reply was read, say "It reports the original/saved color again".
+  const colorWorded = colorResetReplySaysReports(pictureWorded, input)
   // #34529 Piece 119: XTGETTCAP asking for Ms (clipboard) never shows Kitty's TN (544e) example, and mux no-pass Expected matches Actual.
   const aligned = (() => {
-    let next = pictureWorded
+    let next = colorWorded
     if (
       input.featureId === "device.xtgettcap" &&
       next.expected?.code !== undefined &&
@@ -10857,6 +10890,70 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     reflowTellsItsTwoTries(noted, input.featureId, evidence, input.exchange?.events),
     input.exchange,
   )
+}
+
+const COLOR_RESET_REPLY_IDS = new Set([
+  "extensions.osc104-reset-palette",
+  "extensions.osc110-reset-fg",
+  "extensions.osc111-reset-bg",
+  "extensions.osc112-reset-cursor",
+  "extensions.osc113-reset-pointer-fg",
+  "extensions.osc114-reset-pointer-bg",
+  "extensions.osc117-reset-highlight-bg",
+  "extensions.osc119-reset-highlight-fg",
+])
+const COLOR_STACK_REPLY_IDS = new Set([
+  "extensions.osc30001-color-stack-push",
+  "extensions.osc30101-color-stack-pop",
+  "modes.xtpushcolors",
+  "modes.xtpopcolors",
+])
+
+/**
+ * #34529 Piece 126 item 7: "The original color is back" / "The saved color is back" belongs only to picture or cell
+ * readback runs; when only the color query reply was checked (`assertionType === "query_reply"`), the card says
+ * "It reports the original color again" / "It reports the saved color again".
+ */
+function colorResetReplySaysReports(model: CardModel, input: BuildCardInput): CardModel {
+  if (input.assertionType !== "query_reply" || !model.verdict) return model
+  const isReset = COLOR_RESET_REPLY_IDS.has(input.featureId)
+  const isStack = COLOR_STACK_REPLY_IDS.has(input.featureId)
+  if (!isReset && !isStack) return model
+  const pictureYes = isStack ? "The saved color is back" : "The original color is back"
+  const pictureNo = isStack ? "The saved color isn’t back" : "The original color isn’t back"
+  const reported = isStack ? "It reports the saved color again" : "It reports the original color again"
+  const notReported = isStack ? "It doesn’t report the saved color again" : "It doesn’t report the original color again"
+  if (model.verdict.tone === "ok") {
+    if (model.expected?.words !== pictureYes && model.received?.words !== pictureYes) return model
+    return {
+      ...model,
+      ...(model.expected ? { expected: { ...model.expected, words: reported } } : {}),
+      ...(model.received ? { received: { ...model.received, words: reported } } : {}),
+      verdict: { ...model.verdict, text: `${reported}.` },
+      closing: `${reported}.`,
+      ...(model.topLine !== undefined ? { topLine: reported } : {}),
+    }
+  }
+  if (model.verdict.tone === "no") {
+    const nextExpected =
+      model.expected?.words === pictureYes ? { ...model.expected, words: reported } : model.expected
+    const replaceReceived = model.received?.words === pictureNo
+    const nextReceived = replaceReceived ? { ...model.received!, words: notReported } : model.received
+    if (nextExpected === model.expected && !replaceReceived) return model
+    return {
+      ...model,
+      ...(nextExpected ? { expected: nextExpected } : {}),
+      ...(nextReceived ? { received: nextReceived } : {}),
+      ...(replaceReceived
+        ? {
+            verdict: { ...model.verdict, text: `${notReported}.` },
+            closing: `${notReported}.`,
+            ...(model.topLine !== undefined ? { topLine: notReported } : {}),
+          }
+        : {}),
+    }
+  }
+  return model
 }
 
 /** When a passing synchronized-output run measured a self-release timeout, keep it as a small note under Actual without altering the green sentence (#34529 Piece 111b). */

@@ -72,6 +72,14 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
       ids: ["extensions.osc52-read"],
       stands: "all but silence",
     },
+    {
+      // #34529 Piece 126 item 2: @xterm/headless sends no keys, and @xterm/xterm's own keyboard encoder
+      // (CoreBrowserTerminal.ts:1043 -> Keyboard.ts:38-40 evaluateKeyboardEvent) never reads applicationKeypad.
+      reason:
+        "Untestable: @xterm/headless sends no keys, and xterm.js's own key handling never uses application keypad mode.",
+      ids: ["modes.application-keypad"],
+      stands: "neither",
+    },
   ],
   "ghostty-native": [
     // stream_terminal.zig, Effects: functions of the app's, null by default; our adapter gives reply delivery and the
@@ -147,6 +155,24 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
       reason:
         "Untestable: Kitty's library asks a person before answering a clipboard read, and our adapter grants reads in the app's place.",
       ids: ["extensions.osc52-clipboard", "extensions.osc52-read"],
+      stands: "neither",
+    },
+    {
+      // #34529 Piece 126 item 3: Kitty's C Screen delegates OSC 99 to the desktop host; Termless bridge.py wires a
+      // synthetic DesktopIntegration(None) solely for p=? capability queries and drops every real notification.
+      reason:
+        "Untestable: Kitty's app shows notifications; our adapter answers the capability question in its place and drops real notifications.",
+      ids: ["extensions.osc99-kitty-notify"],
+      stands: "neither",
+    },
+  ],
+  vterm: [
+    {
+      // #34529 Piece 126 item 5: vterm 0.17.1 screen.ts:1758-1762 keeps locale, fontSize and fontWindowSize in private
+      // closure variables with no getters, callbacks, signals, or snapshot fields; setting them changes nothing.
+      reason:
+        "Untestable: vterm.js answers with a fixed internal value that no app can read, and setting it changes nothing.",
+      ids: ["extensions.osc701-locale", "extensions.osc7770-font-size", "extensions.osc7777-font-window-size"],
       stands: "neither",
     },
   ],

@@ -217,16 +217,74 @@ describe("device.xtgetxres six-name not-set rule (#34529 Piece 65)", () => {
     }
   })
 
-  test("preserves library standing Supported for vterm (which answers termName only)", () => {
+  test("library arm asks the same six names as terminals (never termName) and grades vterm-like all-not-set as Unsupported (#34529 Piece 126)", () => {
+    const asked: string[] = []
+    let cprCalls = 0
     const lib = xtgetxres.lib!({
+      backendName: "vterm",
       queryWithSentinelOutcome: (sequence: string, pattern: RegExp): TerminalQueryOutcome => {
+        if (sequence === "\x1b[6n") {
+          cprCalls += 1
+          const raw = `\x1b[1;${cprCalls}R${DA1}`
+          return { reason: "reply", raw, rawBase64: Buffer.from(raw).toString("base64"), match: raw.match(pattern) }
+        }
         const hex = sequence.slice(QUERY_PREFIX.length, -2)
         const name = Buffer.from(hex, "hex").toString("ascii")
+        asked.push(name)
+        // Even if the library answers termName, the probe never asks termName.
         const raw =
           (name === "termName" ? `\x1bP1+R${hex}=${toHex("vterm")}\x1b\\` : `\x1bP0+R${hex}\x1b\\`) + DA1
         return { reason: "reply", raw, rawBase64: Buffer.from(raw).toString("base64"), match: raw.match(pattern) }
       },
     } as unknown as LibProbeSource)
-    expect(lib.observation?.outcome).toBe("supported")
+    expect(asked).toEqual(EXPECTED_NAMES)
+    expect(asked).not.toContain("termName")
+    expect(cprCalls).toBe(6)
+    expect(lib.observation).toMatchObject({
+      outcome: "unsupported",
+      assertionType: "query_reply",
+      note: "The library answers the question, but says for every name that it isn't set.",
+    })
+  })
+
+  test("library arm grades Supported when a follow-up xterm resource returns status 1 (#34529 Piece 126)", () => {
+    const asked: string[] = []
+    const lib = xtgetxres.lib!({
+      backendName: "vterm",
+      queryWithSentinelOutcome: (sequence: string, pattern: RegExp): TerminalQueryOutcome => {
+        if (sequence === "\x1b[6n") {
+          const raw = `\x1b[1;1R${DA1}`
+          return { reason: "reply", raw, rawBase64: Buffer.from(raw).toString("base64"), match: raw.match(pattern) }
+        }
+        const hex = sequence.slice(QUERY_PREFIX.length, -2)
+        const name = Buffer.from(hex, "hex").toString("ascii")
+        asked.push(name)
+        const raw =
+          (name === "background" ? `\x1bP1+R${hex}=${toHex("rgb:0000/0000/0000")}\x1b\\` : `\x1bP0+R${hex}\x1b\\`) +
+          DA1
+        return { reason: "reply", raw, rawBase64: Buffer.from(raw).toString("base64"), match: raw.match(pattern) }
+      },
+    } as unknown as LibProbeSource)
+    expect(asked).toEqual(["saveLines", "background"])
+    expect(lib.observation).toMatchObject({ outcome: "supported", assertionType: "query_reply" })
+  })
+
+  test("library arm grades probe-invalid when the made-up resource returns status 1 (#34529 Piece 126)", () => {
+    const lib = xtgetxres.lib!({
+      backendName: "vterm",
+      queryWithSentinelOutcome: (sequence: string, pattern: RegExp): TerminalQueryOutcome => {
+        if (sequence === "\x1b[6n") {
+          const raw = `\x1b[1;1R${DA1}`
+          return { reason: "reply", raw, rawBase64: Buffer.from(raw).toString("base64"), match: raw.match(pattern) }
+        }
+        const hex = sequence.slice(QUERY_PREFIX.length, -2)
+        const name = Buffer.from(hex, "hex").toString("ascii")
+        const raw =
+          (name === "terminfoNoSuchXres" ? `\x1bP1+R${hex}=${toHex("bogus")}\x1b\\` : `\x1bP0+R${hex}\x1b\\`) + DA1
+        return { reason: "reply", raw, rawBase64: Buffer.from(raw).toString("base64"), match: raw.match(pattern) }
+      },
+    } as unknown as LibProbeSource)
+    expect(lib.observation?.outcome).toBe("inconclusive")
+    expect(lib.tests?.[0]?.status).toBe("probe-invalid")
   })
 })
