@@ -971,7 +971,7 @@
       "Escape arrives as its own code, not as a single byte"
     ],
     "lib": [
-      "The library answers that the Kitty keyboard protocol is on"
+      "Escape arrives as its own code, not as a single byte"
     ]
   },
   "extensions.kitty-graphics": {
@@ -1084,7 +1084,9 @@
       "The prompt marks are recorded"
     ],
     "mux": [
-      "Both rounds are recorded: at the prompt, typing, running, finished"
+      "Both rounds are recorded: at the prompt, typing, running, finished",
+      "Both rounds are recorded: at the prompt, running, finished",
+      "The prompt, the command, the output and the end are each marked"
     ]
   },
   "extensions.osc-633-vscode": {
@@ -1122,6 +1124,7 @@
       "Each of the two marks is stored where the cursor is"
     ],
     "mux": [
+      "The command is recorded as running",
       "Both commands are recorded as running",
       "When the pane gets narrower, the text after the mark stays"
     ]
@@ -1779,7 +1782,7 @@
       "Escape arrives as its own code, not as a single byte"
     ],
     "lib": [
-      "The library answers that flag 1 is on (tells Esc and Ctrl keys apart)"
+      "Escape arrives as its own code, not as a single byte"
     ]
   },
   "extensions.kitty-keyboard.report-events": {
@@ -1787,7 +1790,7 @@
       "The key press and its release both arrive"
     ],
     "lib": [
-      "The library answers that flag 2 is on (reports key press, repeat and release)"
+      "The key press and its release both arrive"
     ]
   },
   "extensions.kitty-keyboard.report-alternate": {
@@ -1795,29 +1798,29 @@
       "The key arrives together with its shifted form"
     ],
     "lib": [
-      "The library answers that flag 4 is on (reports the shifted key too)"
+      "The key arrives together with its shifted form"
     ]
   },
   "extensions.kitty-keyboard.report-all-keys": {
     "app": [
-      "a arrives as its own code"
+      "The letter “a” arrives as its own code"
     ],
     "lib": [
-      "The library answers that flag 8 is on (reports every key as a code)"
+      "The letter “a” arrives as its own code"
     ]
   },
   "extensions.kitty-keyboard.report-text": {
     "app": [
-      "a arrives together with its text"
+      "The letter “a” arrives together with its text"
     ],
     "lib": [
-      "The library answers that flag 16 is on (reports the typed text)"
+      "The letter “a” arrives together with its text"
     ]
   },
   "extensions.kitty-graphics.transmit": {
     "app": [
       "The terminal answers OK and gives the image an ID",
-      "The terminal answers that the image arrived"
+      "The image is on the screen"
     ],
     "lib": [
       "The library answers OK and gives the image an ID"
@@ -1885,7 +1888,8 @@
   },
   "extensions.osc12-cursor-color": {
     "app": [
-      "The terminal answers with the cursor color"
+      "The terminal answers with the cursor color",
+      "The cursor changes color"
     ],
     "lib": [
       "The library answers with the cursor color"

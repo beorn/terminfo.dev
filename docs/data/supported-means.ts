@@ -16,7 +16,6 @@ export const meansOf = (featureId: string, side: Side): readonly string[] =>
   side === "mux"
     ? (SUPPORTED_MEANS[featureId]?.mux ?? SUPPORTED_MEANS[featureId]?.app ?? [])
     : (SUPPORTED_MEANS[featureId]?.[side] ?? [])
-
 /**
  * Features graded from parts (DERIVED_FROM_PARTS) show their derived verdict rather than a single raw trace card,
  * so their page-level "Supported means" states what decides the derived grade (#45888 Piece 120 pt 5).

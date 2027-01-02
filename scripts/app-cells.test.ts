@@ -274,6 +274,30 @@ describe("joinContextCells", () => {
       expect(joined.cells[row]?.refused).toHaveLength(1)
     })
 
+    it.each(["supported", "unsupported"] as const)(
+      "Piece 121 4b: newer %s replaces older untestable of the same version, never the reverse or over Yes/No",
+      (grade) => {
+        const replaced = joinedWith(cell("untestable", { runId: "old-u" }), answer({ status: grade, runId: "new-m" }))
+        expect(replaced.cells[row]).toMatchObject({
+          status: grade,
+          from: [{ context: "other-0", status: grade, runId: "new-m" }],
+          refused: [],
+        })
+        // Never the other way round: newer untestable never replaces older Yes/No.
+        const reverse = joinedWith(cell(grade, { runId: "old-m" }), answer({ status: "untestable", runId: "new-u" }))
+        expect(reverse.cells[row]).toMatchObject({ status: grade, from: [{ runId: "old-m" }] })
+        // Newer untestable or open/conflicting tries leave older untestable standing.
+        const staysU = joinedWith(cell("untestable", { runId: "old-u" }), answer({ status: "untestable", runId: "new-u" }))
+        expect(staysU.cells[row]).toMatchObject({ status: "untestable", from: [{ runId: "old-u" }] })
+        const staysConflict = joinedWith(
+          cell("untestable", { runId: "old-u" }),
+          answer({ status: "supported", runId: "a" }),
+          answer({ status: "unsupported", runId: "b" }),
+        )
+        expect(staysConflict.cells[row]).toMatchObject({ status: "untestable", from: [{ runId: "old-u" }] })
+      },
+    )
+
     it.each([
       ["an older answer", [answer({ measuredAt: "2026-11-01T00:00:00.000Z" })]],
       ["another app version", [answer({ version: "1.1.0" })]],

@@ -484,7 +484,7 @@ export function proveRedCard(
     let from: RedCardReport["markFrom"] = at === undefined ? undefined : "reply"
     if (at === undefined && replyFamily) {
       const byReply = questionStepForActual(next, events)
-      const bySilence = byReply.length === 0 ? silentQuestionStep(next, events) : []
+      const bySilence = byReply.length === 0 && claimsNothing ? silentQuestionStep(next, events) : []
       at = (byReply.length > 0 ? byReply : bySilence)[0]
       from = at === undefined ? undefined : "reply"
     }

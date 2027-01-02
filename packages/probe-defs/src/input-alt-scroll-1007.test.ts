@@ -92,6 +92,52 @@ test("a library must accept the wheel and switch screens before its arrow bytes 
   expect(libraryWheel([control, null, null, null])).toBeUndefined()
   expect(libraryWheel([control, null, up, up])).toBeUndefined()
 })
+
+test("Piece 121 4a: DECRPM mode 1007 Ps 0 grades Unsupported, Ps 1/2 with agreeing getMode grades Supported, and 1 or 2 alone never becomes Supported", () => {
+  const probe = ALL_PROBES.find((row) => row.id === "modes.alt-scroll-1007")!.lib!
+  const runDecrpm = (
+    backendName: string,
+    replies: [string, string],
+    getModePair: [boolean | null, boolean | null],
+  ) => {
+    const base = inertLibProbeSource()
+    const queue = [...replies]
+    let afterSet = false
+    return probe({
+      ...base,
+      backendName,
+      capabilities: { ...base.capabilities, extensions: new Set(["mouse-encoding"]) },
+      feed: (text) => {
+        if (text.includes("\x1b[?1007h")) afterSet = true
+        if (text.includes("\x1b[?1007l")) afterSet = false
+      },
+      feedCapture: (text) => (text.includes("\x1b[?1007$p") ? (queue.shift() ?? "") : ""),
+      getMode: (mode) => (mode === "altScroll" ? (afterSet ? getModePair[0] : getModePair[1]) : null),
+      encodeMouse: () => null,
+    })
+  }
+  for (const backend of ["xterm", "kitty"]) {
+    const zero = runDecrpm(backend, ["\x1b[?1007;0$y", "\x1b[?1007;0$y"], [null, null])
+    expect(zero.observation?.outcome).toBe("unsupported")
+    expect(zero.observation?.assertionType).toBe("query_reply")
+  }
+  const oneTwo = runDecrpm("ghostty-native", ["\x1b[?1007;1$y", "\x1b[?1007;2$y"], [true, false])
+  expect(oneTwo.observation?.outcome).toBe("supported")
+  expect(oneTwo.observation?.assertionType).toBe("query_reply")
+
+  // An answer of 1 or 2 alone (or 1/2 without agreeing getMode) must never become Supported.
+  expect(runDecrpm("test", ["\x1b[?1007;1$y", "\x1b[?1007;1$y"], [true, false]).observation?.outcome).not.toBe(
+    "supported",
+  )
+  expect(runDecrpm("test", ["\x1b[?1007;1$y", ""], [true, false]).observation?.outcome).not.toBe("supported")
+  expect(runDecrpm("test", ["\x1b[?1007;2$y", "\x1b[?1007;2$y"], [false, false]).observation?.outcome).toBe(
+    "unsupported",
+  )
+  expect(runDecrpm("test", ["\x1b[?1007;2$y", ""], [null, null]).observation?.outcome).toBe("unsupported")
+  expect(runDecrpm("test", ["\x1b[?1007;1$y", "\x1b[?1007;2$y"], [null, null]).observation?.outcome).not.toBe(
+    "supported",
+  )
+})
 const report = (button: number, at = "40;12") => `\x1b[<${button};${at}M`
 
 /**

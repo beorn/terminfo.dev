@@ -260,15 +260,15 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       "extensions.kitty-keyboard.report-all-keys",
       JSON.stringify({ flags: 9, key: "a", control: "a", report: "a" }),
     )
-    expect(allKeys.expected).toEqual({ code: "ESC [ 97 u", words: "a arrives as its own code" })
-    expect(allKeys.received).toEqual(expect.objectContaining({ code: "a", words: "a arrives as plain a" }))
-    expect(allKeys.verdict).toEqual({ tone: "no", text: "a arrives as plain a." })
+    expect(allKeys.expected).toEqual({ code: "ESC [ 97 u", words: "The letter “a” arrives as its own code" })
+    expect(allKeys.received).toEqual(expect.objectContaining({ code: "a", words: "The letter “a” arrives as plain a" }))
+    expect(allKeys.verdict).toEqual({ tone: "no", text: "The letter “a” arrives as plain a." })
     const text = kittyKeyReportNamesItsDelivery(
       fail,
       "extensions.kitty-keyboard.report-text",
       JSON.stringify({ flags: 25, key: "a", control: "a", report: "a" }),
     )
-    expect(text.received?.words).toBe("a arrives as plain a, not as a key report")
+    expect(text.received?.words).toBe("The letter “a” arrives as plain a, not as a key report")
     expect(text.expected).toBe(fail.expected)
     const events = kittyKeyReportNamesItsDelivery(
       fail,
@@ -374,6 +374,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     )
     expect(said.expected).toEqual({ words: "The multiplexer passes the command on" })
     expect(said.received?.words).toBe("The multiplexer doesn’t pass the command on")
+    // #34529 Piece 119 point 4: every mux card whose Actual says it doesn't pass the command on expects passing on.
     expect(
       muxForwardingNamesItsFailure(
         card,
@@ -381,7 +382,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         ["The OSC 701 locale query did not reach it, but the title change sent after it did."],
         "mux",
       ).expected,
-    ).toEqual({ words: "The multiplexer answers with the locale" })
+    ).toEqual({ words: "The multiplexer passes the command on" })
   })
 
   it("#45920 F15: the Ctrl+A that never changes and the tab that never reached its stop", () => {
@@ -2598,7 +2599,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "term",
       '{"flags":25,"key":"a","control":"a","report":"a"}',
       '{"flags":9,"key":"a","control":"a","report":"a"}',
-      { expected: "a arrives together with its text" },
+      { expected: "The letter “a” arrives together with its text" },
     ],
     [
       "editing.decrqcra",
@@ -2669,7 +2670,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     }
     const text = "extensions.kitty-keyboard.report-text"
     const key = kittyKeyArrived(passed("ESC [ 97;;97 u"), text)
-    expect([key.expected?.words, key.received?.words]).toEqual(Array(2).fill("a arrives together with its text"))
+    expect([key.expected?.words, key.received?.words]).toEqual(Array(2).fill("The letter “a” arrives together with its text"))
     // The main test too: 16 cards said "The terminal answers …" above a key press.
     const ctrlI = kittyKeyArrived(passed("ESC [ 105;5 u"), "extensions.kitty-keyboard")
     expect(ctrlI.received?.words).toBe("Ctrl+I arrives as its own code, not as a tab")
@@ -2693,6 +2694,14 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "modes.altscreen-1047",
       "lib",
       '{"blankA":false,"blankB":false,"seedShown":true}',
+      '{"mark":"ALT-MARK","restoredA":"PRIMARY-A"}',
+      "The library stayed on the first screen",
+      0,
+    ],
+    [
+      "modes.altscreen-1047",
+      "lib",
+      '{"blankA":false,"blankB":false,"seedShown":false}',
       '{"mark":"ALT-MARK","restoredA":"PRIMARY-A"}',
       "The second screen isn\u2019t empty at first",
       0,
@@ -2739,7 +2748,11 @@ describe("card-explain #38777 — command under test, deciding values, library s
     const read = runSentence(card, test, kind, own)
     expect(read.received?.words).toBe(said)
     expect(read.expected?.words).toBe(
-      test === "modes.altscreen-1047" ? "The second screen is empty at first" : "What the test expects",
+      test === "modes.altscreen-1047"
+        ? own.includes('"seedShown":true')
+          ? "The library switches to an empty second screen"
+          : "The second screen is empty at first"
+        : "What the test expects",
     )
     expect(read.steps.findIndex((one) => one.result === "fail")).toBe(step)
     expect(runSentence(card, test, kind, other)).toBe(card)
@@ -3852,7 +3865,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(bare.received).toEqual({
         ownSentence: true,
         value:
-          "Compared pictures of the whole window at 37% and 73% progress, after clearing, and after a made-up command and a plain OSC 9 notice",
+          "At 37% and 73% the window looked different, 37% repeated the same way, clearing restored the window every time, and neither the made-up command nor the plain notice changed it",
         words: "The window looks different at 37% and 73%, and as before once it’s cleared",
       })
     })
@@ -5113,7 +5126,26 @@ describe("every measured card with steps knows the step its result stands under 
   it("shows a mark on at least one step of each Supported/Unsupported card that has steps", async () => {
     const { projection } = await loadCurrentResults(contentDir)
     const reviewed = compatibilitySubjects(projection, contentDir)
-    const published = publicResults(projection, reviewed, joinedAppCells(projection, reviewed, contentDir))
+    const joined = joinedAppCells(projection, reviewed, contentDir)
+    // Piece 121 point 4b (@cpo/term e26dcfc8): only these four Alacritty cells may move from older primary
+    // untestable to a newer context's Yes/No; a fifth one must fail loudly so it is reviewed first.
+    const untestableReplacedByNewer = [...joined.entries()]
+      .flatMap(([subjectKey, app]) =>
+        Object.entries(app.cells)
+          .filter(
+            ([, cell]) =>
+              cell.primary?.status === "untestable" && (cell.status === "supported" || cell.status === "unsupported"),
+          )
+          .map(([featureId]) => `${subjectKey}:${featureId}`),
+      )
+      .sort()
+    expect(untestableReplacedByNewer).toEqual([
+      "app-alacritty:extensions.osc113-reset-pointer-fg",
+      "app-alacritty:extensions.osc114-reset-pointer-bg",
+      "app-alacritty:extensions.osc117-reset-highlight-bg",
+      "app-alacritty:extensions.osc119-reset-highlight-fg",
+    ])
+    const published = publicResults(projection, reviewed, joined)
     const featuresJson = loadFeatures(contentDir)
     const allFeatureIds = new Set(publicFeatureIds(featuresJson))
     const runMetaByTraceUrl = new Map<string, { runId: string; subjectName: string; subjectKind?: string }>()

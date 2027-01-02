@@ -824,6 +824,9 @@ const ALLOWED_APP_LOG_PATTERNS: readonly RegExp[] = [
   /^\[PARSE ERROR\] (?:Ignoring|Unknown) OSC [A-Za-z0-9 _;:,=./-]{1,120}$/,
   /^WARN wezterm_term::terminalstate::performer > Unhandled OSC [A-Za-z0-9 _;:,=./-]{1,120}$/,
   /^warning\(io_handler\): [A-Za-z0-9 _()-]{1,120}$/,
+  /^\[DEBUG\] \[vte\] \[unhandled [a-z_]+\]: [A-Za-z0-9 _\[\]',.;:=-]{1,120}(?: at line \d+)?$/,
+  /^\[DEBUG\] \[vte\] \[unhandled osc_dispatch\]: \[\['6''3''3'\],\['P'\],\['C''w''d''=''\/''t''m''p'\],?\](?: at line \d+)?$/,
+  /^\[DEBUG\] \[vte\] \[unhandled osc_dispatch\]: \[\['7'\],\['f''i''l''e'':''\/''\/''l''o''c''a''l''h''o''s''t''\/''t''e''r''m''i''n''f''o''-''c''w''d'\],?\](?: at line \d+)?$/,
 ]
 const FORBIDDEN_APP_LOG_PATH = /(?:\/nix\/|\/home\/|\/Users\/|\/hh\/|\/var\/)/i
 
@@ -867,12 +870,14 @@ export function extractAppLogLine(
     for (const rawLine of targetPhase.appended.split(/\r?\n/)) {
       const cleaned = rawLine
         .trim()
-        .replace(/^\[\d+(?:\.\d+)?\]\s*/, "")
+        .replace(/^\[\d+(?:\.\d+)?s?\]\s*/, "")
         .replace(/^\d{2}:\d{2}:\d{2}\.\d+\s+/, "")
         .replace(/\s+/g, " ")
         .trim()
       if (!cleaned || cleaned.includes(sentinel) || cleaned.includes("7655") || cleaned.includes("7654")) continue
-      if (FORBIDDEN_APP_LOG_PATH.test(cleaned)) continue
+      const unquoted = cleaned.replaceAll("'", "")
+      if (unquoted.includes(sentinel) || unquoted.includes("7655") || unquoted.includes("7654")) continue
+      if (FORBIDDEN_APP_LOG_PATH.test(cleaned) || FORBIDDEN_APP_LOG_PATH.test(unquoted)) continue
       if (ALLOWED_APP_LOG_PATTERNS.some((pattern) => pattern.test(cleaned))) {
         candidates.push(cleaned)
       }
@@ -884,7 +889,7 @@ export function extractAppLogLine(
     }
     if (targetCode) {
       const codeRe = new RegExp(`\\b${targetCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`)
-      const hit = candidates.find((c) => codeRe.test(c))
+      const hit = candidates.find((c) => codeRe.test(c) || codeRe.test(c.replaceAll("'", "")))
       if (hit) return hit
     }
     return candidates[0]
@@ -957,12 +962,19 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   }
   if (r.includes("no mode query in this run got a decrpm reply")) return "no-decrqm-baseline"
   if (r.includes("macos asks the person before an app may show notifications")) return "macos-asks-first"
+  if (r.includes("asks before a program may read the clipboard")) return "clipboard-read-asks-user"
+  if (r.includes("this machine has no sound output")) return "no-sound-output"
   if (r.includes("warp reads this mark only in the shell's own prompt")) return "warp-prompt-mark-shell-only"
   if (r.includes("left the window, tab bar, title bar and dock icon unchanged")) return "progress-nowhere"
   if (r.includes("command-end mark") && r.includes("whole window with its title bar stayed unchanged")) {
     return "command-end-nowhere"
   }
-  if (r.includes("deccara produces no attribute change")) return "prereq-deccara-absent"
+  if (
+    r.includes("deccara produces no attribute change") ||
+    r.includes("deccara left the text unchanged with both extents")
+  ) {
+    return "prereq-deccara-absent"
+  }
   if (r.includes("kitty graphics transmit")) return "prereq-kitty-transmit-absent"
   if (featureId === "sgr.underline-color-reset" && r.includes("sgr 58 left the plain underline")) {
     return "prereq-color-setup-absent"
@@ -1061,6 +1073,9 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
     if (r.includes("application viewport") || r.includes("no user viewport")) return "lib-no-viewport"
     if (r.includes("hands the ") && r.includes(" to the app")) {
       return "lib-delegated-to-app"
+    }
+    if (r.includes("holds the output before it reaches this library")) {
+      return "lib-mux-holds-output"
     }
     if (r.includes("ghostty-wasm-api.patch") || r.includes("not supported in wasm context")) {
       return "lib-wasm-omits-reply"

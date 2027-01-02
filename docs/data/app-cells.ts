@@ -325,8 +325,18 @@ export function joinContextCells(
     const { joined, newer, refused } = joinedCells(primary, others, featureId, definition)
     const [anchor] = joined
     const own = mergedCell(joined)
-    const filled = own.status === "probe-todo" || own.status === "probe-invalid" ? mergedCell(newer) : own
-    const merged = isDecided(filled.status) ? filled : own
+    const filled =
+      own.status === "probe-todo" || own.status === "probe-invalid" || own.status === "untestable"
+        ? mergedCell(newer)
+        : own
+    const merged =
+      own.status === "untestable"
+        ? filled.status === "supported" || filled.status === "unsupported"
+          ? filled
+          : own
+        : isDecided(filled.status)
+          ? filled
+          : own
     const answered = new Set(merged === own ? [] : merged.from.map((grade) => grade.context))
     cells[featureId] = {
       ...merged,

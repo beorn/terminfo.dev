@@ -4416,15 +4416,13 @@ export function headlessDecrpmArm(
         const response = JSON.stringify(state)
         const setPs = decrpmPs(decrpmReplyPattern(modeNum).exec(setReply)?.[1])
         const resetPs = decrpmPs(decrpmReplyPattern(modeNum).exec(resetReply)?.[1])
-        if (modeNum === 2026 || modeNum === 1007) {
+        if (modeNum === 2026) {
           if (
-            modeNum === 2026 &&
-            (ctx.backendName === "alacritty" ||
-              ((ctx.backendName === "libvterm" || ctx.backendName === "wezterm") && (setPs !== 1 || resetPs !== 2)))
+            ctx.backendName === "alacritty" ||
+            ((ctx.backendName === "libvterm" || ctx.backendName === "wezterm") && (setPs !== 1 || resetPs !== 2))
           )
             return modeStateReadback(ctx, modeNum, key, state)
-          const facet = modeNum === 2026 ? "buffered output hold and release" : "wheel-to-cursor-key translation"
-          const note = `Mode ${modeNum} returned ${setPs ?? "no reply"} after set and ${resetPs ?? "no reply"} after reset. The ${facet} remains unmeasured.`
+          const note = `Mode ${modeNum} returned ${setPs ?? "no reply"} after set and ${resetPs ?? "no reply"} after reset. The buffered output hold and release remains unmeasured.`
           return setPs === 1 && resetPs === 2
             ? parserStateResult(
                 true,
