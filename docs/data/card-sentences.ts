@@ -1823,6 +1823,8 @@ export const FACT_ROWS: readonly FactRow[] = [
     id: "multiplexer-no-pass",
     facts: [{ path: "unknown", equals: "multiplexer" }],
     sentence: "The multiplexer doesn’t pass the command on",
+    expected: "The multiplexer passes the command on",
+    expectedWins: true,
   },
   {
     // "Doesn't know", "ignores" and "not yet" were three sentences for one result; the program's own words stand below.
@@ -1830,6 +1832,7 @@ export const FACT_ROWS: readonly FactRow[] = [
     facts: [{ path: "unknown", oneOf: ["terminal-unknown", "terminal-ignored"] }],
     sentence: "{name} doesn’t handle {osc}",
     expected: "{name} handles {osc}",
+    expectedWins: true,
   },
   {
     id: "log-not-implemented",

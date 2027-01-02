@@ -971,7 +971,7 @@
       "Escape arrives as its own code, not as a single byte"
     ],
     "lib": [
-      "The library answers that the Kitty keyboard protocol is on"
+      "Escape arrives as its own code, not as a single byte"
     ]
   },
   "extensions.kitty-graphics": {
@@ -1748,7 +1748,7 @@
       "Escape arrives as its own code, not as a single byte"
     ],
     "lib": [
-      "The library answers that flag 1 is on (tells Esc and Ctrl keys apart)"
+      "Escape arrives as its own code, not as a single byte"
     ]
   },
   "extensions.kitty-keyboard.report-events": {
@@ -1756,7 +1756,7 @@
       "The key press and its release both arrive"
     ],
     "lib": [
-      "The library answers that flag 2 is on (reports key press, repeat and release)"
+      "The key press and its release both arrive"
     ]
   },
   "extensions.kitty-keyboard.report-alternate": {
@@ -1764,7 +1764,7 @@
       "The key arrives together with its shifted form"
     ],
     "lib": [
-      "The library answers that flag 4 is on (reports the shifted key too)"
+      "The key arrives together with its shifted form"
     ]
   },
   "extensions.kitty-keyboard.report-all-keys": {
@@ -1772,7 +1772,7 @@
       "a arrives as its own code"
     ],
     "lib": [
-      "The library answers that flag 8 is on (reports every key as a code)"
+      "a arrives as its own code"
     ]
   },
   "extensions.kitty-keyboard.report-text": {
@@ -1780,13 +1780,13 @@
       "a arrives together with its text"
     ],
     "lib": [
-      "The library answers that flag 16 is on (reports the typed text)"
+      "a arrives together with its text"
     ]
   },
   "extensions.kitty-graphics.transmit": {
     "app": [
       "The terminal answers OK and gives the image an ID",
-      "The terminal answers that the image arrived"
+      "The image is on the screen"
     ],
     "lib": [
       "The library answers OK and gives the image an ID"
@@ -1854,7 +1854,8 @@
   },
   "extensions.osc12-cursor-color": {
     "app": [
-      "The terminal answers with the cursor color"
+      "The terminal answers with the cursor color",
+      "The cursor changes color"
     ],
     "lib": [
       "The library answers with the cursor color"

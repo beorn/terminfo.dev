@@ -368,6 +368,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     )
     expect(said.expected).toEqual({ words: "The multiplexer passes the command on" })
     expect(said.received?.words).toBe("The multiplexer doesn’t pass the command on")
+    // #34529 Piece 119 point 4: every mux card whose Actual says it doesn't pass the command on expects passing on.
     expect(
       muxForwardingNamesItsFailure(
         card,
@@ -375,7 +376,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         ["The OSC 701 locale query did not reach it, but the title change sent after it did."],
         "mux",
       ).expected,
-    ).toEqual({ words: "The multiplexer answers with the locale" })
+    ).toEqual({ words: "The multiplexer passes the command on" })
   })
 
   it("#45920 F15: the Ctrl+A that never changes and the tab that never reached its stop", () => {

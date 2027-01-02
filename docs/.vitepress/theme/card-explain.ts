@@ -4324,14 +4324,24 @@ function sentNumber(model: CardModel, featureId: string): string | undefined {
   return model.steps.map((step) => pattern.exec(step.fullCode ?? step.code ?? "")?.[1]).findLast(Boolean)
 }
 
-/** The OSC or CSI number a stored log line names ("Unknown OSC escape code: 113" -> "OSC 113"). */
-function logCommandName(model: CardModel): string | undefined {
+const APP_OWN_LOG_READ = /^Read the app['’]s own log of commands it does not handle\.?$/i
+const APP_OWN_LOG_LISTED = /^It listed ((?:OSC|CSI) [A-Za-z0-9;]+)\b/
+
+/** The command an app's own unhandled-command log listed, from trace evidence (works for any program, #34529 Piece 119). */
+function appLogListedCommand(evidence: readonly string[] | undefined): string | undefined {
+  if (!evidence?.some((line) => APP_OWN_LOG_READ.test(line.trim()))) return undefined
+  return evidence.map((line) => APP_OWN_LOG_LISTED.exec(line.trim())?.[1]).find(Boolean)
+}
+
+/** The OSC or CSI number a stored log line names ("Unknown OSC escape code: 113" -> "OSC 113"), falling back to trace evidence. */
+function logCommandName(model: CardModel, evidence?: readonly string[]): string | undefined {
   const text = model.received?.words ?? ""
   // A shell mark is one letter of its command: the log of one says nothing about the others.
   const osc = /\bOSC\b[^0-9]{0,30}(\d+)(?:[; ]([A-Z])(?![A-Za-z]))?/.exec(text)
   if (osc) return `OSC ${osc[1]}${osc[2] ? `;${osc[2]}` : ""}`
   const csi = /\bCSI\b[^0-9]{0,30}(\d+)/i.exec(text)
-  return csi ? `CSI ${csi[1]}` : undefined
+  if (csi) return `CSI ${csi[1]}`
+  return appLogListedCommand(evidence)
 }
 
 /** Widths in words, so the Actual sentence differs from "two columns wide" in the number alone. */
@@ -4371,6 +4381,7 @@ function failingFact(
   name: string,
   sent: string | undefined,
   read: string | undefined,
+  evidence?: readonly string[],
 ):
   | (Pick<FactRow, "id" | "expected" | "expectedWins" | "note" | "preferTestSentence"> & { readonly words: string })
   | undefined {
@@ -4378,7 +4389,8 @@ function failingFact(
   const subject = subjectKind === "lib" ? "lib" : subjectKind === "mux" ? "mux" : "app"
   // The two pages about a whole family of marks speak of the family, though the log names one mark.
   const family = /^extensions\.(?:semantic-prompts|osc-633-vscode)$/.test(featureId)
-  const command = family ? logCommandName(model)?.replace(/;[A-Z]$/, "") : logCommandName(model)
+  const rawCommand = logCommandName(model, evidence)
+  const command = family ? rawCommand?.replace(/;[A-Z]$/, "") : rawCommand
   const plain = MODE_PLAIN[featureId] ?? MODE_KNOWLEDGE[featureId]
   for (const row of FACT_ROWS) {
     if (row.kinds && (kind === undefined || !row.kinds.includes(kind))) continue
@@ -4576,6 +4588,7 @@ function applyTestSentences(
   declaredSequence: string | undefined,
   read?: string,
   older = false,
+  evidence?: readonly string[],
 ): CardModel {
   const side = subjectKind === "lib" ? "lib" : subjectKind === "mux" ? "mux" : "app"
   const table = (older ? OLDER_SENTENCE_ROWS : TEST_SENTENCES)[featureId]
@@ -4590,7 +4603,7 @@ function applyTestSentences(
   const fact =
     tone === "ok"
       ? undefined
-      : failingFact(model, kind, who, featureId, subjectKind, name, commandName(featureId, declaredSequence), read)
+      : failingFact(model, kind, who, featureId, subjectKind, name, commandName(featureId, declaredSequence), read, evidence)
   const logFact = fact?.id === "log-unhandled"
   const modeAnswered = fact?.id.startsWith("mode-") === true && !asked
   // Rule 18: both sides are whole sentences in the present, and the Actual changes only what differs.
@@ -4707,7 +4720,9 @@ function applyTestSentences(
   const received = !model.received
     ? undefined
     : model.received.isLog === true
-      ? { words: plain, ...logStrip(model.received.words, logCommandName(model), name) }
+      ? model.received.words.startsWith("Listed ")
+        ? { words: plain, codeNote: `From ${name}’s own log` }
+        : { words: plain, ...logStrip(model.received.words, logCommandName(model, evidence), name) }
       : { ...model.received, words: plain, ...(fact?.note ? { codeNote: fact.note } : {}) }
   return {
     ...withExpected,
@@ -4971,6 +4986,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
   } = input
 
   const recordText = [traceEvidence?.[0], traceEvidence?.[1], reason].filter(Boolean).join(" ")
+  const appLogCmd = appLogListedCommand(traceEvidence ?? exchange?.evidence)
   const unknownCommand: CardModel["unknownCommand"] =
     (subjectKind === "lib" || subjectKind === "mux") &&
     (typeof unhandledTarget(parserState)?.code === "string" ||
@@ -4982,7 +4998,8 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
           : "library"
       : /multiplexer[^.]{0,100}(?:did not|does not|didn[’']t|doesn[’']t)[^.]{0,60}(?:forward|pass)/i.test(recordText)
         ? "multiplexer"
-        : logLine && /unknown|unhandled|not (?:recognized|supported|handled|implemented)/i.test(logLine)
+        : (logLine && /unknown|unhandled|not (?:recognized|supported|handled|implemented)/i.test(logLine)) ||
+            appLogCmd !== undefined
           ? "terminal-unknown"
           : logLine && /ignor/i.test(logLine)
             ? "terminal-ignored"
@@ -5504,7 +5521,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
   // the command — and for those the screen decides the card as well.
   const screenGraded =
     assertionType === "screenshot" || assertionType === "visual" || SCREEN_GRADED_REPLY_FEATURES.has(featureId)
-  const isAppLog = Boolean(logLine)
+  const isAppLog = Boolean(logLine) || appLogCmd !== undefined
   const hasAppLogPlumbing = isAppLog || rawSteps.some((s) => /\x1b\](?:7654|7655);/.test(s.sequence))
   const isNonReplyStateProbe =
     assertionType === "clipboard" || assertionType === "notification" || assertionType === "buffer_state"
@@ -6172,7 +6189,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     shownSteps.push({
       num: 1,
       ...(sent ? trimCode(formatControlBytes(sent)) : { code: "", codeMuted: "not recorded" as const }),
-      words: "Send working folder (OSC 7) and read app state",
+      words: isAppLog ? "Send working folder (OSC 7)" : "Send working folder (OSC 7) and read app state",
     })
   } else if (shownSteps.length === 0 && declaredSequence) {
     const seqTrim = trimCode(formatControlBytes(declaredSequence))
@@ -6268,6 +6285,8 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
 
   if (isAppLog && logLine) {
     received = { words: logLine, isLog: true }
+  } else if (isAppLog && appLogCmd) {
+    received = { words: `Listed ${appLogCmd} as unhandled`, isLog: true }
   } else if (isReplyFamily && !screenGraded) {
     // With the command under test named, Received is the reply to the read that decides it; the other answers sit on
     // their own question rows. When the stored assertion names the read it compared, that reply wins over
@@ -7198,11 +7217,10 @@ export function muxForwardingNamesItsFailure(
   if (subjectKind !== "mux" || model.verdict?.tone !== "no" || !model.received) return model
   if (!(evidence ?? []).some((line) => MUX_NOT_FORWARDED.test(line))) return model
   const did = "The multiplexer doesn’t pass the command on"
-  // F12 (@cpo/term, repairs-1225-3): for a query the multiplexer could only ever forward, the Expected names the
-  // forwarding this run measured, not the answer the outer terminal would have given.
+  // #34529 Piece 119: whenever Actual says the multiplexer doesn't pass the command on, Expected asks whether it passes it on.
   const expects =
-    featureId !== undefined && MUX_QUERY_FORWARDED.has(featureId) && model.expected !== undefined
-      ? { expected: { ...model.expected, words: "The multiplexer passes the command on" } }
+    model.expected !== undefined
+      ? { expected: { words: "The multiplexer passes the command on" } }
       : {}
   return {
     ...model,
@@ -8475,21 +8493,36 @@ const KITTY_KEY_ARRIVED: Readonly<Record<string, string>> = {
   "extensions.kitty-keyboard.report-text": "a arrives together with its text",
 }
 
-export function kittyKeyArrived(model: CardModel, featureId: string): CardModel {
+export function kittyKeyArrived(
+  model: CardModel,
+  featureId: string,
+  subjectKind?: string,
+  assertionType?: string,
+  parserState?: unknown,
+): CardModel {
   const code = model.received?.code ?? ""
+  const ps =
+    parserState !== null && typeof parserState === "object" && !Array.isArray(parserState)
+      ? (parserState as { key?: unknown; report?: unknown })
+      : undefined
+  const libEncoded = subjectKind === "lib" && assertionType === "input_bytes"
+  const isEscape =
+    /^ESC \[ 27(?:;1)? u/.test(code) ||
+    (libEncoded && (ps?.key === "escape" || (typeof ps?.report === "string" && /^\x1b\[27(?:;1)?u/.test(ps.report))))
   // Since Dec 30 flag 1 is shown with Escape; older runs pressed Ctrl+I (#34529).
   const said =
-    /^ESC \[ 27(?:;1)? u/.test(code) && /keyboard(?:\.disambiguate)?$/.test(featureId)
+    isEscape && /keyboard(?:\.disambiguate)?$/.test(featureId)
       ? "Escape arrives as its own code, not as a single byte"
       : KITTY_KEY_ARRIVED[featureId]
   if (!said || model.verdict?.tone !== "ok" || !model.expected || !model.received) return model
-  if (!/^ESC \[ \d[\d:;]* u/.test(code)) return model
+  if (!libEncoded && !/^ESC \[ \d[\d:;]* u/.test(code)) return model
   return {
     ...model,
     expected: { ...model.expected, words: said },
     received: { ...model.received, words: said },
     verdict: { ...model.verdict, text: `${said}.` },
     closing: `${said}.`,
+    ...(model.topLine !== undefined ? { topLine: said } : {}),
   }
 }
 
@@ -10430,6 +10463,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       input.declaredSequence,
       input.captures?.textInvisible ? "text-invisible" : storedRead(input.featureId, input.parserState),
       fromOlderTest(input),
+      input.traceEvidence ?? input.exchange?.evidence,
     ),
     input.featureId,
   )
@@ -10509,7 +10543,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => onlyLongReportsPrint(m, input.featureId, input.exchange?.events),
     (m) => x10MouseShowsItsCommand(m, input.featureId, input.exchange?.events),
     (m) => modeStateNamesItsMode(m, input.featureId),
-    (m) => kittyKeyArrived(m, input.featureId),
+    (m) => kittyKeyArrived(m, input.featureId, input.subjectKind, input.assertionType, input.parserState),
     (m) => librarySaysItInWords(m, input.featureId, input.subjectKind, input.parserState),
     (m) => reverseWrapShowsTheWrap(m, input.featureId),
     (m) => reverseWrapMarksWhatDecided(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
@@ -10573,15 +10607,61 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     steps.reduce((m, step) => step(m), model),
     input,
   )
-  const judged = runSentence(
-    landed,
-    input.featureId,
-    input.subjectKind,
-    storedWords(input, joined),
-    storedChecks(input),
-  )
+  const judged =
+    landed.unknownCommand === "terminal-unknown" || landed.unknownCommand === "terminal-ignored"
+      ? landed
+      : runSentence(
+          landed,
+          input.featureId,
+          input.subjectKind,
+          storedWords(input, joined),
+          storedChecks(input),
+        )
+  // #34529 Piece 119: picture-decided cards (Warp kitty-graphics.transmit, conhost OSC 12) say what was seen, never "answers".
+  const pictureWorded = (() => {
+    if (input.assertionType !== "screenshot" || judged.verdict?.tone !== "ok" || !judged.expected || !judged.received) {
+      return judged
+    }
+    const words =
+      input.featureId === "extensions.kitty-graphics.transmit"
+        ? "The image is on the screen"
+        : input.featureId === "extensions.osc12-cursor-color"
+          ? "The cursor changes color"
+          : undefined
+    if (!words) return judged
+    return {
+      ...judged,
+      expected: { ...judged.expected, words },
+      received: { ...judged.received, words },
+      verdict: { ...judged.verdict, text: `${words}.` },
+      closing: `${words}.`,
+      ...(judged.topLine !== undefined ? { topLine: words } : {}),
+    }
+  })()
+  // #34529 Piece 119: XTGETTCAP asking for Ms (clipboard) never shows Kitty's TN (544e) example, and mux no-pass Expected matches Actual.
+  const aligned = (() => {
+    let next = pictureWorded
+    if (
+      input.featureId === "device.xtgettcap" &&
+      next.expected?.code !== undefined &&
+      /\bMs\b/.test(next.expected.words) &&
+      !/4d73/i.test(next.expected.code)
+    ) {
+      const { code: _c, fullCode: _fc, codeNote: _cn, differs: _d, ...plainExp } = next.expected
+      next = { ...next, expected: plainExp }
+    }
+    if (
+      input.subjectKind === "mux" &&
+      next.received?.words === "The multiplexer doesn’t pass the command on" &&
+      next.expected !== undefined &&
+      !/^The multiplexer passes .+ on$/.test(next.expected.words)
+    ) {
+      next = { ...next, expected: { words: "The multiplexer passes the command on" } }
+    }
+    return next
+  })()
   const named = theWidthIsReadAtTheSample(
-    expectedEndsLikeTheReply(stepsSayWhatTheyDo(dualScreenMouseSteps(judged, input), input.featureId, input.subjectKind)),
+    expectedEndsLikeTheReply(stepsSayWhatTheyDo(dualScreenMouseSteps(aligned, input), input.featureId, input.subjectKind)),
     input.featureId,
   )
   const clicked = linkClickCarriesTheMark(withoutUnmadeClick(named, storedChecks(input)), input.featureId)
