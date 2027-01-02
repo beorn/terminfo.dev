@@ -895,7 +895,8 @@
   },
   "scrollback.total-lines": {
     "app": [
-      "The scroll history grows by at least 10 lines"
+      "The scroll history grows by at least 10 lines",
+      "Older lines can be scrolled back into view"
     ],
     "lib": [
       "The scroll history grows by at least 10 lines"
@@ -2056,6 +2057,21 @@
       "It reports the saved color again"
     ]
   },
+  "extensions.osc7770-font-size": {
+    "lib": [
+      "The library answers with the font size"
+    ]
+  },
+  "extensions.osc7777-font-window-size": {
+    "lib": [
+      "The library answers with the font size"
+    ]
+  },
+  "extensions.osc701-locale": {
+    "lib": [
+      "The library answers with the locale"
+    ]
+  },
   "extensions.osc702-version": {
     "lib": [
       "The library answers with a version"
@@ -2092,6 +2108,9 @@
   "modes.decsclm": {
     "app": [
       "With mode 4 on, the text scrolls smoothly"
+    ],
+    "lib": [
+      "The library knows smooth scrolling (mode 4)"
     ]
   },
   "modes.decsscls": {

@@ -198,7 +198,7 @@ const METHODS_CORRECTED: Readonly<Record<string, string>> = {
   "modes.alt-scroll-1007":
     "In an app we check on the second screen that the wheel arrives as a mouse report. With mouse reports off, we turn the wheel with mode 1007 off, on and off again. Supported means arrow keys arrive only while the mode is on. The same answer all three times is Unsupported. In a library we check the mode's on and off replies, and 'not recognized' alongside a known mode is Unsupported.",
   "modes.application-keypad":
-    "We press or encode keypad + without NumLock under <code>ESC =</code> and again under <code>ESC ></code>, turning off mode 1035 first if set. Supported means <code>SS3 k</code>, or <code>SS3 l</code> in a library, then <code>+</code>. Unsupported means <code>+</code> both times. In a library with no key encoder, storing the mode on then off is Supported. Without readable state it is Untestable.",
+    "We press or encode keypad + without NumLock under <code>ESC =</code> and again under <code>ESC ></code>, turning off mode 1035 first if set. Supported means <code>SS3 k</code> or <code>SS3 l</code>, then <code>+</code>. Unsupported means <code>+</code> both times. In a library with no key encoder, storing the mode on then off is Supported. Without readable state it is Untestable.",
   "modes.color-scheme-reporting":
     "We turn on color scheme reports with mode 2031 and ask for its state. On macOS and Linux we switch between light and dark and watch for <code>CSI ? 997</code> reports; Ghostty needs both themes set. Elsewhere in an app, 'not recognized' with silence on <code>CSI ? 996 n</code> is Unsupported. In a library, on then off is Supported, and 'permanently off' is Unsupported.",
   "modes.utf8-mouse-1005":
@@ -245,9 +245,9 @@ const METHODS_CORRECTED: Readonly<Record<string, string>> = {
   "extensions.osc117-reset-highlight-bg": highlightResetMethod("background", 117),
   "extensions.osc119-reset-highlight-fg": highlightResetMethod("text", 119),
   "extensions.osc720-scroll-up":
-    "We fill the scrollback, send <code>OSC 720 ; 3 BEL</code> and check for upward movement against controls. A library with no viewport reader is Untestable.",
+    "We fill the scrollback, check that the view can scroll up and back down, then send <code>OSC 720 ; 3 BEL</code>. Supported means the view moves up into the history. Unsupported means it stays at the bottom after the scroll check worked. A library with no viewport reader is Untestable.",
   "extensions.osc5522-clipboard":
-    "We ask whether the terminal knows mode 5522 with <code>CSI ? 5522 $ p</code>. When it does, we write text through <code>OSC 5522</code> and read it back through <code>OSC 52</code> and <code>OSC 5522</code>. Supported means both return whole. Answering unknown or permanently off is Unsupported, except a library whose host app supplies no clipboard reader is Untestable. Without clipboard-read permission, a known mode gives no result.",
+    "We ask whether the terminal knows mode 5522 with <code>CSI ? 5522 $ p</code>. When it does, we write text through <code>OSC 5522</code> and read it back through <code>OSC 52</code> and <code>OSC 5522</code>. Supported means both return whole. Answering unknown is Unsupported, except a library whose host app supplies no clipboard reader is Untestable. Permanently off is Unsupported in a library, and in an app if a write stays silent too. Without clipboard-read permission, a known mode gives no result.",
   "extensions.osc777-notify":
     "We send a notification with <code>OSC 777</code> carrying a unique title and body. In an app we watch the desktop for it. In a library we read back what it stored. Unsupported needs a notification that did arrive on the same path. Some terminals keep a report of the commands they don't handle. There, Unsupported means the report names this command and a made-up one, and leaves out a command the terminal knows. A command missing from the report gives no result.",
   "extensions.osc3008-context":
@@ -255,7 +255,7 @@ const METHODS_CORRECTED: Readonly<Record<string, string>> = {
   "extensions.osc22-pointer":
     "We request a pointer shape with <code>OSC 22</code>, then read the reported shape or compare pictures of the pointer. Supported means the reading shows the requested change. An unchanged shape is Unsupported only after we checked that we can see a change. A multiplexer can also be measured by checking whether the command reached the terminal around it. Some terminals keep a report of the commands they don't handle. There, Unsupported means the report names this command and a made-up one, and leaves out a command the terminal knows. A command missing from the report gives no result.",
   "extensions.osc9-progress":
-    "In an app we set progress to 37%, 73% and 37% again, then clear it. Supported means distinct, repeatable pictures and a clean restore; in Windows Console, the taskbar button must change. Unsupported means the taskbar button never changes. In a library or tmux we read back the stored states. Wrong states after changes read back, or storing <code>OSC 9;4</code> as a plain <code>OSC 9</code> notification, is Unsupported.",
+    "In an app we set progress to 37%, 73% and 37% again, then clear it. Supported means distinct, repeatable pictures and a clean restore; in Windows Console, the taskbar button must change. Unsupported means the taskbar button or a checked progress bar never changes. In a library or tmux we read back the stored states. Wrong states after changes read back, or storing <code>OSC 9;4</code> as a plain <code>OSC 9</code> notification, is Unsupported.",
 }
 
 /** A catalogue entry with the name, the standards, the specification link and the method a reader sees. */

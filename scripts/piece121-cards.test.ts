@@ -280,7 +280,7 @@ describe("Piece 121 point 2: Supported means and Not tested (#1, #10, #19)", () 
   it("keeps OSC 0, semantic-prompts, and scrollback.total-lines accurate", () => {
     expect(NOT_TESTED["extensions.osc0-icon-title"]).toContain("macOS and Windows")
     expect(NOT_TESTED["extensions.semantic-prompts"]).toContain("in tmux")
-    expect(NOT_TESTED["scrollback.total-lines"]).toContain("Warp")
+    expect(NOT_TESTED["scrollback.total-lines"]).toBe("the total size of the history.")
     expect(meansOf("extensions.osc133-c", "mux")).toContain("The command is recorded as running")
     expect(meansOf("extensions.osc133-c", "app")).not.toContain("The command is recorded as running")
     expect(meansOf("extensions.semantic-prompts", "mux")).toContain(
