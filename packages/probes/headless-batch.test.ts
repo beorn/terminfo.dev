@@ -6636,7 +6636,10 @@ test.runIf(OWNED_LAYOUT)(
       }
       const noWay = ["modes.xtpushcolors", "modes.xtpopcolors", "editing.decsace"].includes(result.featureId)
       expect(result.status, result.featureId).toBe(noWay ? "untestable" : "unsupported")
-      if (noWay) {
+      if (result.featureId === "editing.decsace") {
+        // #34529 Piece 128 B9: editing.decsace keeps its true prereq-deccara-absent reason instead of lib-no-readback.
+        expect(result.reason).toContain("DECCARA left the text unchanged with both extents")
+      } else if (noWay) {
         expect(result.reason).toBe(
           "libvterm 0.3.3 drops CSI with intermediate # or * in on_csi before its public fallback, and has no other hook.",
         )
@@ -6702,13 +6705,14 @@ test.runIf(OWNED_LAYOUT).each([
     "sgr.bg.truecolor",
     "extensions.truecolor",
     "extensions.osc633-p",
+    // #34529 Piece 128 C7 & C8: vt100 and vt220 directly report ?1049l and 23m as unhandled.
+    "modes.alt-screen.exit",
+    "sgr.selective-reset.italic",
   ]
   const absences = [
     "erase.el-with-attrs",
     "device.xtwinops-22",
     "device.xtwinops-23",
-    "modes.alt-screen.exit",
-    "sgr.selective-reset.italic",
     "editing.decsace",
   ]
   const ids = [...negatives, ...absences]
@@ -6778,6 +6782,8 @@ test.runIf(OWNED_LAYOUT).each([
 })
 
 // @failure A reviewed public-field absence stays Open, leaks to another identity, or overrides a real positive cell.
+// (#34529 Piece 128 C5/C6: headless-kitty sgr.overline/sgr.hidden and libvterm sgr.overline now grade Unsupported via
+// bold-qualified DECRQSS m instead of falling back to SGR_ATTRIBUTE_READER_ABSENCE.)
 // @level l5
 // @consumer Registered SGR callbacks on exact real library identities; nullable-reader unit tests omit these declared causes.
 test.runIf(OWNED_LAYOUT).each([
@@ -6788,30 +6794,6 @@ test.runIf(OWNED_LAYOUT).each([
     id: "sgr.overline",
     field: "overline",
     reason: /alacritty_terminal 0\.26\.0.*no overline/,
-  },
-  {
-    name: "kitty",
-    create: createKittyBackend,
-    type: "python",
-    id: "sgr.overline",
-    field: "overline",
-    reason: /Kitty 0\.51\.1.*no overline/,
-  },
-  {
-    name: "kitty",
-    create: createKittyBackend,
-    type: "python",
-    id: "sgr.hidden",
-    field: "hidden",
-    reason: /Kitty 0\.51\.1.*no hidden/,
-  },
-  {
-    name: "libvterm",
-    create: resolveLibvterm,
-    type: "wasm",
-    id: "sgr.overline",
-    field: "overline",
-    reason: /libvterm 0\.3\.3.*no overline/,
   },
   {
     name: "ghostty",
@@ -6842,6 +6824,46 @@ test.runIf(OWNED_LAYOUT).each([
         expect(isDeclaredUntestable(unknown), JSON.stringify(unknown)).toBe(false)
         expect(unknown.observation?.outcome).not.toBe("unsupported")
       }
+      const measured = definition.lib!({
+        ...source,
+        getCell: (row, col) => ({ ...source.getCell(row, col), char: "X", [field]: true }),
+      })
+      expect(measured.observation, JSON.stringify(measured)).toMatchObject({ outcome: "supported" })
+    } finally {
+      value.destroy()
+    }
+  } finally {
+    vi.unstubAllEnvs()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+// @failure Piece 128 C5/C6: headless-kitty sgr.overline/sgr.hidden or libvterm sgr.overline fall back to
+// SGR_ATTRIBUTE_READER_ABSENCE instead of grading Unsupported through bold-qualified DECRQSS m.
+// @level l5
+// @consumer Registered SGR callbacks on exact real headless-kitty and libvterm identities.
+test.runIf(OWNED_LAYOUT).each([
+  { name: "kitty", create: createKittyBackend, type: "python", id: "sgr.overline", field: "overline" },
+  { name: "kitty", create: createKittyBackend, type: "python", id: "sgr.hidden", field: "hidden" },
+  { name: "libvterm", create: resolveLibvterm, type: "wasm", id: "sgr.overline", field: "overline" },
+] as const)("Piece 128 C5/C6 DECRQSS m readback: $name $id", async ({ name, create, type, id, field }) => {
+  const directory = mkdtempSync(join(tmpdir(), "terminfo-sgr-decrqss-"))
+  vi.stubEnv("KITTY_CONFIG_DIRECTORY", join(directory, "kitty"))
+  vi.stubEnv("XDG_CACHE_HOME", join(directory, "cache"))
+  try {
+    const value = await create()
+    try {
+      await value.init({ cols: 80, rows: 24 })
+      const identity = await headlessIdentity.headlessRuntimeIdentity(name, `@termless/${name}`, type)
+      identity.adapterSources = headlessIdentity.readAdapterSources(name, value)
+      const source = createLibProbeSource(value, undefined, identity, undefined)
+      const definition = registryDefinitions([id])[0]!
+      const result = definition.lib!(source)
+      expect(result.observation, JSON.stringify(result)).toMatchObject({
+        outcome: "unsupported",
+        assertionType: "query_reply",
+      })
+      expect(isDeclaredUntestable(result)).toBe(false)
       const measured = definition.lib!({
         ...source,
         getCell: (row, col) => ({ ...source.getCell(row, col), char: "X", [field]: true }),
@@ -6897,7 +6919,7 @@ test.runIf(OWNED_LAYOUT).each(["kitty", "wezterm"] as const)(
         featureId: id,
         status: "untestable",
         reason: expect.stringMatching(
-          engine === "kitty" ? /Kitty 0\.51\.1.*GUI.*no keypad/ : /WezTerm.*private.*no public.*keypad/,
+          engine === "kitty" ? /Kitty 0\.51\.1.*empty stubs.*DECKPAM\/DECKPNM/ : /WezTerm.*private.*no public.*keypad/,
         ),
       },
     ])

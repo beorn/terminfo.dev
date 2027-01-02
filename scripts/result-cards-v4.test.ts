@@ -4586,13 +4586,14 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       expectedText: /can turn keys into codes, but its function for that has no option for this mode/,
     },
     {
-      label: "Kitty's keypad mode, which only the app handles",
+      label: "Kitty's keypad mode, whose Screen handlers are empty stubs",
       featureId: "modes.application-keypad",
       subjectKind: "lib",
       rawReason:
         "Untestable (no way): Kitty 0.51.1 handles DECKPAM/DECKPNM only in the GUI; its public Screen has no keypad-state reader, and encode_key_for_tty has no keypad input.",
       expectedCause: "lib-empty-keypad",
-      expectedText: /^The library does nothing with this command\. Its source code leaves it to the app\.$/,
+      expectedText:
+        /^The library’s keypad handlers are empty and keep no state, and our test setup has no way to pass a keypad key to its key encoder\.$/,
     },
     {
       label: "library that keeps marks A, B and C but not D",

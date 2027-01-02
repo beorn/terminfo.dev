@@ -570,10 +570,14 @@ test.each(["extensions.osc30001-color-stack-push", "modes.deccolm", "extensions.
 )
 
 /** A console that answers no colour question and shows its cursor in the colour OSC 12 set. */
-function silentCursorConsole(reset: "works" | "ignored" | "third", takes: boolean | "goes away" = true) {
+function silentCursorConsole(
+  reset: "works" | "ignored" | "third",
+  takes: boolean | "goes away" = true,
+  initialColour = "default",
+) {
   let shown = true
   let cell = ""
-  let colour = "default"
+  let colour = initialColour
   const writes: string[] = []
   return {
     writes,
@@ -586,7 +590,7 @@ function silentCursorConsole(reset: "works" | "ignored" | "third", takes: boolea
         if (piece.startsWith("\x1b[?25")) shown = piece.endsWith("h")
         else if (asked && takes === "goes away") shown = false
         else if (asked) colour = takes ? asked : colour
-        else if (reset !== "ignored") colour = reset === "works" ? "default" : "third"
+        else if (reset !== "ignored") colour = reset === "works" ? initialColour : "third"
       }
     },
     witness: () => digest(`cursor:${shown ? colour : `hidden${cell}`}`),
@@ -600,10 +604,11 @@ async function runCursorRow(
   id = "extensions.osc112-reset-cursor",
   takes: boolean | "goes away" = true,
   later?: () => string,
+  initialColour = "default",
 ) {
   const read = ALL_PROBES.find((entry) => entry.id === id)?.term
   if (!read) throw new Error(`${id} has no term arm`)
-  const ctx = source({ ...silentCursorConsole(reset, takes), later } as never, "pixels", () => "\x1b[?62;22c")
+  const ctx = source({ ...silentCursorConsole(reset, takes, initialColour), later } as never, "pixels", () => "\x1b[?62;22c")
   const { capture, queryWithSentinelOutcome } = ctx
   return read(
     Object.assign(ctx, {
@@ -705,4 +710,109 @@ test.each([
   // Every picture may show the color this test sets, and no other test's picture may.
   expect(model.requests.every(({ otherBackground }) => String(otherBackground) === "18,52,86")).toBe(true)
   expect(refused).toEqual(reset ? [] : [expect.stringContaining("set the background color")])
+})
+
+// #34529 Piece 128 B4 (Warp OSC 104): when OSC 4 paints a distinct third ink colour (matching neither seed nor the SGR
+// 12 reference), colourOnlyMismatch returns outcome "unsupported" with "the target paints a third colour". That proves
+// OSC 4 changed the colour, so OSC 104 must NOT return NO_COLOUR_TO_RESET and instead must grade the reset.
+test.each([
+  ["works", true, true, "supported"],
+  ["ignored", true, false, "unsupported"],
+  ["set ignored (stays seed colour)", false, false, "untestable"],
+] as const)(
+  "Piece 128 B4: OSC 104 third-colour setup proceeds to grade reset (%s -> %s)",
+  async (_label, setWorks, resetWorks, expectedStatus) => {
+    const read = ALL_PROBES.find((entry) => entry.id === PALETTE_ROW)?.term
+    if (!read) throw new Error(`${PALETTE_ROW} has no term arm`)
+    const palette = new Map<number, string>()
+    let ink = "#585858"
+    let painted = "#585858"
+    let paints = 0
+    const coverage = new Uint8Array(64).fill(200)
+    const token =
+      /\x1b\]4;(\d+);(rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4})\x07|\x1b\]104(?:;\d+)?\x07|\x1b\[38;5;(\d+)m|\x1b\[0m|XX/g
+    const model = {
+      writes: [] as string[],
+      requests: [] as CaptureRequest[],
+      write(text: string) {
+        this.writes.push(text)
+        for (const [whole, entry, colour, sgrIndex] of text.matchAll(token)) {
+          if (entry !== undefined && colour !== undefined) {
+            if (setWorks) palette.set(Number(entry), colour === REFERENCE ? "#123456" : colour)
+          } else if (whole.startsWith("\x1b]104")) {
+            if (resetWorks) palette.delete(240)
+          } else if (sgrIndex !== undefined) {
+            const idx = Number(sgrIndex)
+            ink = idx === 12 ? "#c1e3fe" : (palette.get(idx) ?? "#585858")
+          } else if (whole === "\x1b[0m") {
+            ink = "#585858"
+          } else {
+            painted = ink
+          }
+        }
+        if (text.includes("XX")) paints += 1
+        if (/\x1b\[\d+;\d+H[ 0-9]$/.test(text)) paints += 1
+      },
+      witness: () => digest(`witness:${paints}`),
+      region: () => digest(`region:${painted}`),
+    }
+    const base = source(model, "pixels", () => "")
+    const baseCapture = base.capture!
+    const result = await read({
+      ...base,
+      capture: async (request: CaptureRequest) => {
+        const frame = await baseCapture(request)
+        const single =
+          request.cells !== undefined &&
+          request.cells.top === request.cells.bottom &&
+          request.cells.left === request.cells.right
+        return single
+          ? frame
+          : {
+              ...frame,
+              rendering: {
+                background: "#050505",
+                inkColour: painted,
+                inkCount: 116,
+                contrast: painted === "#c1e3fe" ? 249 : 81,
+                coverage,
+              },
+            }
+      },
+    })
+    if (expectedStatus === "untestable") {
+      expect(result.observation).toBeUndefined()
+      expect(result.tests).toEqual([expect.objectContaining({ id: "declared-untestable", status: "untestable" })])
+    } else {
+      expect(result.observation?.outcome).toBe(expectedStatus)
+      expect(result.tests).toEqual([expect.objectContaining({ id: "reset", status: expectedStatus })])
+      expect(result.note ?? "").not.toContain(NO_COLOUR_TO_RESET)
+    }
+  },
+)
+
+// #34529 Piece 128 B5 (conhost OSC 112): if the cursor already starts at #123456 from an earlier OSC 12 run,
+// sending rgb:12/34/56 matches the baseline; the probe must try fallback rgb:c0/40/20 before concluding no change.
+test.each([
+  ["works", "supported"],
+  ["ignored", "unsupported"],
+] as const)(
+  "Piece 128 B5: OSC 112 with cursor already at #123456 tries fallback #c04020 and grades reset (%s -> %s)",
+  async (reset, expectedOutcome) => {
+    const result = await runCursorRow(reset, false, "extensions.osc112-reset-cursor", true, undefined, "12/34/56")
+    expect(result.observation?.outcome).toBe(expectedOutcome)
+    expect(result.tests).toEqual([expect.objectContaining({ id: "reset", status: expectedOutcome })])
+  },
+)
+
+test("Piece 128 B5 negative guard: OSC 112 still declares Untestable when both #123456 and #c04020 leave cursor unchanged", async () => {
+  const result = await runCursorRow("works", false, "extensions.osc112-reset-cursor", false, undefined, "12/34/56")
+  expect(result.observation).toBeUndefined()
+  expect(result.tests).toEqual([
+    expect.objectContaining({
+      id: "declared-untestable",
+      status: "untestable",
+      reason: expect.stringContaining(NO_COLOUR_TO_RESET),
+    }),
+  ])
 })

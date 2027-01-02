@@ -337,9 +337,10 @@ describe("iTerm2 3.7.10 asks before a program may read the clipboard", () => {
   })
 })
 
-// @failure Warp v0.2026.12.09.08.19.stable_01 OSC 176/3008/666 reviewed declarations stay open, leak to other versions/OSes, or override a decided probe result.
+// @failure Warp v0.2026.12.09.08.19.stable_01 still declares OSC 176/3008/666 untestable instead of measuring them
+//   through WARP_DEBUG_LOG_PROBES, or drops its reviewed notification/prompt-mark declarations (#34529 Piece 128 B2).
 // @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
-describe("Warp v0.2026.12.09.08.19.stable_01 on macOS has no observable for OSC 176, 3008 or 666 (Piece 45 point 8)", () => {
+describe("Warp v0.2026.12.09.08.19.stable_01 on macOS measures OSC 176, 3008 and 666 via debug log (Piece 128 B2)", () => {
   const warp = {
     kind: "term" as const,
     id: "warp",
@@ -348,11 +349,10 @@ describe("Warp v0.2026.12.09.08.19.stable_01 on macOS has no observable for OSC 
   }
   const ids = ["extensions.osc176-app-id", "extensions.osc3008-context", "extensions.osc666-termprop"] as const
 
-  it("selects only the three reviewed no-way rows plus the two reviewed notification rows and three prompt-mark rows for this exact Warp build on macOS", () => {
+  it("selects only the two reviewed notification rows and three prompt-mark rows for this Warp build, leaving OSC 176/3008/666 open for debug-log measurement", () => {
     const selected = appSemanticDeclarations(warp)
     expect(Object.keys(selected).sort()).toEqual(
       [
-        ...ids,
         "extensions.notifications",
         "extensions.osc777-notify",
         "extensions.osc133-a",
@@ -360,17 +360,13 @@ describe("Warp v0.2026.12.09.08.19.stable_01 on macOS has no observable for OSC 
         "extensions.osc133-p",
       ].sort(),
     )
-    for (const id of ids) {
-      expect(selected[id]).toContain("Warp v0.2026.12.09.08.19.stable_01")
-      expect(selected[id]).toContain("727a73297312")
-      expect(selected[id]).toContain("warpctrl")
-    }
+    for (const id of ids) expect(selected[id]).toBeUndefined()
     expect(selected["extensions.osc440-audio"]).toBeUndefined()
     expect(appSemanticDeclarations({ ...warp, version: "v0.2026.11.18.08.17.stable_05" })).toEqual({})
     expect(appSemanticDeclarations({ ...warp, os: "linux" })).toEqual({})
   })
 
-  it.each(ids)("records %s as untestable through runProbeBatch when unresolved, and open on another build", async (id) => {
+  it.each(ids)("leaves %s open through runProbeBatch when no Warp debug-log reading is supplied", async (id) => {
     verifiedBatchFixture()
     const origWrite = process.stdout.write
     process.stdout.write = ((chunk: string | Uint8Array) => {
@@ -384,17 +380,7 @@ describe("Warp v0.2026.12.09.08.19.stable_01 on macOS has no observable for OSC 
         appDeclarations: appSemanticDeclarations(warp),
         ownedTerminal: geometryOwner(measured(30, 100)),
       })
-      const row = batch.results.find((result) => result.featureId === id)
-      expect(row).toMatchObject({ status: "untestable", reason: appSemanticDeclarations(warp)[id] })
-
-      const otherBuild = { ...warp, version: "v0.2026.12.10.00.00.stable_01" }
-      const otherBatch = await runProbeBatch({
-        ids: [id],
-        subject: otherBuild,
-        appDeclarations: appSemanticDeclarations(otherBuild),
-        ownedTerminal: geometryOwner(measured(30, 100)),
-      })
-      expect(otherBatch.results.find((result) => result.featureId === id)?.status).toBe("probe-todo")
+      expect(batch.results.find((result) => result.featureId === id)?.status).toBe("probe-todo")
     } finally {
       process.stdout.write = origWrite
     }
@@ -525,15 +511,17 @@ describe("cmux 0.65.2 on macOS drops OSC 176, 666, 633 E and 3008 silently (Piec
   })
 })
 
-// @failure Reviewed macOS notification-permission declarations miss approved wording, cover iTerm2 OSC 777, or touch VS Code/Cursor OSC 9.
-// @consumer appSemanticDeclarations (Piece 45 point 9b).
-describe("Reviewed macOS Notifications-permission declarations cover the exact five rows (Piece 45 point 9b)", () => {
+// @failure Reviewed macOS notification-permission declarations miss approved wording, cover iTerm2 OSC 777, omit iTerm2's default-off profile notifications, or touch VS Code/Cursor OSC 9.
+// @consumer appSemanticDeclarations (Piece 45 point 9b, Piece 128 B13).
+describe("Reviewed macOS Notifications-permission declarations cover the exact five rows (Piece 45 point 9b, Piece 128 B13)", () => {
   const approvedWording =
     "Untestable (no setup): macOS asks the person before an app may show notifications. Our test never presses Allow, so it can't see whether this command would show one."
+  const itermWording =
+    "Untestable (no setup): iTerm2 ships with profile notifications turned off by default, and macOS also asks the person before an app may show notifications. Our test uses default settings and never presses Allow."
 
   it("activates exactly the five reviewed rows and leaves iTerm2 OSC 777, VS Code OSC 9, and Cursor OSC 9 open", () => {
     const iterm = appSemanticDeclarations({ kind: "term", id: "iterm2", version: "3.7.10", os: "macos" })
-    expect(iterm["extensions.notifications"]).toBe(approvedWording)
+    expect(iterm["extensions.notifications"]).toBe(itermWording)
     expect(iterm["extensions.osc777-notify"]).toBeUndefined()
 
     for (const subject of [

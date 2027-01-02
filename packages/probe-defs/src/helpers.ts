@@ -2352,6 +2352,48 @@ export function sgrProbe(
       if (cell.char === "X") {
         const noObservable = noObservableWhen?.(cell)
         if (noObservable) {
+          // #34529 Piece 128 C5/C6: when a cell does not expose this attribute (e.g. libvterm overline, headless-kitty
+          // hidden/overline), try bold-qualified DECRQSS m BEFORE falling back to SGR_ATTRIBUTE_READER_ABSENCE.
+          if (readback && ctx.queryWithSentinelOutcome) {
+            const query = "\x1bP$qm\x1b\\"
+            const pattern = /\x1bP1\$r([0-9;:]*)m\x1b\\/
+            const readbackControlInput = "\x1b[0m\x1b[1m"
+            ctx.feed(readbackControlInput)
+            const controlReply = ctx.queryWithSentinelOutcome(query, pattern)
+            const controlParameters = controlReply.match?.[1]
+            if (
+              controlParameters !== undefined &&
+              sgrReadbackResult(id, "\x1b[1m", controlParameters.split(";"), { require: [1] }).observation?.outcome ===
+                "supported"
+            ) {
+              const readbackTargetInput = `\x1b[0m${sequence}`
+              ctx.feed(readbackTargetInput)
+              const targetReply = ctx.queryWithSentinelOutcome(query, pattern)
+              const targetParameters = targetReply.match?.[1]
+              if (targetParameters !== undefined) {
+                const evidence = {
+                  ...cell,
+                  input: { target: targetInput },
+                  sgrReadback: {
+                    controlInput: readbackControlInput,
+                    targetInput: readbackTargetInput,
+                    query,
+                    control: controlReply.raw,
+                    target: targetReply.raw,
+                  },
+                }
+                const result = evaluateSgrReadback(id, sequence, targetParameters.split(";"), readback, true)
+                if (reportsDecidedOutcome(result)) {
+                  const response = JSON.stringify(evidence)
+                  result.response = response
+                  if (result.assertions) {
+                    result.assertions = result.assertions.map((assertion) => ({ ...assertion, observed: response }))
+                  }
+                  return result
+                }
+              }
+            }
+          }
           const absence =
             SGR_ATTRIBUTE_READER_ABSENCE[
               `${ctx.backendName}:${ctx.runtimeIdentity?.engineVersion}:${id.slice("sgr.".length)}`
@@ -5863,6 +5905,7 @@ export function recordCollectionFailure(
 
 /** Only these own commands may use the existing measured-report criterion. */
 const UNHANDLED_MODE_COMMANDS: Readonly<Record<string, string>> = {
+  "modes.alt-screen.exit": "?1049l",
   "modes.decsclm": "?4h",
   "input.pixel-mouse": "?1016h",
   "input.urxvt-mouse": "?1015h",

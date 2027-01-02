@@ -5892,7 +5892,7 @@ describe("Piece 102: library 133;P, Kitty display off-by-default closing, and mo
     expect(buildRealCard(LIB_KITTY, "extensions.osc133-p").received?.words).toBe("The library doesn’t store the mark")
   })
 
-  it("#8 Kitty graphics display names the transmit setting on default WezTerm (lib) and vterm.js, never on Alacritty or non-default runs, with no row badge", () => {
+  it("#8 Kitty graphics display names the transmit setting on default WezTerm (lib), never on vterm.js (Piece 128 B11), Alacritty or non-default runs, with no row badge", () => {
     preloadStoredRuns([
       [LIB_WEZTERM, "extensions.kitty-graphics.display"],
       [LIB_VTERM, "extensions.kitty-graphics.display"],
@@ -5901,11 +5901,10 @@ describe("Piece 102: library 133;P, Kitty display off-by-default closing, and mo
     expect(buildRealCard(LIB_WEZTERM, "extensions.kitty-graphics.display").closing).toBe(
       "The library takes no Kitty images as delivered, so there was nothing to show. Its setting enable_kitty_graphics() = true turns them on.",
     )
-    expect(buildRealCard(LIB_VTERM, "extensions.kitty-graphics.display").closing).toBe(
-      "The library takes no Kitty images as delivered, so there was nothing to show. Its setting kittyGraphicsImages: true turns them on.",
-    )
-    // Negative guards: Alacritty has no off-by-default transmit entry; a non-default run must not claim default delivery.
+    // Negative guards: vterm.js kittyGraphicsImages only answers a=q (appMust draw images, Piece 128 B11);
+    // Alacritty has no off-by-default transmit entry; a non-default run must not claim default delivery.
     const fallback = "The library didn’t confirm our test image, so we couldn’t test showing or animating it."
+    expect(buildRealCard(LIB_VTERM, "extensions.kitty-graphics.display").closing).toBe(fallback)
     expect(buildRealCard(LIB_ALACRITTY, "extensions.kitty-graphics.display").closing).toBe(fallback)
     expect(
       buildRealCard(LIB_WEZTERM, "extensions.kitty-graphics.display", {

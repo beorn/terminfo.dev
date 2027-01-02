@@ -235,12 +235,16 @@ export function kittyTransmitSettingForDisplay(ask: {
   ) {
     return undefined
   }
-  return offByDefaultFor({
+  const entry = offByDefaultFor({
     page: ask.page,
     feature: "extensions.kitty-graphics.transmit",
     version: ask.version,
     os: ask.os ?? undefined,
-  })?.setting
+  })
+  // #34529 Piece 128 B11: a setting with appMust (e.g. vterm.js `kittyGraphicsImages: true`, which only answers `a=q`
+  // queries OK without storing or showing images) does not turn image display on.
+  if (!entry || entry.appMust) return undefined
+  return entry.setting
 }
 
 /** The part of the site's data the list is held against. */

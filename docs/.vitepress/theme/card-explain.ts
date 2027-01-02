@@ -2514,8 +2514,23 @@ function untestableCauseExplanation(
       return "Nothing changed in the window, the tab bar, the title bar or the Dock, and the terminal gives no answer. Our test has nowhere else to look."
     case "command-end-nowhere":
       return `Nothing changed in the window or its title bar after ${featureId === "extensions.osc633-d" ? "OSC 633;D" : "OSC 133;D"}, and the terminal gives no other way to see whether it stored the end of a command.`
+    case "iterm2-notifications-off-and-macos":
+      return "iTerm2 ships with notifications turned off in its default profile, and macOS also asks the person before an app may show them. Our test uses default settings and never presses Allow."
     case "macos-asks-first":
+      if (
+        featureId === "extensions.notifications" &&
+        subjectName &&
+        /^iterm2$/i.test(shortTerminalName(subjectName, subjectKind))
+      ) {
+        return "iTerm2 ships with notifications turned off in its default profile, and macOS also asks the person before an app may show them. Our test uses default settings and never presses Allow."
+      }
       return "macOS asks the person before an app may show notifications. Our test never presses Allow, so it can’t see whether one would arrive."
+    case "color-changed-third-frame":
+      return "The color did change, to a third shade that didn’t match either our baseline or our reference frame, so our older test stopped before checking the reset."
+    case "cursor-already-test-color":
+      return "The cursor already had our test color (#123456) from an earlier test before this test started, so setting the same color couldn’t show a change."
+    case "warp-parser-log-not-enabled":
+      return "This older run did not collect Warp’s parser debug log, which can check whether Warp handles this command."
     case "clipboard-read-asks-user": {
       const who = subjectName ? shortTerminalName(subjectName, subjectKind) : "The terminal"
       return `${who} asks before a program may read the clipboard, and our test can’t answer that question for the user.`
@@ -2575,7 +2590,11 @@ function untestableCauseExplanation(
     case "lib-no-sign":
       return "The library doesn’t say whether it knows this command. An app can catch the command and handle it itself."
     case "lib-empty-keypad":
-      return "The library does nothing with this command. Its source code leaves it to the app."
+      return "The library’s keypad handlers are empty and keep no state, and our test setup has no way to pass a keypad key to its key encoder."
+    case "lib-alt-screen-off":
+      return "The library ships with its alternate screen off, and this mode turns the wheel into arrow keys only there."
+    case "lib-progress-as-notification":
+      return "This older run didn’t check whether vterm.js stores OSC 9;4 as a plain notification instead of a progress bar."
     case "lib-app-draws-scrolling":
       return "The app draws the scrolling; the library only stores the setting, so there’s no scrolling speed to measure."
     case "lib-unused-keypad":

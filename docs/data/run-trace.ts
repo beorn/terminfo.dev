@@ -918,17 +918,61 @@ export function extractClipboardReadNonce(
   return undefined
 }
 
+function cursorBaselineIsTestColor(rawReply?: string): boolean {
+  if (!rawReply) return false
+  try {
+    const outer = JSON.parse(rawReply) as {
+      frames?: Array<{ label?: unknown; rendering?: { inkColour?: unknown; background?: unknown } }>
+      evidence?: { response?: unknown }
+    }
+    const inner =
+      typeof outer?.evidence?.response === "string"
+        ? (JSON.parse(outer.evidence.response) as {
+            frames?: Array<{ label?: unknown; rendering?: { inkColour?: unknown; background?: unknown } }>
+          })
+        : outer
+    const baseline = inner?.frames?.find(
+      (frame) =>
+        typeof frame?.label === "string" &&
+        (frame.label.includes("shown second") || frame.label.includes("shown first")),
+    )
+    const ink = typeof baseline?.rendering?.inkColour === "string" ? baseline.rendering.inkColour.toLowerCase() : ""
+    const bg = typeof baseline?.rendering?.background === "string" ? baseline.rendering.background.toLowerCase() : ""
+    return ink === "#123456" || bg === "#123456"
+  } catch {
+    return false
+  }
+}
+
 /**
  * Classify a stored Untestable result's private free-text reason into a closed, privacy-safe slug
  * so every Untestable card explains why it could not be tested automatically (Style 5, #38269).
+ * Optional `rawReply` lets stored color-reset recordings override misleading generic causes when the recording itself
+ * shows the color changed (B4 Warp OSC 104 third-colour frame; B5 conhost OSC 112 baseline already #123456).
  */
-export function classifyUntestableCause(featureId: string, subjectKind: string, rawReason?: string): string {
+export function classifyUntestableCause(
+  featureId: string,
+  subjectKind: string,
+  rawReason?: string,
+  rawReply?: string,
+): string {
   const r = (rawReason ?? "").toLowerCase()
   if (r.includes("permission")) return "permission"
   if (r.includes("policy-refused")) return "policy-refused"
   if (featureId === "extensions.osc555-flash") {
     return subjectKind === "lib" ? "lib-no-window-flash" : "brief-flash"
   }
+  if (
+    /^extensions\.osc1\d\d-reset-/.test(featureId) &&
+    rawReply?.includes("the target paints a third colour")
+  ) {
+    return "color-changed-third-frame"
+  }
+  if (featureId === "extensions.osc112-reset-cursor" && cursorBaselineIsTestColor(rawReply)) {
+    return "cursor-already-test-color"
+  }
+  if (r.includes("writes no default parser log")) return "warp-parser-log-not-enabled"
+  if (r.includes("profile notifications turned off")) return "iterm2-notifications-off-and-macos"
   if (r.includes("no permitted pointer route")) return "no-pointer-route"
   if (r.includes("real-surface input injection")) {
     if (featureId.includes("paste")) return "no-paste-injection"
@@ -988,6 +1032,7 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   if (
     r.includes("colour setup does not work") ||
     r.includes("color setup does not work") ||
+    r.includes("doesn't let programs change this color") ||
     r.includes("osc 10 set did not change") ||
     (r.includes("osc 12") && r.includes("unchanged"))
   ) {
@@ -1004,6 +1049,24 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
     if (r.includes("only when the app takes the reports")) return "lib-app-takes-reports"
     if (r.includes("keeps no history of its own")) return "lib-no-history"
     if (r.includes("keeps no title stack")) return "lib-no-title-stack"
+    if (featureId === "modes.alt-scroll-1007" && r.includes("alternate screen off")) return "lib-alt-screen-off"
+    if (
+      featureId === "editing.decsace" &&
+      (r.includes("dispatches no csi 2 * x") ||
+        r.includes("exposes no decsace extent state") ||
+        r.includes("drops csi with intermediate # or *"))
+    ) {
+      return "prereq-deccara-absent"
+    }
+    if (
+      featureId === "extensions.kitty-graphics.display" &&
+      (r.includes("strict dec vt100") || r.includes("sixel/kitty graphics deliberately absent"))
+    ) {
+      return "prereq-kitty-transmit-absent"
+    }
+    if (featureId === "extensions.osc9-progress" && r.includes("exposes getnotifications() and tapparser()")) {
+      return "lib-progress-as-notification"
+    }
     if (featureId === "modes.decsclm" && r.includes("drawn by the app")) return "lib-app-draws-scrolling"
     if (featureId === "modes.application-keypad" && r.includes("never uses application keypad")) return "lib-unused-keypad"
     if (featureId === "extensions.osc99-kitty-notify" && r.includes("answers the capability question in its place")) {
@@ -1050,7 +1113,9 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
       if (featureId === "extensions.clipboard-paste") {
         return r.includes("@xterm/headless") ? "lib-headless-package" : "lib-no-paste-encoder"
       }
-      if (r.includes("deckpam/deckpnm only in the gui")) return "lib-empty-keypad"
+      if (r.includes("deckpam/deckpnm only in the gui") || r.includes("empty stubs for deckpam/deckpnm")) {
+        return "lib-empty-keypad"
+      }
       if (r.includes("encode_key_for_tty has no") || r.includes("keyencodeoptions")) return "lib-key-encoder-no-mode"
       return "lib-no-key-encoder"
     }
@@ -1222,7 +1287,9 @@ function traceRecord(
       ? extractClipboardReadNonce(assertions, evidence.writes)
       : undefined
   const untestableCause =
-    result.status === "untestable" ? classifyUntestableCause(featureId, version.subject.kind, result.reason) : undefined
+    result.status === "untestable"
+      ? classifyUntestableCause(featureId, version.subject.kind, result.reason, rawReply)
+      : undefined
   const callback = storedRecord(raw.rawReplies, `${featureId}.callbackResponse`, where)
   const folderCommands = macFolderCommands(callback) ?? cmuxNotificationCommands(featureId, callback)
   const reportValue =

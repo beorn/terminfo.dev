@@ -2136,7 +2136,15 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
 
   { ...resetProbe("sgr.selective-reset.underline", "\x1b[1;4m", "\x1b[24m", ["underline"], ["bold"]), wallMs: 60_000 },
 
-  { ...resetProbe("sgr.selective-reset.italic", "\x1b[1;3m", "\x1b[23m", ["italic"], ["bold"]), wallMs: 60_000 },
+  // #34529 Piece 128 C8: vt100 and vt220 directly report SGR 23 as unhandled alongside handled SGR 1 and canary 12345m.
+  (() => {
+    const italicReset = resetProbe("sgr.selective-reset.italic", "\x1b[1;3m", "\x1b[23m", ["italic"], ["bold"])
+    return {
+      ...italicReset,
+      lib: withUnhandledSgrReport("sgr.selective-reset.italic", "\x1b[23m", italicReset.lib!),
+      wallMs: 60_000,
+    }
+  })(),
 
   { ...resetProbe("sgr.selective-reset.inverse", "\x1b[1;7m", "\x1b[27m", ["inverse"], ["bold"]), wallMs: 60_000 },
 

@@ -517,11 +517,12 @@ describe("H-4 exact host-effect declarations", () => {
     },
   )
 
-  // @failure NR-I's seven reviewed cells stay TODO or leak onto an unaudited engine.
+  // @failure NR-I's six reviewed OSC 633 cells stay TODO or leak onto an unaudited engine.
+  // (#34529 Piece 128 B7 removed editing.decsace from GHOSTTY_VT_110_D2_DECLARATIONS so editing.ts's
+  // prereq-deccara-absent stands instead of being clobbered into lib-no-readback.)
   // @level l1
-  // @consumer Registered library callbacks and the shipping finalizer; prior native cohorts omit these seven.
+  // @consumer Registered library callbacks and the shipping finalizer; prior native cohorts omit these six.
   test.each([
-    "editing.decsace",
     "extensions.osc633-a",
     "extensions.osc633-b",
     "extensions.osc633-c",
@@ -545,7 +546,7 @@ describe("H-4 exact host-effect declarations", () => {
         "Untestable (no way): the library offers no reading or input our test could use for this feature:",
       ),
     })
-    expect(fold(id, result).reason).toContain(id === "editing.decsace" ? "DECSACE" : "OSC 633")
+    expect(fold(id, result).reason).toContain("OSC 633")
     expect(result.observation).toBeUndefined()
     for (const runtimeIdentity of [
       undefined,
@@ -895,8 +896,8 @@ describe("H-4 exact host-effect declarations", () => {
   test.each([
     ["kitty", kittyIdentity, "input.kitty-click-events", /Window/],
     ["kitty", kittyF8c227b9Identity, "input.kitty-click-events", /Window/],
-    ["kitty", kittyIdentity, "modes.application-keypad", /DECKPAM\/DECKPNM only in the GUI/],
-    ["kitty", kittyF8c227b9Identity, "modes.application-keypad", /DECKPAM\/DECKPNM only in the GUI/],
+    ["kitty", kittyIdentity, "modes.application-keypad", /empty stubs for DECKPAM\/DECKPNM/],
+    ["kitty", kittyF8c227b9Identity, "modes.application-keypad", /empty stubs for DECKPAM\/DECKPNM/],
     ["ghostty-native", ghosttyIdentity, "input.kitty-click-events", /Surface/],
     ["ghostty-native", ghosttyR3Identity, "input.kitty-click-events", /Surface/],
     ["ghostty-native", ghosttyR372efIdentity, "input.kitty-click-events", /Surface/],
@@ -1459,48 +1460,10 @@ describe("audited OSC interface absence", () => {
           "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==",
       },
     }
+    // #34529 Piece 128 B10: vt100 and vt220 wire onResponse and grade kitty-graphics.transmit Unsupported, so
+    // kitty-graphics.display keeps its prereq-kitty-transmit-absent reason rather than a D2 no-reply-writer declaration.
     const subjects = [
       ["alacritty", d2Source(), /alacritty_terminal 0\.26\.0.*no public APC callback/i],
-      [
-        "vt100",
-        {
-          ...library("vt100"),
-          feedCapture: () => "",
-          getTitle: () => "",
-          runtimeIdentity: vtIdentity("vt100", "d0e3d3fe4e893b70bd3f7d95725b4e10c1f6d99d", "0.13.1"),
-        },
-        /vt100\.js exposes.*strict DEC VT100/i,
-      ],
-      [
-        "vt220",
-        {
-          ...library("vt220"),
-          feedCapture: () => "",
-          getTitle: () => "",
-          runtimeIdentity: vtIdentity("vt220", "5162719d063ab59d2905d588df3e127d38b110d1", "0.13.1"),
-        },
-        /vt220\.js exposes.*sixel\/Kitty graphics deliberately absent/i,
-      ],
-      [
-        "vt100",
-        {
-          ...library("vt100"),
-          feedCapture: () => "",
-          getTitle: () => "",
-          runtimeIdentity: vtIdentity("vt100", "12283b14668a92872f97bd8eecffe5307fc1cab8", "0.14.0"),
-        },
-        /vt100\.js exposes.*strict DEC VT100/i,
-      ],
-      [
-        "vt220",
-        {
-          ...library("vt220"),
-          feedCapture: () => "",
-          getTitle: () => "",
-          runtimeIdentity: vtIdentity("vt220", "4c490d55a36aea132819d38c09a305a765720ffb", "0.14.0"),
-        },
-        /vt220\.js exposes.*sixel\/Kitty graphics deliberately absent/i,
-      ],
       [
         "xterm",
         { ...library("xterm"), feedCapture: () => "", getTitle: () => "", runtimeIdentity: xterm },
@@ -2048,7 +2011,9 @@ test.each([
   ["vt220", "0.13.3", false],
   ["libvterm", "0.13.1", false],
 ] as const)("DEC declarations are exact %s/%s", (backendName, engineVersion, declared) => {
-  for (const id of ["modes.decsscls", "editing.decsace"]) {
+  // #34529 Piece 128 B9: editing.decsace keeps editing.ts's prereq-deccara-absent instead of a D2 lib-no-readback
+  // declaration; only modes.decsscls remains version-pinned here.
+  for (const id of ["modes.decsscls"]) {
     const definition = ALL_PROBES.find((entry) => entry.id === id)!
     let measured = false
     const ctx = {
@@ -2064,11 +2029,8 @@ test.each([
     } as unknown as LibProbeSource
     const result = definition.lib!(ctx)
     expect(isDeclaredUntestable(result)).toBe(declared)
-    // This DECSACE fixture has no measured frames; a version miss keeps that invalid criterion.
-    expect(fold(definition.id, result).status).toBe(
-      declared ? "untestable" : id === "editing.decsace" ? "probe-invalid" : "probe-todo",
-    )
-    if (declared && id === "modes.decsscls") {
+    expect(fold(definition.id, result).status).toBe(declared ? "untestable" : "probe-todo")
+    if (declared) {
       expect(result.tests?.[0]?.reason).toBe(
         `${backendName === "vt100" ? "VT100.js" : "VT220.js"} exposes no scroll-speed state or presentation-speed observer through its public Screen API.`,
       )

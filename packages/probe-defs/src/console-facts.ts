@@ -100,6 +100,10 @@ export const WARP_DEBUG_LOG_PROBES: readonly string[] = [
   "extensions.osc440-audio",
   "extensions.osc555-flash",
   "extensions.osc5522-clipboard",
+  // #34529 Piece 128 B2: Warp's osc_dispatch has no arm for 176, 3008, or 666 (hits _ => unhandled).
+  "extensions.osc176-app-id",
+  "extensions.osc3008-context",
+  "extensions.osc666-termprop",
 ]
 
 /**
