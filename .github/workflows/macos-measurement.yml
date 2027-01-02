@@ -706,7 +706,7 @@ jobs:
           export TERMINFO_CAPTURE_DIRECTORY="$OUT/artifacts"
           export TERMINFO_CAPTURE_RUN_ID="$CAPTURE_RUN_ID"
           # #30723: a LaunchServices launch (iTerm2, cmux, Terminal.app) runs this script with none of the job
-          # shell's environment, so the two variables the collector's `collector.inputAppGrant` line reports on are
+          # shell's environment, so the two variables the collector's collector.inputAppGrant line reports on are
           # written into the command here, expanding at generation time from this shell exactly like $OUT and
           # $CAPTURE_RUN_ID above. Nothing is hardcoded -- both are "" on an owned Mac, which then keeps that line
           # out of the log (@cpo/term runs L, M, N and O: the collector writes no Accessibility row on any route).
