@@ -63,7 +63,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.osc30001-color-stack-push": "colors other than the default text color.",
   "extensions.osc30101-color-stack-pop": "colors other than the default text color.",
   "extensions.osc4-palette":
-    "colors other than number 0 and, in an app, whether a new color is taken; the test for OSC 104 checks that.",
+    "colors other than number 0 and, where the first question is answered, whether a new color is taken; the test for OSC 104 checks that.",
   "extensions.osc5-special-color":
     "the styles other than bold and, where the question is answered, whether a new color is taken or shown.",
   "extensions.osc5522-clipboard": "several formats at once.",
@@ -99,7 +99,8 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "modes.application-cursor": MODE_IN_A_LIBRARY,
   "modes.auto-wrap": "in a library, auto-wrap turned off.",
   "modes.bracketed-paste": MODE_IN_A_LIBRARY,
-  "modes.color-scheme-reporting": "the reports themselves.",
+  "modes.color-scheme-reporting":
+    "the reports themselves in libraries and on Linux or Windows; on macOS we switch the system between light and dark and watch for them.",
   "modes.deccolm": "whether the screen is cleared.",
   "modes.decsclm": "whether text really scrolls smoothly in a library; there we only check that it knows the mode.",
   "modes.focus-tracking": MODE_IN_A_LIBRARY,

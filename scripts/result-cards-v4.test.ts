@@ -90,7 +90,9 @@ import {
   type CodeNeed,
   type CodeSize,
 } from "../docs/.vitepress/theme/code-fit.ts"
-import { publicFeatureIds } from "../docs/data/public-features.ts"
+import { publicCommand, publicFeatureIds } from "../docs/data/public-features.ts"
+import { NOT_TESTED } from "../docs/data/not-tested.ts"
+import { supportNote } from "../docs/data/row-note.ts"
 import { projectResults, readVerifiedArtifact } from "../docs/data/selected-results.ts"
 import { readStoredRunText } from "../packages/admin/corpus-placement.ts"
 import { readStored, storedRuns } from "../packages/admin/stored-files.ts"
@@ -102,7 +104,7 @@ import {
   type CurrentTraceDocument,
 } from "../docs/data/run-trace.ts"
 import { scanDist } from "./check-private-leak.ts"
-import { asListed, meansOf } from "../docs/data/supported-means.ts"
+import { asListed, meansOf, supportedMeans } from "../docs/data/supported-means.ts"
 import { decidedShare, subjectTooltip } from "../docs/data/measured-soon.ts"
 
 const root = join(import.meta.dirname, "..")
@@ -5171,7 +5173,7 @@ describe("every measured card with steps knows the step its result stands under 
         if (cell.status === "supported" && meta && shown.has(`${meta.runId}#${featureId}`)) {
           greenCards++
           const means = asListed(model.expected?.words || model.received?.words || "")
-          const side = meta.subjectKind === "lib" ? "lib" : "app"
+          const side = meta.subjectKind === "lib" ? "lib" : meta.subjectKind === "mux" ? "mux" : "app"
           if (!meansOf(featureId, side).includes(means)) unlisted.add(`${featureId} ${side}: ${means || "nothing"}`)
         }
         if (model.steps.length === 0) continue
@@ -5489,5 +5491,85 @@ describe("Piece 120 Point 6: compare summary cards share equal width on desktop 
     const mobile = md.slice(md.indexOf("@media (max-width: 640px)"))
     expect(mobile).toContain("flex: 0 0 auto")
     expect(mobile).toContain("width: 100%")
+  })
+})
+
+describe("Piece 120 Point 5: nine single-sentence fixes and no mux-only sentences under In an app (#45888)", () => {
+  it("documents Warp I=N/i=id, Kitty keyboard > 2 u, Alacritty OSC 12, Warp mouse 1000+1006, OSC 4, Mode 2031, OSC 52, glossary, and mux separation", () => {
+    const features = JSON.parse(readFileSync(join(process.cwd(), "content/features.json"), "utf8")) as Record<
+      string,
+      { body?: string }
+    >
+    const glossary = JSON.parse(readFileSync(join(process.cwd(), "content/glossary.json"), "utf8")) as Record<
+      string,
+      { link?: string }
+    >
+
+    // 1. kitty-graphics-transmit: Warp answers nothing to I=N; needs client-chosen i=id
+    expect(features["extensions.kitty-graphics.transmit"]?.body).toContain("Warp answers nothing to <code>I=N</code>")
+    expect(
+      supportNote({
+        run: { subject: { kind: "term", id: "warp" } },
+        featureId: "extensions.kitty-graphics.transmit",
+        status: "supported",
+        result: { status: "supported" },
+      }),
+    ).toBe("answers nothing to I=N; takes a client-chosen i=id instead")
+
+    // 2. kitty-keyboard-report-events: shows ESC [ > 2 u and explains 2 vs 3
+    expect(publicCommand("extensions.kitty-keyboard.report-events", "ESC [ > 3 u")).toBe("ESC [ > 2 u")
+    expect(features["extensions.kitty-keyboard.report-events"]?.body).toContain("ESC [ &gt; 2 u")
+    expect(features["extensions.kitty-keyboard.report-events"]?.body).toContain("ESC [ &gt; 3 u")
+
+    // 3. OSC 12, Alacritty: answers only after a program has set a color
+    expect(
+      supportNote({
+        run: { subject: { kind: "term", id: "alacritty" } },
+        featureId: "extensions.osc12-cursor-color",
+        status: "supported",
+        result: { status: "supported" },
+      }),
+    ).toBe("answers only after a program has set a color")
+
+    // 4. OSC 4: drops "in an app" from Not tested
+    expect(NOT_TESTED["extensions.osc4-palette"]).not.toContain("in an app")
+    expect(NOT_TESTED["extensions.osc4-palette"]).toContain("where the first question is answered")
+
+    // 5. Supported means: mux-only sentences never leak into "In an app:"
+    expect(supportedMeans("extensions.osc633-c")).not.toContain("Both commands are recorded as running")
+    expect(supportedMeans("extensions.osc633-d")).not.toContain("exit codes 17 and 23")
+    expect(supportedMeans("extensions.osc633-e")).not.toContain("Both command lines")
+    expect(supportedMeans("extensions.osc633-p")).not.toContain("the folder we sent is recorded")
+    expect(supportedMeans("extensions.osc133-d")).not.toContain("exit codes 17 and 23")
+    expect(supportedMeans("device.xtwinops-22")).not.toContain("pane titles")
+    expect(supportedMeans("device.xtwinops-23")).not.toContain("pane titles")
+    expect(supportedMeans("device.xtgettcap")).not.toContain("Ms (clipboard)")
+    expect(supportedMeans("extensions.osc9-progress")).not.toContain("In an app: The window looks different at 37% and 73%, and as before once it’s cleared, or the progress is stored")
+    expect(meansOf("extensions.osc633-d", "mux")).toContain(
+      "Both commands are recorded as finished, with exit codes 17 and 23",
+    )
+
+    // 6. Mode 2031: Not tested reflects that macOS tests live light/dark switching
+    expect(NOT_TESTED["modes.color-scheme-reporting"]).not.toBe("the reports themselves.")
+    expect(NOT_TESTED["modes.color-scheme-reporting"]).toContain("macOS")
+
+    // 7. OSC 52: Supported means names both write and read as what decides
+    const osc52Means = supportedMeans("extensions.osc52-clipboard")
+    expect(osc52Means).toContain("OSC 52 write")
+    expect(osc52Means).toContain("OSC 52 read")
+    expect(osc52Means).toContain("reading it back")
+
+    // 8. Glossary: "iTerm2 inline images" links to /extensions/iterm2-images
+    expect(glossary["iTerm2 inline images"]?.link).toBe("/extensions/iterm2-images")
+
+    // 9. Mouse mode 1000, Warp: reports only together with SGR mouse mode (1006)
+    expect(
+      supportNote({
+        run: { subject: { kind: "term", id: "warp" } },
+        featureId: "modes.mouse-tracking",
+        status: "supported",
+        result: { status: "supported" },
+      }),
+    ).toBe("reports only together with SGR mouse mode (1006)")
   })
 })

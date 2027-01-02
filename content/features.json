@@ -2509,7 +2509,7 @@
     "slug": "kitty-keyboard-report-events",
     "url": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement",
     "tags": ["kitty-extensions"],
-    "body": "With flag 2, the terminal also reports when a key repeats (2) and when it's released (3). Keys that arrive as plain text need flag 8 as well, and so do releases of Enter, Tab and Backspace.",
+    "body": "With flag 2, the terminal also reports when a key repeats (2) and when it's released (3). Send <code>ESC [ &gt; 2 u</code> for flag 2 alone, or <code>ESC [ &gt; 3 u</code> for flags 1 and 2 together. Keys that arrive as plain text need flag 8 as well, and so do releases of Enter, Tab and Backspace.",
     "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 3 u and ask again. A valid reply without flag 2 is Unsupported. A reply with flag 2 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then Ctrl+I followed by Enter, once before we enable the settings again and once after, and we read everything up to the Enter, which has no release report of its own under these settings. Ctrl+I as CSI 105;5u followed by its release is Supported: CSI 105;1:3u when Ctrl was let go first, CSI 105;5:3u when it was still held. Ctrl+I with no release after it is Unsupported. If the release comes without the setting too, if the keys do not arrive after it, or this run cannot press keys, there is no result. In a library we press the same keys through its own key encoder. A library that leaves this step to the app is Untestable. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
     "baseline": "rich",
     "sequence": "ESC [ > 3 u"
@@ -2553,7 +2553,7 @@
     "slug": "kitty-graphics-transmit",
     "url": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#transmitting-data",
     "tags": ["kitty-extensions"],
-    "body": "With <code>a=t</code>, a program sends an image to the terminal without showing it yet. It can give the image a number (<code>I=N</code>); the terminal answers with that number and an ID (<code>i=…</code>), with which the image is shown later.",
+    "body": "With <code>a=t</code>, a program sends an image to the terminal without showing it yet. It can give the image a number (<code>I=N</code>); the terminal answers with that number and an ID (<code>i=…</code>), with which the image is shown later. A program can also choose its own ID with <code>i=…</code> directly; Warp answers nothing to <code>I=N</code> and only shows the image with a client-chosen ID.",
     "probe": "Transmit one 1x1 raw-RGB pixel with <code>a=t,f=24</code> and a fresh image number. Verify the reply allocates an image ID and echoes that number; display behavior is not tested; this probe checks image-ID allocation only.",
     "baseline": "rich",
     "sequence": "ESC _ G a=t,f=24,s=1,v=1,t=d,I=N ; base64 ST → ESC _ G i=id,I=N ; OK ST"

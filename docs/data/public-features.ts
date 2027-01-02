@@ -102,6 +102,7 @@ const COMMANDS_CORRECTED: Readonly<Record<string, string>> = {
   "extensions.kitty-graphics.animation":
     "ESC _ G a=f,i=id,f=100,z=100 ; base64-PNG ST / ESC _ G a=a,i=id,r=1,z=100,s=3,v=1 ST",
   "extensions.kitty-graphics.unicode-placeholders": "ESC _ G a=T,U=1,i=42,f=100,c=2,r=2 ; base64-PNG ST",
+  "extensions.kitty-keyboard.report-events": "ESC [ > 2 u",
   "extensions.osc99-kitty-notify": "ESC ] 99 ; metadata ; text ST",
   "extensions.osc666-termprop": "ESC ] 666 ; key=value ST",
   "extensions.osc776-cell-size": "ESC ] 776 ; ? BEL",

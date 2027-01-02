@@ -990,21 +990,26 @@
   "extensions.osc8": {
     "app": [
       "The link is recorded under the text",
-      "The link opens when it’s clicked with Ctrl held",
       "The link opens when it’s clicked with Cmd held",
       "The link opens when it’s double-clicked with Cmd held"
     ],
     "lib": [
       "The link is recorded under the text"
+    ],
+    "mux": [
+      "The link opens when it’s clicked with Ctrl held",
+      "The link is recorded under the text"
     ]
   },
   "extensions.osc2-title": {
     "app": [
-      "The title is recorded",
-      "The pane takes each title we send"
+      "The title is recorded"
     ],
     "lib": [
       "The title is recorded"
+    ],
+    "mux": [
+      "The pane takes each title we send"
     ]
   },
   "extensions.osc0-icon-title": {
@@ -1073,16 +1078,20 @@
     "app": [
       "The prompt marks are recorded",
       "The command’s end and exit code are recorded",
-      "Both rounds are recorded: at the prompt, typing, running, finished",
       "The prompt, the command, the output and the end are each marked"
     ],
     "lib": [
       "The prompt marks are recorded"
+    ],
+    "mux": [
+      "Both rounds are recorded: at the prompt, typing, running, finished"
     ]
   },
   "extensions.osc-633-vscode": {
     "app": [
-      "The editor records exactly the command line we sent",
+      "The editor records exactly the command line we sent"
+    ],
+    "mux": [
       "Both rounds are recorded: at the prompt, typing, running, finished"
     ]
   },
@@ -1106,23 +1115,28 @@
   },
   "extensions.osc133-c": {
     "app": [
-      "The start of the output is marked",
-      "Both commands are recorded as running",
-      "When the pane gets narrower, the text after the mark stays"
+      "The start of the output is marked"
     ],
     "lib": [
       "The next letter is stored as output text",
       "Each of the two marks is stored where the cursor is"
+    ],
+    "mux": [
+      "Both commands are recorded as running",
+      "When the pane gets narrower, the text after the mark stays"
     ]
   },
   "extensions.osc133-d": {
     "app": [
       "The command ends with exit code 17, as we sent it",
-      "Both commands are recorded as finished, with exit codes 17 and 23",
       "The text after the mark no longer counts as input"
     ],
     "lib": [
       "Both ends are stored with their exit codes, 0 and then 17"
+    ],
+    "mux": [
+      "Both commands are recorded as finished, with exit codes 17 and 23",
+      "The command ends with exit code 17, as we sent it"
     ]
   },
   "extensions.osc133-p": {
@@ -1152,33 +1166,41 @@
   },
   "extensions.osc633-c": {
     "app": [
-      "The point where the command starts to run is marked",
-      "Both commands are recorded as running"
+      "The point where the command starts to run is marked"
     ],
     "lib": [
       "Each of the two marks is stored where the cursor is"
+    ],
+    "mux": [
+      "Both commands are recorded as running"
     ]
   },
   "extensions.osc633-d": {
     "app": [
       "The command ends with exit code 17, as we sent it",
-      "Both commands are recorded as finished, with exit codes 17 and 23",
       "The text after the mark no longer counts as input"
+    ],
+    "mux": [
+      "Both commands are recorded as finished, with exit codes 17 and 23"
     ]
   },
   "extensions.osc633-e": {
     "app": [
-      "The editor records exactly the command line we sent",
+      "The editor records exactly the command line we sent"
+    ],
+    "mux": [
       "Both command lines are recorded exactly as we sent them"
     ]
   },
   "extensions.osc633-p": {
     "app": [
-      "Both folders we sent are recorded, one after the other",
-      "The folder we sent is recorded"
+      "Both folders we sent are recorded, one after the other"
     ],
     "lib": [
       "Both folders we sent are recorded, one after the other"
+    ],
+    "mux": [
+      "The folder we sent is recorded"
     ]
   },
   "extensions.osc7577-silent": {
@@ -1518,11 +1540,14 @@
   },
   "device.xtgettcap": {
     "app": [
-      "The terminal answers with the capability’s value",
-      "The terminal answers with the value for Ms (clipboard)"
+      "The terminal answers with the capability’s value"
     ],
     "lib": [
       "The library answers with the capability’s value"
+    ],
+    "mux": [
+      "The terminal answers with the value for Ms (clipboard)",
+      "The terminal answers with the capability’s value"
     ]
   },
   "device.decrpm": {
@@ -1587,20 +1612,24 @@
   },
   "device.xtwinops-22": {
     "app": [
-      "Both saved titles come back, one in each round",
-      "Both saved pane titles come back, one in each round"
+      "Both saved titles come back, one in each round"
     ],
     "lib": [
       "The saved title is back"
+    ],
+    "mux": [
+      "Both saved pane titles come back, one in each round"
     ]
   },
   "device.xtwinops-23": {
     "app": [
-      "Both saved titles come back, one in each round",
-      "Both saved pane titles come back, one in each round"
+      "Both saved titles come back, one in each round"
     ],
     "lib": [
       "The saved title is back"
+    ],
+    "mux": [
+      "Both saved pane titles come back, one in each round"
     ]
   },
   "device.xtreportcolors": {
@@ -1650,10 +1679,12 @@
   },
   "extensions.osc9-progress": {
     "app": [
-      "The window looks different at 37% and 73%, and as before once it’s cleared",
-      "The progress is stored, and no progress once it’s cleared"
+      "The window looks different at 37% and 73%, and as before once it’s cleared"
     ],
     "lib": [
+      "The progress is stored, and no progress once it’s cleared"
+    ],
+    "mux": [
       "The progress is stored, and no progress once it’s cleared"
     ]
   },

@@ -757,7 +757,7 @@
   "iTerm2 inline images": {
     "expansion": "iTerm2 Inline Image Protocol",
     "description": "Protocol for displaying images inline in terminal output using base64-encoded data in OSC 1337 sequences.",
-    "link": "/extensions/osc1337-capabilities"
+    "link": "/extensions/iterm2-images"
   },
   "focus events": {
     "expansion": "Focus Reporting (Mode 1004)",
