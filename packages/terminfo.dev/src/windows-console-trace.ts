@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, win32 } from "node:path"
-import type { ParserTraceReading, TracedCommand } from "@terminfo/probe-defs"
+import { CONHOST_BARE_OSC_COMMANDS, type ParserTraceReading, type TracedCommand } from "@terminfo/probe-defs"
 
 const PARSER = "{c9ba2a84-d3ca-5e19-2bd6-776a0910cb9d}"
 const SESSION = "terminfo-console-parser"
@@ -114,10 +114,10 @@ export function parserTraceReading(look: ConsoleTraceLook, commands: readonly st
     unknown: traced(sequences, `7779;${known.nonce}`),
     commands: commands.map((body) => {
       const direct = traced(sequences, body)
-      if (!body.includes(";") && !direct.bel && !direct.st && bareSlots?.commands[body]) {
+      if (CONHOST_BARE_OSC_COMMANDS.includes(body) && bareSlots?.commands[body]) {
         const [start, end] = bareSlots.commands[body]!
         const trace = sliceBetweenFences(sequences, start, end)
-        if (trace !== undefined) return { body, trace }
+        return { ...direct, ...(trace !== undefined && { trace }) }
       }
       return direct
     }),
@@ -216,7 +216,7 @@ async function traceInto(folder: string, options: Parameters<typeof lookAtConsol
       title = await readTitle()
     }
     await send(both(`7779;${nonce}`))
-    if (options.commands.some((body) => !body.includes(";"))) {
+    if (options.commands.some((body) => CONHOST_BARE_OSC_COMMANDS.includes(body))) {
       let fenceIndex = 0
       const nextFenceBody = () => `7779;${nonce}-b${fenceIndex++}`
       const sendFencedBare = async (body: string): Promise<readonly [string, string]> => {
@@ -225,13 +225,14 @@ async function traceInto(folder: string, options: Parameters<typeof lookAtConsol
         await send(`\x1b]${start}\x07${both(body)}\x1b]${end}\x07`)
         return [start, end]
       }
-      // Classic conhost aborts bare-number OSCs (no `;`) without logging `]<code>`, emitting only the trailing `\`
-      // of `ESC \` as `StateMachine_Sequence_OK` (run 53335887097). Bracket a made-up bare number (`7779`) and each
-      // bare target with unique `;`-delimited fences so their exact traces can be compared when `lost === 0` (#34529).
+      // Classic conhost drops bare-number OSCs (no `;`) in `_EventOscParam` (v1.18–v1.20) before dispatch,
+      // emitting only the trailing `\` of `ESC \` as `StateMachine_Sequence_OK` (run 53335887097). Bracket a
+      // made-up bare number (`7779`) and only the fixed 4 rows (`CONHOST_BARE_OSC_COMMANDS`: 113, 114, 117, 119)
+      // with unique `;`-delimited fences; other bare commands (`111`, `555`) stay on direct `both(body)` (#34529).
       const control = await sendFencedBare("7779")
       const bareCommands: Record<string, readonly [string, string]> = {}
       for (const body of options.commands) {
-        if (!body.includes(";")) {
+        if (CONHOST_BARE_OSC_COMMANDS.includes(body)) {
           if (!bareCommands[body]) bareCommands[body] = await sendFencedBare(body)
         } else {
           await send(both(body))

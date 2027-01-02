@@ -40,7 +40,9 @@ export const TRACED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   // Kitty OSC 5522 MIME-list query (base64 "."): asks only for available MIME types, writes nothing to the clipboard.
   "extensions.osc5522-clipboard": ["5522;type=read;Lg=="],
   "extensions.osc111-reset-bg": ["111"],
-  // #34529 Piece 128 C4: classic conhost emits ETW StateMachine_Sequence_FAIL for unknown OSC 113/114/117/119.
+  // #34529 Piece 139: classic conhost drops bare-number OSCs (no `;`) in `_EventOscParam` (v1.18–v1.20)
+  // before dispatch, leaving only a single `StateMachine_Sequence_OK` `"\\"` entry from `ESC \`.
+  // Graded via the fixed 4-row bare-number rule (`CONHOST_BARE_OSC_COMMANDS`) against bare `OSC 7779` with `lost === 0`.
   "extensions.osc113-reset-pointer-fg": ["113"],
   "extensions.osc114-reset-pointer-bg": ["114"],
   "extensions.osc117-reset-highlight-bg": ["117"],
@@ -79,6 +81,12 @@ export const EDITOR_LOG_TRACED_PROBES: readonly string[] = [
   // #34529 Piece 129 C12: xterm.js logs Unknown CSI code for DECSACE (CSI 2 * x).
   "editing.decsace",
 ]
+
+/**
+ * The fixed 4 bare-number OSC commands graded on classic Windows conhost via the single-OK-backslash drop shape
+ * against a made-up bare `OSC 7779` (#34529 Piece 139). Other bare-number commands (`111`, `555`) are excluded.
+ */
+export const CONHOST_BARE_OSC_COMMANDS: readonly string[] = ["113", "114", "117", "119"]
 
 export const NOT_HANDLED = "The console itself reports this command as not handled."
 export const BARE_NUMBER_IGNORED = "The console ignores this command, exactly as it ignores a made-up number."
@@ -161,21 +169,16 @@ export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResu
   const subject = source ?? "the console"
   const record = source ? `${source}'s own log` : "the console's trace"
   const isCsi = (command: (typeof commands)[number]) => command.body.startsWith("CSI ")
-  const isBareTraceCommand = (command: (typeof commands)[number]) =>
-    !source && !isCsi(command) && !command.body.includes(";") && !command.bel && !command.st
-  const sameTrace = (
-    left: readonly { readonly handled: boolean; readonly text: string }[],
-    right: readonly { readonly handled: boolean; readonly text: string }[],
-  ) =>
-    left.length === right.length &&
-    left.every((entry, idx) => entry.handled === right[idx]!.handled && entry.text === right[idx]!.text)
+  const isConhostBareOsc = (body: string) => !source && CONHOST_BARE_OSC_COMMANDS.includes(body)
+  const isSingleBackslashOk = (
+    trace: readonly { readonly handled: boolean; readonly text: string }[] | undefined,
+  ): boolean => trace !== undefined && trace.length === 1 && trace[0]!.handled === true && trace[0]!.text === "\\"
   const matches = (command: (typeof commands)[number], verdict: "OK" | "FAIL") =>
     isCsi(command) ? command.csi === verdict : command.bel === verdict && command.st === verdict
   if (!matches(known, "OK") || !known.effect) {
     return open(`${record} doesn't show its known command ${known.body} as handled and in effect`)
   }
-  const hasStandardCommand = commands.length === 0 || commands.some((command) => !isBareTraceCommand(command))
-  if (hasStandardCommand && !matches(unknown, "FAIL")) {
+  if (!matches(unknown, "FAIL")) {
     return open(`${record} doesn't report a made-up command as not handled, so it can't decide this one`)
   }
   if (commands.length === 0) return open(`${subject} was sent no command of this row`)
@@ -187,7 +190,12 @@ export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResu
         return open(`${subject} handles ${command.body}, which doesn't show that it has an effect`)
       continue
     }
-    if (isBareTraceCommand(command)) {
+    if (isConhostBareOsc(command.body)) {
+      if (command.bel !== undefined || command.st !== undefined) {
+        return open(
+          `${record} reported OSC ${command.body} directly (${command.bel ?? "-"}/${command.st ?? "-"}), contradicting classic conhost's bare-number drop`,
+        )
+      }
       if (lost !== 0) {
         return open(
           lost === undefined
@@ -195,16 +203,19 @@ export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResu
             : `${record} lost ${lost} events, so bare-number OSC ${command.body} can't be decided`,
         )
       }
-      if (!bareControl || bareControl.trace.length === 0) {
+      if (!bareControl) {
         return open(`${record} lacks the made-up bare-number control OSC 7779`)
       }
-      if (!command.trace || command.trace.length === 0) {
+      if (!isSingleBackslashOk(bareControl.trace)) {
+        return open(
+          `${record} for the made-up bare-number control OSC ${bareControl.body} is not the single OK backslash entry`,
+        )
+      }
+      if (!command.trace) {
         return open(`${record} lacks OSC ${command.body}`)
       }
-      if (!sameTrace(command.trace, bareControl.trace)) {
-        return open(
-          `${record} for OSC ${command.body} does not match the made-up bare-number control OSC ${bareControl.body}`,
-        )
+      if (!isSingleBackslashOk(command.trace)) {
+        return open(`${record} for OSC ${command.body} is not the single OK backslash entry`)
       }
       usedBareTrace = true
       continue
@@ -231,7 +242,7 @@ export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResu
  */
 function traceShowedCommandHandled(reading: ParserTraceReading): boolean {
   if ("unavailable" in reading) return false
-  const { known, unknown, commands } = reading
+  const { source, known, unknown, commands } = reading
   const isCsi = (command: (typeof commands)[number]) => command.body.startsWith("CSI ")
   const matches = (command: (typeof commands)[number], verdict: "OK" | "FAIL") =>
     isCsi(command) ? command.csi === verdict : command.bel === verdict && command.st === verdict
@@ -240,6 +251,8 @@ function traceShowedCommandHandled(reading: ParserTraceReading): boolean {
   if (commands.length === 0) return false
   let sawHandled = false
   for (const command of commands) {
+    // For the fixed 4 bare-number OSCs on classic conhost, a direct OK line contradicts this console and stays Open.
+    if (!source && CONHOST_BARE_OSC_COMMANDS.includes(command.body)) return false
     if (matches(command, "OK")) {
       sawHandled = true
     } else if (!matches(command, "FAIL")) {

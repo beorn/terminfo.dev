@@ -369,6 +369,21 @@ as handled (and Windows then shows that title) and a made-up command as not hand
 whose effect the run saw stays open against such a report. A picture refused because its background isn't the
 calibrated one says nothing either way, so the trace decides that row too.
 
+For the four fixed bare-number reset rows (`OSC 113`, `114`, `117`, and `119` — `CONHOST_BARE_OSC_COMMANDS`, nowhere
+else; `111` and `555` stay on the direct `FAIL` rule above), the classic Windows console uses a second form of
+parser-trace evidence (#34529, `@cpo/term`). Microsoft's parser drops an OSC containing only a number before any
+command is looked up (`_EventOscParam` in `src/terminal/parser/stateMachine.cpp`, read at `v1.18.10301.0`,
+`v1.19.11213.0`, and `v1.20.11781.0`; from `v1.21.3231.0` on it dispatches), so BEL produces no event and `ESC \`
+leaves only a single `StateMachine_Sequence_OK` entry with text `"\\"` (observed on all four rows in run
+`53335887097`). Source alone gives no result; one of these four rows counts as Unsupported (`BARE_NUMBER_IGNORED`:
+`"The console ignores this command, exactly as it ignores a made-up number."`) only when ALL of the following hold in
+the same run: the title command (`OSC 2`) is logged as handled and Windows shows that title; the made-up
+`OSC 7779;<text>` is logged as not handled for both endings; `0` events are lost (`lost === 0`); neither a direct `OK`
+nor a direct `FAIL` line appeared for the command (which would contradict this console); and the made-up bare
+`OSC 7779` and the target command both leave exactly one entry between their unique `;`-delimited fences with
+`handled === true` and `text === "\\"`. Any loss, unknown loss, missing control, contradiction, missing entry, extra
+entry, or different entry leaves the row Open.
+
 On macOS, hosted VS Code and Cursor runs that include any of the log-traced OSC rows (`EDITOR_LOG_TRACED_PROBES`)
 pass `--log debug` (which only changes what the editor writes to its own `terminal.log` and counts as delivered) and
 use the same `gradeParserTrace` rules through [`editor-parser-log.ts`](../terminfo.dev/src/editor-parser-log.ts). Each

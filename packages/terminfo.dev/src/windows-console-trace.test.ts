@@ -331,7 +331,45 @@ test("Piece 139 C: real run 53335887097 conhost bare-number traces stay Open wit
     expect(graded.note, body).not.toBe(NOT_HANDLED)
   }
 
-  // 3. Negative gates: lost > 0, lost missing, title not handled, or target trace differs from bare 7779 -> all Open.
+  // 3. Negative gates: every contradiction, loss, missing control, wrong shape, or extra entry stays Open.
+  // Direct FAIL on 113 contradicts classic conhost's bare-number drop -> Open (both with lost === 0 and lost > 0).
+  const directFailSequences = [
+    ...tracedLook.sequences!,
+    { pid: 5340, handled: false, text: "]113\xbf" },
+    { pid: 5340, handled: false, text: "]113\xbf\\" },
+  ]
+  const directFailNoLoss = gradeParserTrace(
+    parserTraceReading({ ...tracedLook, lost: 0, sequences: directFailSequences }, ["113"]),
+  )
+  expect(directFailNoLoss.observation?.outcome).not.toBe("unsupported")
+  expect(directFailNoLoss.notTested?.noObservable).toContain("contradicting classic conhost")
+
+  const directFailWithLoss = gradeParserTrace(
+    parserTraceReading({ ...tracedLook, lost: 1, sequences: directFailSequences }, ["113"]),
+  )
+  expect(directFailWithLoss.observation?.outcome).not.toBe("unsupported")
+  expect(directFailWithLoss.notTested?.noObservable).toContain("contradicting classic conhost")
+
+  // Direct OK on 113 also contradicts classic conhost -> Open (and does not keep declared untestable).
+  const directOkReading = parserTraceReading(
+    {
+      ...tracedLook,
+      lost: 0,
+      sequences: [
+        ...tracedLook.sequences!,
+        { pid: 5340, handled: true, text: "]113\xbf" },
+        { pid: 5340, handled: true, text: "]113\xbf\\" },
+      ],
+    },
+    ["113"],
+  )
+  expect(gradeParserTrace(directOkReading).observation?.outcome).not.toBe("unsupported")
+  const directOkWrapped = await wrapped113.term!({
+    readParserTrace: async () => directOkReading,
+  } as unknown as TermProbeSource)
+  expect(isDeclaredUntestable(directOkWrapped)).toBe(false)
+
+  // Loss 1 and loss unknown -> Open.
   const lostOne = gradeParserTrace(parserTraceReading({ ...tracedLook, lost: 1 }, ["113"]))
   expect(lostOne.observation?.outcome).not.toBe("unsupported")
   expect(lostOne.notTested?.noObservable).toContain("lost 1 events")
@@ -340,19 +378,82 @@ test("Piece 139 C: real run 53335887097 conhost bare-number traces stay Open wit
   expect(lostMissing.observation?.outcome).not.toBe("unsupported")
   expect(lostMissing.notTested?.noObservable).toContain("lost-event count")
 
+  // Missing made-up 7779;<nonce> FAIL control -> Open.
+  const noUnknownSemis = gradeParserTrace(
+    parserTraceReading(
+      {
+        ...tracedLook,
+        sequences: tracedLook.sequences!.filter((seq) => !seq.text.startsWith(`]7779;${run53335887097Nonce}\xbf`)),
+      },
+      ["113"],
+    ),
+  )
+  expect(noUnknownSemis.observation?.outcome).not.toBe("unsupported")
+  expect(noUnknownSemis.notTested?.noObservable).toContain("made-up command")
+
+  // Title not in effect -> Open.
   const titleNoEffect = gradeParserTrace(
     parserTraceReading({ ...tracedLook, known: { ...tracedLook.known!, title: "other" } }, ["113"]),
   )
   expect(titleNoEffect.observation?.outcome).not.toBe("unsupported")
   expect(titleNoEffect.notTested?.noObservable).toContain("handled and in effect")
 
-  // Different trace in 113's slot (e.g. conhost logged `]113` handled instead of `\\`) -> Open.
+  // Two equal but different entries (both bare 7779 and 113 contain `[6n` instead of `\\`) -> Open.
+  const [ctrlStart, ctrlEnd] = tracedLook.bareSlots!.control
   const [start113, end113] = tracedLook.bareSlots!.commands["113"]!
-  const alteredSequences = tracedLook.sequences!.map((seq, idx, arr) =>
+  const bothEqualButWrong = tracedLook.sequences!.map((seq, idx, arr) => {
+    const inCtrl = idx > 0 && arr[idx - 1]!.text.startsWith(`]${ctrlStart}`) && arr[idx + 1]?.text.startsWith(`]${ctrlEnd}`)
+    const in113 = idx > 0 && arr[idx - 1]!.text.startsWith(`]${start113}`) && arr[idx + 1]?.text.startsWith(`]${end113}`)
+    return inCtrl || in113 ? { ...seq, text: "[6n" } : seq
+  })
+  const equalWrongGraded = gradeParserTrace(parserTraceReading({ ...tracedLook, sequences: bothEqualButWrong }, ["113"]))
+  expect(equalWrongGraded.observation?.outcome).not.toBe("unsupported")
+  expect(equalWrongGraded.notTested?.noObservable).toContain("single OK backslash entry")
+
+  // Extra entry inside 113's slot (`\\` plus `[6n`) -> Open.
+  const withExtraEntry = tracedLook.sequences!.flatMap((seq, idx, arr) =>
     idx > 0 && arr[idx - 1]!.text.startsWith(`]${start113}`) && arr[idx + 1]?.text.startsWith(`]${end113}`)
-      ? { ...seq, text: "]113\xbf" }
-      : seq,
+      ? [seq, { pid: 5340, handled: true, text: "[6n" }]
+      : [seq],
   )
-  const diffTrace = gradeParserTrace(parserTraceReading({ ...tracedLook, sequences: alteredSequences }, ["113"]))
-  expect(diffTrace.observation?.outcome).not.toBe("unsupported")
+  const extraGraded = gradeParserTrace(parserTraceReading({ ...tracedLook, sequences: withExtraEntry }, ["113"]))
+  expect(extraGraded.observation?.outcome).not.toBe("unsupported")
+  expect(extraGraded.notTested?.noObservable).toContain("single OK backslash entry")
+
+  // 4. Bare commands outside the fixed 4 (111 and 555) behave exactly as at 9ccc5a311f6:
+  // no bare 7779 control sent, no bareSlots recorded, standard direct FAIL/FAIL grades NOT_HANDLED.
+  const nonFourSent: string[] = []
+  const nonFourXml = [
+    '<Event><EventData><Data Name="EventsLost">0</Data></EventData></Event>',
+    event(5340, "StateMachine_Sequence_OK", `]2;terminfo-trace-n111&#191;`),
+    event(5340, "StateMachine_Sequence_OK", `]2;terminfo-trace-n111&#191;\\`),
+    event(5340, "StateMachine_Sequence_FAIL", `]7779;n111&#191;`),
+    event(5340, "StateMachine_Sequence_FAIL", `]7779;n111&#191;\\`),
+    event(5340, "StateMachine_Sequence_FAIL", `]111&#191;`),
+    event(5340, "StateMachine_Sequence_FAIL", `]111&#191;\\`),
+    event(5340, "StateMachine_Sequence_FAIL", `]555&#191;`),
+    event(5340, "StateMachine_Sequence_FAIL", `]555&#191;\\`),
+  ].join("")
+  const nonFourLook = await look({
+    nonce: "n111",
+    commands: ["111", "555"],
+    send: async (output) => {
+      nonFourSent.push(output)
+    },
+    readTitle: async () => "terminfo-trace-n111",
+    readXml: () => nonFourXml,
+  }).result
+  expect(nonFourSent.slice(0, 4)).toEqual([
+    "\x1b]2;terminfo-trace-n111\x07\x1b]2;terminfo-trace-n111\x1b\\",
+    "\x1b]7779;n111\x07\x1b]7779;n111\x1b\\",
+    "\x1b]111\x07\x1b]111\x1b\\",
+    "\x1b]555\x07\x1b]555\x1b\\",
+  ])
+  expect(nonFourSent.join("")).not.toContain("\x1b]7779\x07")
+  expect(nonFourLook.bareSlots).toBeUndefined()
+  for (const body of ["111", "555"] as const) {
+    const graded = gradeParserTrace(parserTraceReading(nonFourLook, [body]))
+    expect(graded.observation?.outcome, body).toBe("unsupported")
+    expect(graded.note, body).toBe(NOT_HANDLED)
+  }
 })
