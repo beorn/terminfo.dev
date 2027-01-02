@@ -73,7 +73,7 @@ describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
     )
 
     // Genuine NO_COLOUR_TO_RESET without third-colour note maps to prereq-color-setup-absent on apps,
-    // while mux rows keep their mux-specific cause (so Piece 127's Screen cause is never shadowed).
+    // while mux rows keep their mux-specific causes (Screen -> mux-screen-color-setup-blocked, other mux -> mux-or-outer-no-change).
     expect(classifyUntestableCause("extensions.osc104-reset-palette", "term", rawReason, "{}")).toBe(
       "prereq-color-setup-absent",
     )
@@ -82,6 +82,13 @@ describe("Piece 128 false-reason card fixes (B2, B4–B13)", () => {
         "extensions.osc104-reset-palette",
         "mux",
         `${rawReason}; unchanged effect could have stopped at screen or its outer terminal kitty`,
+      ),
+    ).toBe("mux-screen-color-setup-blocked")
+    expect(
+      classifyUntestableCause(
+        "extensions.osc104-reset-palette",
+        "mux",
+        `${rawReason}; unchanged effect could have stopped at tmux or its outer terminal kitty`,
       ),
     ).toBe("mux-or-outer-no-change")
   })
