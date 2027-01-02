@@ -215,8 +215,31 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 
   it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
-    expect(OFF_BY_DEFAULT.length).toBe(84)
+    expect(OFF_BY_DEFAULT.length).toBe(86)
     expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(16)
+    expect(
+      offByDefaultFor({
+        page: "cursor",
+        feature: "extensions.kitty-graphics.transmit",
+        version: "3.35.4",
+        os: "macos",
+      }),
+    ).toMatchObject({
+      note: "off by default",
+      setting: "terminal.integrated.enableImages = true",
+    })
+    expect(
+      offByDefaultFor({
+        page: "iterm2",
+        feature: "sgr.blink",
+        version: "3.7.10",
+        os: "macos",
+      }),
+    ).toMatchObject({
+      note: "off by default",
+      whoNamesIt: "iTerm2’s source code",
+      setting: 'Settings > Profiles > Text > "Allow blinking text" = on',
+    })
     for (const entry of OFF_BY_DEFAULT) {
       expect(entry.quote.trim().length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)
       expect(entry.url, `${entry.page} ${entry.feature}`).toMatch(/^https:\/\//u)

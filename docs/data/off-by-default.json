@@ -1145,6 +1145,23 @@
  {
   "page": "cursor",
   "program": "Grok Build (formerly Cursor)",
+  "feature": "extensions.kitty-graphics.transmit",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "3.35.4",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2027-01-02",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms. […] In 3.35.4's own workbench.desktop.main.js: \"terminal.integrated.enableImages\" … type:\"boolean\",default:!1",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default.",
+  "builtOn": "VS Code 1.150.0"
+ },
+ {
+  "page": "cursor",
+  "program": "Grok Build (formerly Cursor)",
   "feature": "extensions.sixel",
   "setting": "terminal.integrated.enableImages = true",
   "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
@@ -1320,6 +1337,21 @@
   "readOn": "2026-12-31",
   "quote": "When enabled and you have a font that supports ligatures (such as FiraCode) then text will be rendered with ligatures.",
   "withSetting": "2026-12-31"
+ },
+ {
+  "page": "iterm2",
+  "program": "iTerm2",
+  "feature": "sgr.blink",
+  "setting": "Settings > Profiles > Text > \"Allow blinking text\" = on",
+  "url": "https://raw.githubusercontent.com/gnachman/iTerm2/v3.7.10/sources/Settings/iTermProfilePreferences.m",
+  "versions": [
+   {
+    "version": "3.7.10",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2027-01-02",
+  "quote": "KEY_BLINK_ALLOWED: @\"Whether blinking text is allowed\", […] KEY_BLINK_ALLOWED: @NO,"
  },
  {
   "page": "ghostty",
