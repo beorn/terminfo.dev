@@ -115,7 +115,8 @@ function makeTextColourHarness(options: {
     const destabilize =
       options.unstableSetup2 === true &&
       !single &&
-      writes.some((w) => w.includes("rgb:c0/40/20")) &&
+      writes.some((w) => w.includes("rgb:12/34/56")) &&
+      (request.role === "control" || writes.some((w) => w.includes("rgb:c0/40/20"))) &&
       !writes.some((w) => w.includes("NEW"))
     const cellState =
       paintedCell === "12/34/56"

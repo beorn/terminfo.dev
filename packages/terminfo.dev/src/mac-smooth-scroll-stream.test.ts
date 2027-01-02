@@ -977,12 +977,13 @@ describe("macOS fast SCStream for modes.decsclm smooth scrolling (#34529 Piece 6
     expect(verdict.reason).toMatch(/did not reverse off\/on order/)
   })
 
+  // Real-clock waits sum to 2500 (rest) + 100 (blank) + 500 + 500 (before/after) + 6 * (150 + 350) = 6,600 ms.
   test("a run with the driver's own clock is graded: its replay reads the recorded times", async () => {
     const { batch } = await runMacSmoothBatch({ ownClock: true })
     const row = batch.results.find((e) => e.featureId === "modes.decsclm")!
     expect(row.reason ?? "").not.toContain("Incomplete")
     expect(row.status).not.toBe("probe-invalid")
-  })
+  }, 15_000)
 
   test("a helper that isn't known to be closed is named beside the error and a folder left behind", async () => {
     const { batch, storedPngs } = await runMacSmoothBatch({

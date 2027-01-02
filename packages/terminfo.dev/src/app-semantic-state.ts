@@ -2725,7 +2725,7 @@ export function beginMuxSgrCommandRead(input: {
 }) {
   try {
     const { subject, proof } = input
-    const env = process.env
+    const env = { ...process.env }
     const titlesForwarded = muxForwardsTitle(subject.id, subject.config)
     // #34529 Piece 131 (e): tmux forwards OSC 2 titles only when `set-titles on` is configured. In tmux's default
     // setup, reading the outer Kitty log would leave `extensions.kitty-graphics.transmit` open for missing title,

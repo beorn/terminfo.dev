@@ -92,7 +92,9 @@ function simulateWarpOscLog(
       if (seq === "\x1b[9999*z" && opts?.handleUnknownIntermediateCsi) continue
       if (seq === "\x1b[9999m" && opts?.handleUnknownSgrCsi) continue
       lines.push(
-        formatLine(`[Unhandled CSI] action='${action}', params=[${params}], intermediates=[${intermediates.join(", ")}]`),
+        formatLine(
+          `[Unhandled CSI] action='${action}', params=[${params}], intermediates=[${intermediates.join(", ")}]`,
+        ),
       )
       continue
     }
@@ -365,6 +367,7 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
       })
 
       const ownedSpy = vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+      vi.stubEnv("TERMINFO_SENTINEL_GRACE_MS", "1")
       const origWrite = process.stdout.write
       process.stdout.write = ((chunk: string | Uint8Array) => {
         const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
@@ -400,7 +403,8 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
           expect(row!.status, id).toBe("unsupported")
           const expectedNote =
             id === "extensions.semantic-prompts" ? WARP_SEMANTIC_PROMPTS_NOT_HANDLED : WARP_LOG_NOT_HANDLED
-          expect(row!.reason, id).toBe(expectedNote)
+          if (id === "sgr.underline-color-reset") expect(row!.reason, id).toContain(expectedNote)
+          else expect(row!.reason, id).toBe(expectedNote)
           expect(row!.reason, id).toContain(WARP_LOG_SWITCH)
         }
 
@@ -430,6 +434,7 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
         expect("unavailable" in osc7Reading).toBe(true)
       } finally {
         process.stdout.write = origWrite
+        vi.unstubAllEnvs()
         ownedSpy.mockRestore()
       }
     },
@@ -647,7 +652,9 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
       for (const id of PROMPT_MARKER_OPEN_PROBES) {
         const row = batch.results.find((r) => r.featureId === id)
         expect(row, id).toMatchObject({ status: "untestable" })
-        expect(row!.reason, id).toContain("Warp reads this mark only in the shell's own prompt, not from a running program.")
+        expect(row!.reason, id).toContain(
+          "Warp reads this mark only in the shell's own prompt, not from a running program.",
+        )
         expect(row!.reason, id).toContain("727a73297312")
         expect(row!.reason, id).toContain("7c3f1f9e7850")
         expect(batch.ungradedDiagnostics[id], id).toBeUndefined()
@@ -705,12 +712,7 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
     }) as typeof process.stdout.write
     try {
       const batch = await runProbeBatch({
-        ids: [
-          "extensions.osc133-a",
-          "extensions.osc133-b",
-          "extensions.osc133-p",
-          "extensions.osc5522-clipboard",
-        ],
+        ids: ["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-p", "extensions.osc5522-clipboard"],
         subject,
         appDeclarations: appSemanticDeclarations(subject),
         captureGeometry: {

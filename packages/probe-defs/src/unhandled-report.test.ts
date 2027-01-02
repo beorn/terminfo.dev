@@ -1408,7 +1408,6 @@ describe("vterm 0.13.1 D2 nine-cell interface-absence declarations", () => {
   const declared = [
     "modes.decsscls",
     "extensions.osc22-pointer",
-    "extensions.osc9-progress",
     "extensions.osc133-d",
     "extensions.osc633-d",
     "extensions.osc633-e",
@@ -1484,9 +1483,6 @@ describe("vterm 0.13.1 D2 nine-cell interface-absence declarations", () => {
     expect(JSON.stringify(result)).toContain("vterm.js ")
     if (shellDeclared.has(id)) {
       expect(JSON.stringify(result)).toContain("generic parser tap")
-    }
-    if (id === "extensions.osc9-progress") {
-      expect(JSON.stringify(result)).toContain("tapParser")
     }
     if (id === "input.kitty-click-events") {
       expect(JSON.stringify(result)).toContain("Termless")

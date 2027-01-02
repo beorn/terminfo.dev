@@ -3958,17 +3958,22 @@ test("separates mode readback from headless OS-input review without fabricating 
   })
   const batch = await collectBatch(async () => silentXterm(), "xtermjs", definitions)
   expect(batch.results).toHaveLength(ids.length)
+  // #34529 Piece 128 B6: modes.alt-scroll-1007 grades Unsupported on DECRPM Ps=0 (with mode 1 DECRPM control).
   expect(batch.observations).toMatchObject([
+    { featureId: "modes.alt-scroll-1007", outcome: "unsupported", assertionType: "query_reply" },
     { featureId: "modes.application-cursor", outcome: "supported", assertionType: "query_reply" },
   ])
-  expect(batch.assertions).toMatchObject([{ featureId: "modes.application-cursor", kind: "positive" }])
+  expect(batch.assertions).toMatchObject([
+    { featureId: "modes.alt-scroll-1007", kind: "negative" },
+    { featureId: "modes.application-cursor", kind: "positive" },
+  ])
   expect(batch.ungradedDiagnostics).toEqual({})
   for (const result of batch.results) {
     if (result.featureId === "modes.alt-scroll-1007" || result.featureId === "modes.application-cursor") {
       const altScroll = result.featureId === "modes.alt-scroll-1007"
-      expect(result.status).toBe(altScroll ? "probe-todo" : "supported")
-      expect(result.assertionType).toBe(altScroll ? undefined : "query_reply")
-      expect(batch.notTested.some((row) => row.featureId === result.featureId)).toBe(altScroll)
+      expect(result.status).toBe(altScroll ? "unsupported" : "supported")
+      expect(result.assertionType).toBe("query_reply")
+      expect(batch.notTested.some((row) => row.featureId === result.featureId)).toBe(false)
       continue
     }
     if (declaredInputIds.has(result.featureId)) {
@@ -6856,7 +6861,7 @@ test.runIf(OWNED_LAYOUT).each([
       await value.init({ cols: 80, rows: 24 })
       const identity = await headlessIdentity.headlessRuntimeIdentity(name, `@termless/${name}`, type)
       identity.adapterSources = headlessIdentity.readAdapterSources(name, value)
-      const source = createLibProbeSource(value, undefined, identity, undefined)
+      const source = createLibProbeSource(value, { graceMs: 0, onSentinel() {} }, identity, undefined)
       const definition = registryDefinitions([id])[0]!
       const result = definition.lib!(source)
       expect(result.observation, JSON.stringify(result)).toMatchObject({

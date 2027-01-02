@@ -160,7 +160,8 @@ const ANSI_SGR_RE = /\x1b\[[0-9;]*m/g
 // Match `format_for_terminal_output` (`HH:MM:SS.mmm [DEBUG] [optional target] msg`) or
 // `format_for_file_output` (`YYYY-MM-DDTHH:MM:SSZ [DEBUG] [optional target] msg`).
 // In release builds `target` is empty (`native.rs:99-104, 120-124`); in debug builds it is `[warp_terminal::model::ansi] `.
-const WARP_DEBUG_PREFIX_RE = /^(?:\S+\s+)?\[DEBUG\]\s+(?:\[([^\]]+)\]\s+)?(.*)$/
+// Exclude whitespace in the optional target so release-build `[Unhandled CSI] ...` is never consumed as a target.
+const WARP_DEBUG_PREFIX_RE = /^(?:\S+\s+)?\[DEBUG\]\s+(?:\[([^\s\]]+)\]\s+)?(.*)$/
 
 const UNHANDLED_OSC_RE = /^\[unhandled osc_dispatch\]: \[([^\n]*)\](?:\s+at line \d+)?$/
 const UNHANDLED_CSI_RE = /^\[Unhandled CSI\] action='([^'\\])', params=\[([0-9;:]*)\], intermediates=\[([0-9, ]*)\]$/

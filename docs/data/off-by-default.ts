@@ -127,17 +127,17 @@ export function profileNoteOf(
   return red.length < members.length ? note?.replace(/^off by default/, READING_OFF_NOTE) : note
 }
 
-export function offByDefaultFor(ask: {
+function findOffByDefaultEntry(ask: {
   readonly page: string
   readonly feature: string
   readonly version?: string | undefined
   readonly os?: string | undefined
   readonly alreadyShownWithSetting?: boolean
-}): OffByDefault | undefined {
+}): OffByDefaultEntry | undefined {
   if (ask.alreadyShownWithSetting === true || ask.version === undefined) return undefined
   const members = FEATURE_GROUPS[ask.feature]
   const features = members === undefined ? [ask.feature] : [ask.feature, ...members]
-  const entry = OFF_BY_DEFAULT.find(
+  return OFF_BY_DEFAULT.find(
     (one) =>
       one.page === ask.page &&
       features.includes(one.feature) &&
@@ -147,6 +147,16 @@ export function offByDefaultFor(ask: {
           (v.os === null || (ask.os !== undefined && v.os.toLowerCase() === ask.os.toLowerCase())),
       ),
   )
+}
+
+export function offByDefaultFor(ask: {
+  readonly page: string
+  readonly feature: string
+  readonly version?: string | undefined
+  readonly os?: string | undefined
+  readonly alreadyShownWithSetting?: boolean
+}): OffByDefault | undefined {
+  const entry = findOffByDefaultEntry(ask)
   return entry === undefined
     ? undefined
     : {
@@ -235,7 +245,7 @@ export function kittyTransmitSettingForDisplay(ask: {
   ) {
     return undefined
   }
-  const entry = offByDefaultFor({
+  const entry = findOffByDefaultEntry({
     page: ask.page,
     feature: "extensions.kitty-graphics.transmit",
     version: ask.version,

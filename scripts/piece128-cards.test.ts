@@ -17,13 +17,14 @@ function untestableCard(opts: {
   rawReply?: string
 }) {
   const cause = classifyUntestableCause(opts.featureId, opts.subjectKind, opts.rawReason, opts.rawReply)
+  // Published api/v3/data.json strips internal probe reasons (`publicResults`), leaving `reason` populated
+  // only for manual review overrides while the trace supplies `untestableCause`.
   const card = buildCardModel({
     status: "untestable",
     featureId: opts.featureId,
     featureName: opts.featureId,
     subjectKind: opts.subjectKind,
     shortSubjectName: opts.shortSubjectName,
-    reason: opts.rawReason,
     untestableCause: cause,
   } as never)
   return { cause, card }

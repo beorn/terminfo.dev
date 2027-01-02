@@ -53,7 +53,7 @@ describe("Piece 126 untestable causes and app-supplies notes (Items 1, 2, 3, 5)"
         reason: rawReason,
         untestableCause: expectedCause,
       } as never)
-      expect(card.verdict?.text, featureId).toMatch(pattern)
+      expect(card.closing, featureId).toMatch(pattern)
     }
   })
 

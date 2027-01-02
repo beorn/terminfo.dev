@@ -463,7 +463,7 @@ describe("consumer selection", () => {
         { encoding: "utf8" },
       )
       stderr.push(...generation.stderr.split("\n").filter((line) => line !== ""))
-      expect(generation.status).toBe(0)
+      expect(generation.status, generation.stderr).toBe(0)
       const { dataPath } = JSON.parse(generation.stdout) as { dataPath: string }
       const expected = JSON.parse(readFileSync(expectedPath, "utf8")) as {
         contexts: Record<string, Pick<PublicContextSummary, "featureResults" | "catalogIds" | "contributingRunIds">>
@@ -559,7 +559,9 @@ describe("consumer selection", () => {
           // tightenedSupersedes; @dev/18 f47282f1: terminal-app OSC 113/114/117 from run 1c4e73d9).
           !/^superseded \S+ \S+: \S+ under suite [0-9a-f]{12} no longer publishes; the criterion changed and run [0-9a-f]{8} did not decide it$/.test(
             line,
-          ),
+          ) &&
+          // Unreviewed screenshot comparison sentences are logged by design for review without stopping the build (#34529 Piece 117).
+          !/^unreviewed-method-details: [0-9a-f]+ \S+: /.test(line),
       )
       expect(unexpectedStderr).toEqual([])
     } finally {

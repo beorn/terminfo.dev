@@ -32,7 +32,7 @@ function decrpmLibrary(backendName: string, knows: readonly number[]): LibProbeS
       return `\x1b[?${mode};${ps}$y`
     },
     getMode(name: string) {
-      if (name === "smoothScroll") return on.has(4)
+      if (name === "smoothScroll") return knows.includes(4) ? on.has(4) : null
       if (name === "insertMode") return false
       return null
     },

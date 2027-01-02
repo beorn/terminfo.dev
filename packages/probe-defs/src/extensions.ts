@@ -14407,7 +14407,9 @@ function xtermLoggedResult(
       : { feed: "\x1b[4 q", applied: () => ctx.getCursor().style === "underline", cleanup: "\x1b[0 q" }
   return (
     unhandledSequenceVerdict(ctx, target, control, state) ??
-    notTestedResult("The library's log did not name this command, or a command it knows did not work beside it", state)
+    (result.notTested?.noObservable !== undefined
+      ? result
+      : notTestedResult("The library's log did not name this command, or a command it knows did not work beside it", state))
   )
 }
 
@@ -14417,6 +14419,7 @@ function loggedCsiResult(
   lib: (ctx: LibProbeSource) => ProbeCallbackResult,
   id: string,
 ): ProbeCallbackResult | undefined {
+  if (!ctx.getUnhandledSequences) return undefined
   const ghosttyScrollSpeed = ctx.backendName === "ghostty-native" && id === "modes.decsscls"
   // #34529 Piece 128 C16: vte 0.15.0 logs >4;3m as [Unhandled CSI] and termless alacritty captures it.
   const alacrittyMok3 = ctx.backendName === "alacritty" && id === "input.modify-other-keys-3"

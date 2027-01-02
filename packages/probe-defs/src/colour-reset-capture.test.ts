@@ -455,14 +455,32 @@ test.each([
   expect(stale.result.tests).toBeUndefined()
 })
 
-test.each([true, false])(
-  "#44175: inside a multiplexer the pictures decide nothing (reset works: %s)",
-  async (works) => {
-    const { result } = await runTextRow(RESET_ROW, silentTextConsole(works), "", true)
+// #34529 Piece 130: OSC 110 inside a multiplexer follows OSC 104's madeUpReset rule — a working reset
+// whose set colour outlasted the made-up command decides Supported; leaving the colour or a made-up reset stays Open.
+test.each([
+  ["puts the colour back", true, (sent: string) => sent, true],
+  ["leaves the colour", false, (sent: string) => sent, false],
+  [
+    "also takes a made-up command for a reset",
+    true,
+    (sent: string) => sent.replaceAll("\x1b]7110\x07", "\x1b]110\x07"),
+    false,
+  ],
+] as const)("#44175: OSC 110 inside a multiplexer that %s", async (_name, works, hears, supported) => {
+  const model = silentTextConsole(works)
+  const { result } = await runTextRow(
+    RESET_ROW,
+    { ...model, write: (sent: string) => model.write(hears(sent)) },
+    "",
+    true,
+  )
+  if (supported) {
+    expect(result.tests).toEqual([expect.objectContaining({ id: "reset", status: "supported" })])
+  } else {
     expect(result.tests).toBeUndefined()
     expect(result.notTested?.noObservable).toContain(OPEN_10)
-  },
-)
+  }
+})
 
 test("#44175: a third colour after OSC 110 decides nothing", async () => {
   const model = silentTextConsole(true)
@@ -738,11 +756,12 @@ test.each([
     const coverage = new Uint8Array(64).fill(200)
     const token =
       /\x1b\]4;(\d+);(rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4})\x07|\x1b\]104(?:;\d+)?\x07|\x1b\[38;5;(\d+)m|\x1b\[0m|XX/g
+    const writes: string[] = []
     const model = {
-      writes: [] as string[],
+      writes,
       requests: [] as CaptureRequest[],
       write(text: string) {
-        this.writes.push(text)
+        writes.push(text)
         for (const [whole, entry, colour, sgrIndex] of text.matchAll(token)) {
           if (entry !== undefined && colour !== undefined) {
             if (setWorks) palette.set(Number(entry), colour === REFERENCE ? "#123456" : colour)
@@ -764,9 +783,14 @@ test.each([
       region: () => digest(`region:${painted}`),
     }
     const base = source(model, "pixels", () => "")
+    const baseQuery = base.queryWithSentinelOutcome!
     const baseCapture = base.capture!
     const result = await read({
       ...base,
+      queryWithSentinelOutcome: async (sequence: string, pattern?: RegExp) => {
+        const outcome = await baseQuery(sequence, pattern)
+        return outcome.raw === "" ? { ...outcome, reason: "sentinel" as const } : outcome
+      },
       capture: async (request: CaptureRequest) => {
         const frame = await baseCapture(request)
         const single =

@@ -109,8 +109,7 @@ function makeCropRgb(
       }
     }
   }
-  const toHex = ([r, g, b]: RgbTriplet) =>
-    `#${[r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("")}`
+  const toHex = ([r, g, b]: RgbTriplet) => `#${[r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("")}`
   const contrast = ink ? Math.max(Math.abs(ink[0] - bg[0]), Math.abs(ink[1] - bg[1]), Math.abs(ink[2] - bg[2])) : 0
   const rendering: Record<string, unknown> = {
     background: toHex(bg),
@@ -154,6 +153,10 @@ async function runHiddenBatch(options: HiddenSimOptions) {
     } else if (text.includes("\x1b[c")) {
       queueMicrotask(() => {
         process.stdin.emit("data", Buffer.from("\x1b[?62;22c"))
+      })
+    } else if (text.includes("\x1b[6n")) {
+      queueMicrotask(() => {
+        process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
       })
     }
     if (text.includes("\x1b[45m ")) {
@@ -241,7 +244,8 @@ async function runHiddenBatch(options: HiddenSimOptions) {
   const subject: ProbeSubject = {
     kind: "mux",
     id: subjectId,
-    version: subjectId === "zellij" ? "0.46.1" : subjectId === "herdr" ? "0.9.5" : subjectId === "tmux" ? "3.8a" : "5.0.3",
+    version:
+      subjectId === "zellij" ? "0.46.1" : subjectId === "herdr" ? "0.9.5" : subjectId === "tmux" ? "3.8a" : "5.0.3",
     os: "linux",
     osVersion: null,
     outerTerminal,
@@ -258,21 +262,26 @@ async function runHiddenBatch(options: HiddenSimOptions) {
       source.captureGeometry = { geometry, source: "measured by complete raster calibration" }
       source.insideMultiplexer = true
       if (subjectId === "tmux" || subjectId === "screen") source.mux = subjectId
-      if (options.keyArrives !== undefined) {
-        source.input = {
-          injectKey: async (key: string) => {
-            if (options.keyArrives) {
-              queueMicrotask(() => {
-                process.stdin.emit("data", Buffer.from(key))
-              })
-            }
-          },
-        } as never
-      }
     },
+    ...(options.keyArrives !== undefined
+      ? {
+          input: {
+            injectKey: async (key: string) => {
+              if (options.keyArrives) {
+                queueMicrotask(() => {
+                  process.stdin.emit("data", Buffer.from(key))
+                })
+              }
+            },
+            injectClick: async () => {},
+          },
+        }
+      : {}),
     capture,
     ...(options.outerImageControl ? { outerImageControl: options.outerImageControl } : {}),
-    ...(options.outerImageControlRecordPath ? { outerImageControlRecordPath: options.outerImageControlRecordPath } : {}),
+    ...(options.outerImageControlRecordPath
+      ? { outerImageControlRecordPath: options.outerImageControlRecordPath }
+      : {}),
     ...(options.outerVersion !== undefined ? { outerVersion: options.outerVersion } : {}),
     ...(options.outerConfigSha256 !== undefined ? { outerConfigSha256: options.outerConfigSha256 } : {}),
   })
@@ -509,7 +518,10 @@ describe("Piece 49 Part 3: sgr.hidden in multiplexers inside WezTerm", () => {
         outerVersion: WEZTERM_VERSION,
         outerConfigSha256: expectedSha,
       })
-      expect(lifted.results.find((r) => r.featureId === "sgr.hidden")?.status, lifted.results.find((r) => r.featureId === "sgr.hidden")?.reason).toBe("unsupported")
+      expect(
+        lifted.results.find((r) => r.featureId === "sgr.hidden")?.status,
+        lifted.results.find((r) => r.featureId === "sgr.hidden")?.reason,
+      ).toBe("unsupported")
       expect(parseBatchObservation(lifted, "sgr.hidden").outcome).toBe("unsupported")
 
       // Direct WezTerm run where sgr.hidden is unsupported -> rejected -> demotion stays

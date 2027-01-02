@@ -130,7 +130,12 @@ describe("Piece 128 B7 & B9: editing.decsace keeps prereq-deccara-absent instead
       ...inertLibProbeSource(),
       backendName,
       cols: 80,
-      runtimeIdentity: { kind: "js", runtimeFormat: "js", engineVersion } as HeadlessRuntimeIdentity,
+      runtimeIdentity: {
+        kind: "js",
+        runtimeFormat: "js",
+        engineVersion,
+        integrity: { kind: "source", treeOid: "0".repeat(40), cleanTree: true },
+      } as HeadlessRuntimeIdentity,
       getScrollback: () => ({ viewportOffset: 0, totalLines: 24, screenLines: 24 }),
       feed(text: string) {
         if (text.includes("\x1b[7m")) inverse = true
@@ -215,6 +220,7 @@ describe("Piece 128 B10: vt100/vt220 extensions.kitty-graphics.display keeps pre
           kind: "js",
           runtimeFormat: "js",
           engineVersion: "0.17.1",
+          integrity: { kind: "source", treeOid: "0".repeat(40), cleanTree: true },
         } as HeadlessRuntimeIdentity,
         queryWithSentinelOutcome: () => ({
           reason: "sentinel",
@@ -247,7 +253,12 @@ describe("Piece 128 C5 & C6: bold-qualified DECRQSS m runs before SGR_ATTRIBUTE_
     return {
       ...inertLibProbeSource(),
       backendName,
-      runtimeIdentity: { kind: "js", runtimeFormat: "js", engineVersion } as HeadlessRuntimeIdentity,
+      runtimeIdentity: {
+        kind: "js",
+        runtimeFormat: "js",
+        engineVersion,
+        integrity: { kind: "source", treeOid: "0".repeat(40), cleanTree: true },
+      } as HeadlessRuntimeIdentity,
       feed(text: string) {
         lastSgr = text
       },
@@ -357,7 +368,9 @@ describe("Piece 128 C9 & C16: vt100-rust MOK/-3 and alacritty MOK-3 grade Unsupp
         for (const code of reportedCodes) {
           if (text.includes(`\x1b[${code}`)) report.push({ kind: "csi", code })
         }
-        if (text.includes("\x1b[12345~")) report.push({ kind: "csi", code: "12345~" })
+        if (text.includes("\x1b[12345 ~")) {
+          report.push({ kind: "csi", code: backendName === "vt100-rust" ? "12345~" : " 12345~" })
+        }
       },
     }
   }
@@ -389,6 +402,12 @@ describe("Piece 128 C10: libvterm & wezterm extensions.osc720-scroll-up grade Un
     return {
       ...inertLibProbeSource(),
       backendName,
+      runtimeIdentity: {
+        kind: "js",
+        runtimeFormat: "js",
+        engineVersion: backendName === "libvterm" ? "0.3.3" : "0.1.0",
+        integrity: { kind: "source", treeOid: "0".repeat(40), cleanTree: true },
+      } as HeadlessRuntimeIdentity,
       capabilities: {
         ...inertLibProbeSource().capabilities,
         productViewport: { available: false, reason: `${backendName} owns no user viewport` },

@@ -35,9 +35,9 @@ describe("Piece 127 false-reason fixes (B1 & B3)", () => {
         reason: storedReason,
         untestableCause: cause,
       } as never)
-      expect(card.verdict?.text, featureId).toContain("Screen")
-      expect(card.verdict?.text, featureId).toContain("Kitty supports this command")
-      expect(card.verdict?.text, featureId).not.toMatch(/either the multiplexer or its outer terminal/i)
+      expect(card.closing, featureId).toContain("Screen")
+      expect(card.closing, featureId).toContain("Kitty supports this command")
+      expect(card.closing, featureId).not.toMatch(/either the multiplexer or its outer terminal/i)
     }
   })
 
@@ -55,7 +55,7 @@ describe("Piece 127 false-reason fixes (B1 & B3)", () => {
         reason: screenReason,
         untestableCause: cause,
       } as never)
-      expect(card.verdict?.text, featureId).toContain("turns an icon name into a new window title")
+      expect(card.closing, featureId).toContain("turns an icon name into a new window title")
     }
 
     const tmuxReason =

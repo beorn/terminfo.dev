@@ -20,7 +20,15 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { createCallLog, snapshotCallLog, withCallLog } from "viprobe"
 import { afterEach, describe, expect, test, vi } from "vitest"
-import { ALL_PROBES, MUX_CONTROLLED_KITTY_LOG_ROWS, finalizeVisualResult, type ProbeResult } from "@terminfo/probe-defs"
+import {
+  ALL_PROBES,
+  MUX_CONTROLLED_KITTY_LOG_ROWS,
+  finalizeVisualResult,
+  recordExecutedProbe,
+  type Observation,
+  type ProbeAssertion,
+  type ProbeResult,
+} from "@terminfo/probe-defs"
 import { beginMuxSgrCommandRead } from "./app-semantic-state.ts"
 import { TMUX_SET_TITLES_CONFIG } from "./disposable-receipt.ts"
 
@@ -326,7 +334,7 @@ describe("Piece 127 controlled Kitty-log multiplexer rows (#34529 Items 1, 3, 5)
       sentinel: { atMs: 4, graceMs: 250 },
     }
     const raw = await (
-      definition.term as (ctx: unknown) => Promise<{ observation?: { outcome: string; assertionType: string } }>
+      definition.term as (ctx: unknown) => Promise<{ observation?: Observation; assertions?: ProbeAssertion[] }>
     )({
       kind: "live",
       mux: "tmux",
@@ -337,8 +345,18 @@ describe("Piece 127 controlled Kitty-log multiplexer rows (#34529 Items 1, 3, 5)
       write: () => {},
       queryWithSentinelOutcome: async () => sentinel,
     })
-    expect(raw.observation?.outcome).toBe("unsupported")
+    expect(raw.observation?.outcome).toBe("inconclusive")
+    expect(raw.observation?.reason).toBe("fenced-silence")
     expect(raw.observation?.assertionType).toBe("query_reply")
+    const recorded = recordExecutedProbe({
+      featureId: definition.id,
+      attempt: { scope: "probe" },
+      observation: raw.observation,
+      assertions: raw.assertions ?? [],
+      silence: definition.silence,
+    })
+    expect(recorded.status).toBe("unsupported")
+    expect(recorded.assertionType).toBe("query_reply")
   })
 
   test(
@@ -417,16 +435,22 @@ describe("Piece 127 controlled Kitty-log multiplexer rows (#34529 Items 1, 3, 5)
           rmSync(dir, { recursive: true, force: true })
         }
       }
-      for (const [featureId, forwardedLine] of [
+      const underlineCases = [
         ["sgr.underline.color", "select_graphic_rendition 58:2::255:0:128"],
         ["sgr.underline-color-indexed", "select_graphic_rendition 58:5:2"],
         ["sgr.underline-color-rgb", "select_graphic_rendition 58:2::255:0:128"],
         ["sgr.underline-color-reset", "select_graphic_rendition 59"],
-      ] as const) {
-        const [dropped, forwarded] = await Promise.all([
-          runHerdrUnderline(featureId, []),
-          runHerdrUnderline(featureId, [forwardedLine]),
-        ])
+      ] as const
+      const underlineResults = await Promise.all(
+        underlineCases.map(async ([featureId, forwardedLine]) => {
+          const [dropped, forwarded] = await Promise.all([
+            runHerdrUnderline(featureId, []),
+            runHerdrUnderline(featureId, [forwardedLine]),
+          ])
+          return { featureId, dropped, forwarded }
+        }),
+      )
+      for (const { featureId, dropped, forwarded } of underlineResults) {
         expect(dropped, `${featureId} dropped`).toBe("unsupported")
         expect(forwarded, `${featureId} forwarded`).toBe("probe-todo")
       }

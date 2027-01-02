@@ -34,16 +34,21 @@ function definitions(...ids: string[]) {
   })
 }
 
-/** A correct 47/1047 switch that also clears the alternate screen as it enters: keeps the primary, loses the alternate. */
+/** A correct 47/1047 switch without a direct alternateRows reader that clears the alternate screen as it enters. */
 function clearsOnEntry() {
   const backend = createXtermBackend()
   const feed = backend.feed.bind(backend)
+  const getScrollback = backend.getScrollback.bind(backend)
   const decoder = new TextDecoder()
   const clear = new TextEncoder().encode("\x1b[2J\x1b[H")
   backend.feed = (bytes) => {
     const text = decoder.decode(bytes)
     feed(bytes)
     if (text.includes("\x1b[?47h") || text.includes("\x1b[?1047h")) feed(clear)
+  }
+  backend.getScrollback = () => {
+    const { alternateRows: _omit, ...rest } = getScrollback()
+    return rest
   }
   return backend
 }
@@ -87,18 +92,14 @@ test("a real xterm backend that clears on alternate entry reads To do, never Sup
   expect(graded.reason, graded.raw).toContain(TEXT_GONE)
 })
 
-test("a real xterm backend whose ?47 access loses the text reads To do, and does not claim the primary was shown", async () => {
+test("a real xterm backend proves exit-clear Supported via its direct alternateRows count", async () => {
   const graded = status(await collectBatch(async () => createXtermBackend(), "xtermjs", definitions(id)))
-  expect(graded.status, graded.raw).toBe("probe-todo")
-  expect(graded.reason, graded.raw).toContain(TEXT_GONE)
-  expect(graded.reason, graded.raw).not.toContain(PRIMARY_SHOWN)
+  expect(graded.status, graded.raw).toBe("supported")
 })
 
-test("a real libvterm whose ?47 access shows the primary reads To do, and names the primary", async () => {
+test("a real libvterm with shipped-default altscreen off leaves primary visible and reads Unsupported", async () => {
   const graded = status(await collectBatch(async () => resolveLibvterm(), "libvterm", definitions(id)))
-  expect(graded.status, graded.raw).toBe("probe-todo")
-  expect(graded.reason, graded.raw).toContain(PRIMARY_SHOWN)
-  expect(graded.reason, graded.raw).not.toContain(TEXT_GONE)
+  expect(graded.status, graded.raw).toBe("unsupported")
 })
 
 test("a real vterm that keeps its alternate screen reads Supported", async () => {

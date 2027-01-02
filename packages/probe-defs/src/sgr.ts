@@ -1,5 +1,5 @@
 import { sourceNow } from "./source-clock.ts"
-import { withConsoleFacts } from "./console-facts.ts"
+import { TRACED_COMMANDS, withConsoleFacts } from "./console-facts.ts"
 import { MUX_OUTER_REVERSE_VIDEO_ROW, MUX_OUTER_UNDERLINE_COLOUR_ROWS, withMuxOuterRows } from "./mux-outer-rows.ts"
 import { throughTmux } from "./tmux-client.ts"
 import type {
@@ -2436,6 +2436,16 @@ export function finalizeVisualResult(
   // #34274 (@cto a58ca2b5): an app or mux style row stays decided only when its deciding assertion is a
   // screenshot from this run's capture. A frame in the run beside a row decided by its parser reply or cell
   // state does not count: the row is not decided, and the reply stays as a note.
+  // #34529 Piece 129 C11: an app's own parser debug log refusing a traced CSI (gradeParserTrace -> buffer_state)
+  // decides Unsupported directly without needing a visual capture.
+  if (
+    recorded.status === "unsupported" &&
+    recorded.assertionType === "buffer_state" &&
+    target.kind === "term" &&
+    Object.hasOwn(TRACED_COMMANDS, recorded.featureId)
+  ) {
+    return recorded
+  }
   if (hasScreenshot && recorded.assertionType === "screenshot") {
     return finalizeMuxVisualNegative(recorded, target, encoding, muxOuterImage)
   }

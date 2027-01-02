@@ -72,7 +72,7 @@ export type PublicFrame = {
 }
 type PublicImages = { screenshot?: SelectedCell["record"]["screenshot"]; frames?: PublicFrame[] }
 
-import { unreviewedScreenshotDetails } from "../.vitepress/theme/card-explain.ts"
+import { unreviewedScreenshotDetails } from "./screenshot-details.ts"
 import {
   describeTracePanes,
   readCellTrace,

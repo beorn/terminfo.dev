@@ -901,6 +901,7 @@ describe("macOS fast SCStream for extensions.osc555-flash (#34529 Piece 64 Commi
     ).toThrow(/malformed/)
   })
 
+  // Real-clock waits sum to 150 + 3 * (50 + 200 + 300 + 1000 + 50 + 200) = 5,550 ms (> Vitest's 5,000 ms default).
   test("a run with the driver's own clock is graded: its replay reads the recorded times", async () => {
     const { batch } = await runMacOsc555Batch({
       ownClock: true,
@@ -909,7 +910,7 @@ describe("macOS fast SCStream for extensions.osc555-flash (#34529 Piece 64 Commi
     const row = batch.results.find((e) => e.featureId === "extensions.osc555-flash")!
     expect(row.reason ?? "").not.toContain("Incomplete")
     expect(row.status).not.toBe("probe-invalid")
-  })
+  }, 15_000)
 
   test("a helper that isn't known to be closed is named beside the error and a folder left behind", async () => {
     const { batch, storedPngs } = await runMacOsc555Batch({

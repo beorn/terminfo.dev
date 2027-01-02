@@ -2354,6 +2354,8 @@ it("uses SGR 4 as sgr.overline's handled phase when outerCommandLog is active", 
       captureGeometry: { geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 }, source: "test" },
       ...(outerCommandLog ? { outerCommandLog } : {}),
       randomUUID: () => "01234567-89ab-cdef-0123-456789abcdef",
+      now: () => tick * 10,
+      sleep: async () => {},
       write: (bytes: string) => void writes.push(bytes),
       queryWithSentinelOutcome: async () => ({
         raw: "\x1b[?62;22c",
@@ -2363,7 +2365,7 @@ it("uses SGR 4 as sgr.overline's handled phase when outerCommandLog is active", 
         sentinel: { atMs: 1, graceMs: 10 },
       }),
       queryCursorPosition: async () => ({ row: 1, col: 1 }),
-      capture: async ({ role, label }) => {
+      capture: async ({ role, label, region }) => {
         tick += 1
         const isWitness = label.includes("paint witness") || label.includes("—")
         const key = isWitness
@@ -2376,16 +2378,19 @@ it("uses SGR 4 as sgr.overline's handled phase when outerCommandLog is active", 
         const hex = Buffer.from(key).toString("hex").padEnd(64, "0").slice(0, 64)
         const digest = `sha256:${hex}`
         return {
-          frame: {
-            kind: "pixels",
-            role,
-            label,
-            capturedAt: tick,
-            ref: digest,
-            pixelsDigest: digest,
-            regionDigest: digest,
+          kind: "pixels",
+          role,
+          label,
+          capturedAt: tick,
+          ref: digest,
+          pixelsDigest: digest,
+          regionDigest: digest,
+          regionRectangle: {
+            x: ((region?.left ?? 1) - 1) * 8,
+            y: ((region?.top ?? 1) - 1) * 16,
+            width: (region ? region.right - region.left + 1 : 1) * 8,
+            height: (region ? region.bottom - region.top + 1 : 1) * 16,
           },
-          trace: {},
         }
       },
     } as unknown as TermProbeSource)

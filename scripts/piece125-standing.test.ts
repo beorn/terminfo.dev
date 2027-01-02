@@ -401,16 +401,16 @@ describe("Piece 134: reopen single superseded answers across osVersion (#34529)"
         sourceRevision: manifest.sourceRevision!,
         manifest,
         source: { kind: "live" },
-        intendedSubject: { kind: "mux", id: "screen" },
+        intendedSubject: { kind: "term", id: "ghostty" },
       })
       draft.subject = {
-        kind: "mux",
-        id: "screen",
-        version: "5.0.3",
+        kind: "term",
+        id: "ghostty",
+        version: "1.2.3",
         os: "linux",
         osVersion,
-        outerTerminal: "kitty",
-        mux: "screen",
+        outerTerminal: null,
+        mux: null,
         config,
         permissions: null,
       }
@@ -454,7 +454,7 @@ describe("Piece 134: reopen single superseded answers across osVersion (#34529)"
     const oldSameCfg = buildRun(
       "r-old-same",
       "7.0.0-43-generic",
-      "/out/mux-empty.conf",
+      "/out/ghostty-default.conf",
       "2026-11-29T10:00:00.000Z",
       oldSuite,
       { "sgr.underline.color": "supported", "sgr.underline.curly": "supported", "sgr.bold": "supported" },
@@ -462,7 +462,7 @@ describe("Piece 134: reopen single superseded answers across osVersion (#34529)"
     const oldOtherCfg = buildRun(
       "r-old-other",
       "7.0.0-43-generic",
-      "/out/mux-custom.conf",
+      "/out/ghostty-custom.conf",
       "2026-11-29T10:00:00.000Z",
       oldSuite,
       { "sgr.underline.color": "supported", "sgr.underline.curly": "supported", "sgr.bold": "supported" },
@@ -472,7 +472,7 @@ describe("Piece 134: reopen single superseded answers across osVersion (#34529)"
     const newSameCfg = buildRun(
       "r-new-same",
       "7.0.0-48-generic",
-      "/out/mux-empty.conf",
+      "/out/ghostty-default.conf",
       "2026-12-24T10:00:00.000Z",
       newSuite,
       { "sgr.underline.color": "unsupported", "sgr.underline.curly": "supported", "sgr.bold": "unsupported" },
@@ -481,7 +481,7 @@ describe("Piece 134: reopen single superseded answers across osVersion (#34529)"
     const newer48OtherCfg = buildRun(
       "r-newer-48-other",
       "7.0.0-48-generic",
-      "/out/mux-newer.conf",
+      "/out/ghostty-newer.conf",
       "2026-12-25T10:00:00.000Z",
       newerSuite,
       { "sgr.underline.color": "unsupported", "sgr.underline.curly": "supported", "sgr.bold": "supported" },
@@ -498,13 +498,16 @@ describe("Piece 134: reopen single superseded answers across osVersion (#34529)"
       Object.keys(proj.contexts).find(
         (key) => proj.contexts[key]!.subject?.osVersion === osVersion && proj.contexts[key]!.subject?.config === config,
       )!
-    const keyOldSame = findKey("7.0.0-43-generic", "/out/mux-empty.conf")
-    const keyOldOther = findKey("7.0.0-43-generic", "/out/mux-custom.conf")
-    const keyNewSame = findKey("7.0.0-48-generic", "/out/mux-empty.conf")
-    const keyNewer48 = findKey("7.0.0-48-generic", "/out/mux-newer.conf")
+    const keyOldSame = findKey("7.0.0-43-generic", "/out/ghostty-default.conf")
+    const keyOldOther = findKey("7.0.0-43-generic", "/out/ghostty-custom.conf")
+    const keyNewSame = findKey("7.0.0-48-generic", "/out/ghostty-default.conf")
+    const keyNewer48 = findKey("7.0.0-48-generic", "/out/ghostty-newer.conf")
 
     const subjects = new Map<string, CurrentResult>([
-      ["mux:screen", { routeKey: "screen", os: "linux", contextKey: keyNewer48, selected: proj.contexts[keyNewer48]! }],
+      [
+        "term:ghostty",
+        { routeKey: "ghostty", os: "linux", contextKey: keyNewer48, selected: proj.contexts[keyNewer48]! },
+      ],
     ])
     const pub = publicResults(proj, subjects, undefined, history)
 
@@ -533,9 +536,9 @@ describe("Piece 134: reopen single superseded answers across osVersion (#34529)"
     expect(ctxNewSame.featureResults["sgr.underline.color"]?.status).toBe("unsupported")
     expect(ctxNewSame.reopened).toBeUndefined()
     // Page payload (selectedByBackend) stays untouched.
-    expect(pub.selectedByBackend["mux:screen"]!.selected.featureResults["sgr.underline.color"]?.status).toBe(
+    expect(pub.selectedByBackend["term:ghostty"]!.selected.featureResults["sgr.underline.color"]?.status).toBe(
       "unsupported",
     )
-    expect(pub.selectedByBackend["mux:screen"]!.selected.reopened).toBeUndefined()
+    expect(pub.selectedByBackend["term:ghostty"]!.selected.reopened).toBeUndefined()
   })
 })
