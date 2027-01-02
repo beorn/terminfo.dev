@@ -487,6 +487,7 @@ test(
       writeFileSync(join(directDir, "daemon.log"), "")
       vi.stubEnv("TERMINFO_CAPTURE_DIRECTORY", artifacts)
       vi.stubEnv("TERMINFO_RUN_ID", RUN)
+      vi.stubEnv("TERMINFO_MUX_KIND", "herdr")
       vi.stubEnv("TERMINFO_TARGET_ID", "kitty")
       vi.stubEnv("TERMINFO_TARGET_VERSION", "0.51.1")
       const directWrites: string[] = []
@@ -682,7 +683,9 @@ test("PIECE 123 pt 5: direct OSC 3008 writes start+end+CPR only when TERMINFO_DU
   const normal = await runOnce("")
   expect(normal.writes).toEqual([])
   expect(normal.cprCalls).toBe(0)
-  expect(normal.result.tests?.[0]?.status).toBe("probe-todo")
+  expect(normal.result.pass).toBe(false)
+  expect(normal.result.observation).toBeUndefined()
+  expect(normal.result.notTested?.reason).toBe("no-semantic-observable")
 
   const control = await runOnce("1")
   expect(control.writes).toEqual([
@@ -690,5 +693,7 @@ test("PIECE 123 pt 5: direct OSC 3008 writes start+end+CPR only when TERMINFO_DU
     "\x1b]3008;end=terminfo-probe\x07",
   ])
   expect(control.cprCalls).toBe(1)
-  expect(control.result.tests?.[0]?.status).toBe("probe-todo")
+  expect(control.result.pass).toBe(false)
+  expect(control.result.observation).toBeUndefined()
+  expect(control.result.notTested?.reason).toBe("no-semantic-observable")
 })
