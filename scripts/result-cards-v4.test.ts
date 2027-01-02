@@ -2458,7 +2458,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
       muxForwardingNamesItsFailure(
         fail,
         "extensions.osc701-locale",
-        ["Read the log of the terminal around the multiplexer to see which commands it got.", "The title change arrived."],
+        [
+          "Read the log of the terminal around the multiplexer to see which commands it got.",
+          "The title change arrived.",
+        ],
         "mux",
       ),
     ).toBe(fail)
@@ -5310,5 +5313,22 @@ describe("OSC 99's other form earns the card's sentence, and nothing else does (
   it("never tells a silent app where its list was, because it sent none", () => {
     const model = card(null, "unsupported")
     expect(model.closing).not.toContain(sentence)
+  })
+})
+
+describe("Piece 117 Fault 1: no card title overflows its box on phones (#34529)", () => {
+  it("constrains the card grid track and wraps long unbroken title words beside .rc-top-right", () => {
+    const css = readFileSync(join(process.cwd(), "docs/.vitepress/theme/result-cells.css"), "utf8")
+    const rule = (selector: string) => {
+      const start = css.indexOf(selector)
+      expect(start, selector).toBeGreaterThan(-1)
+      return css.slice(start, css.indexOf("}", start))
+    }
+    expect(rule(".rc-card {")).toContain("grid-template-columns: minmax(0, 1fr)")
+    expect(rule(".rc-top {")).toContain("min-width: 0")
+    expect(rule(".rc-title,\n.vp-doc .rc-title {")).toContain("min-width: 0")
+    expect(rule(".rc-title,\n.vp-doc .rc-title {")).toContain("overflow-wrap: anywhere")
+    expect(rule(".rc-title-link,\n.vp-doc .rc-title-link {")).toContain("min-width: 0")
+    expect(rule(".rc-title-link,\n.vp-doc .rc-title-link {")).toContain("overflow-wrap: anywhere")
   })
 })
