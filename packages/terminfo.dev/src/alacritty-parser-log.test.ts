@@ -187,6 +187,35 @@ describe("Piece 129: Alacritty macOS VTE debug-log reader", () => {
     ).toBeUndefined()
   })
 
+  test("records read errors as unreadable (distinct from absent) with fixed words and keeps all four rows Open", async () => {
+    const look = await lookAtAlacrittyParserLog({
+      nonce: "nonce-read-err",
+      commands: ALL_ALACRITTY_TARGETS,
+      logSwitch: ALACRITTY_LOG_SWITCH,
+      send: async () => true,
+      readRawLog: () => {
+        const err = new Error(
+          "EACCES: permission denied, open '/private/tmp/secret/alacritty-stdout.log'",
+        ) as NodeJS.ErrnoException
+        err.code = "EACCES"
+        throw err
+      },
+      waitMs: 50,
+      pollMs: 5,
+    })
+
+    expect(look.logFile).toBe("unreadable")
+    expect(look.note).toBe("Alacritty's private debug log could not be read")
+    expect(JSON.stringify(look)).not.toContain("secret")
+    expect(JSON.stringify(look)).not.toContain("EACCES")
+
+    for (const id of ALACRITTY_MACOS_DEBUG_LOG_PROBES) {
+      const reading = alacrittyParserTraceReading(look, TRACED_COMMANDS[id]!, { nonce: "nonce-read-err" })
+      const graded = gradeParserTrace(reading)
+      expect(graded.observation, id).toBeUndefined()
+    }
+  })
+
   test("throws fixed-word AlacrittyLogLeftBehind with zero path/system text when raw-log unlink fails", async () => {
     const secretPath = "/private/tmp/secret-user-path/alacritty-stdout.log"
     await expect(

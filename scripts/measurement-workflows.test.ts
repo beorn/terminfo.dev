@@ -3920,7 +3920,7 @@ test("macos-measurement.yml gates Alacritty VTE debug logging strictly and keeps
         `APP_ID=${JSON.stringify(appId)}`,
         `PROBE_IDS=${JSON.stringify(probeIds)}`,
         setupBlock,
-        'printf "SWITCH=%s\\nDIR=%s\\nPATH=%s\\n" "$ALACRITTY_LOG_SWITCH" "$ALACRITTY_RAW_LOG_DIR" "$ALACRITTY_RAW_LOG_PATH"',
+        'printf "SWITCH=%s\\nDIR=%s\\nTMP=%s\\nPATH=%s\\n" "$ALACRITTY_LOG_SWITCH" "$ALACRITTY_RAW_LOG_DIR" "$ALACRITTY_RAW_TMPDIR" "$ALACRITTY_RAW_LOG_PATH"',
         'if [ -n "$ALACRITTY_RAW_LOG_PATH" ]; then printf "secret-alacritty-raw-log\\n" > "$ALACRITTY_RAW_LOG_PATH"; fi',
         ending,
       ].join("\n")
@@ -3936,8 +3936,18 @@ test("macos-measurement.yml gates Alacritty VTE debug logging strictly and keeps
             return [line.slice(0, idx), line.slice(idx + 1)]
           }),
       )
-      return { ...fields, stderr: res.stderr } as { SWITCH: string; DIR: string; PATH: string; stderr: string }
+      return { ...fields, stderr: res.stderr } as {
+        SWITCH: string
+        DIR: string
+        TMP: string
+        PATH: string
+        stderr: string
+      }
     }
+
+    // Foreign Alacritty-*.log in the shared TMPDIR must survive; our own Alacritty-<pid>.log in the private tmpdir is removed.
+    const foreignLog = join(dir, "Alacritty-99999.log")
+    writeFileSync(foreignLog, "foreign-alacritty-log\n", "utf8")
 
     for (const id of [
       "extensions.osc113-reset-pointer-fg",
@@ -3945,18 +3955,26 @@ test("macos-measurement.yml gates Alacritty VTE debug logging strictly and keeps
       "extensions.osc117-reset-highlight-bg",
       "extensions.osc119-reset-highlight-fg",
     ] as const) {
-      const enabled = runSetup("alacritty", JSON.stringify([id]))
+      const enabled = runSetup(
+        "alacritty",
+        JSON.stringify([id]),
+        'ALACRITTY_PID=4242; printf "own-extra-log\\n" > "$ALACRITTY_RAW_TMPDIR/Alacritty-4242.log"; collected=yes',
+      )
       expect(enabled.SWITCH, id).toBe("-vv ALACRITTY_EXTRA_LOG_TARGETS=vte")
       expect(enabled.PATH, id).toMatch(/alacritty-stdout\.log$/)
+      expect(enabled.TMP, id).toBe(`${enabled.DIR}/tmp`)
       expect(enabled.PATH.startsWith(outDir), id).toBe(false)
       expect(existsSync(enabled.PATH), id).toBe(false)
+      expect(existsSync(enabled.TMP), id).toBe(false)
       expect(existsSync(enabled.DIR), id).toBe(false)
+      expect(existsSync(foreignLog), id).toBe(true)
     }
 
     // Stopped run still fails and leaves no raw log.
     const stopped = runSetup("alacritty", JSON.stringify(["extensions.osc113-reset-pointer-fg"]), "exit 0", 1)
     expect(existsSync(stopped.PATH)).toBe(false)
     expect(existsSync(stopped.DIR)).toBe(false)
+    expect(existsSync(foreignLog)).toBe(true)
 
     // Left-behind file fails the step even after collection, without printing the path.
     const left = runSetup(
@@ -3967,6 +3985,18 @@ test("macos-measurement.yml gates Alacritty VTE debug logging strictly and keeps
     )
     expect(left.stderr).toContain("The private debug log could not be removed")
     expect(left.stderr).not.toContain(left.DIR)
+
+    // A second file of ours inside ALACRITTY_RAW_TMPDIR that cannot be removed fails the step without printing the path.
+    const stuckSecond = runSetup(
+      "alacritty",
+      JSON.stringify(["extensions.osc113-reset-pointer-fg"]),
+      'ALACRITTY_PID=4242; mkdir "$ALACRITTY_RAW_TMPDIR/Alacritty-4242.log"; collected=yes',
+      1,
+    )
+    expect(stuckSecond.stderr).toContain("The private debug log could not be removed")
+    expect(stuckSecond.stderr).not.toContain(stuckSecond.DIR)
+    expect(stuckSecond.stderr).not.toContain(stuckSecond.TMP)
+    expect(existsSync(foreignLog)).toBe(true)
 
     // Setup failure stops with fixed words and no path/system text.
     const nowhere = spawnSync(
@@ -4004,11 +4034,15 @@ test("macos-measurement.yml gates Alacritty VTE debug logging strictly and keeps
       expect(disabled.PATH, `${appId} ${ids}`).toBe("")
     }
 
-    // Verify alacritty launch arm passes -vv + ALACRITTY_EXTRA_LOG_TARGETS=vte and redirects to raw log (not launcher.log).
+    // Verify alacritty launch arm passes per-run TMPDIR + -vv + ALACRITTY_EXTRA_LOG_TARGETS=vte, records ALACRITTY_PID,
+    // restores outer TMPDIR in COMMAND_PATH, and never globs Alacritty-*.log over shared TMPDIR.
+    expect(collect).toContain('export TMPDIR="${TMPDIR:-/tmp}"')
     expect(collect).toContain('APP_ARGV=("$APP_BUNDLE/Contents/MacOS/alacritty" -vv -o window.padding.x=1')
     expect(collect).toContain(
-      'env ALACRITTY_EXTRA_LOG_TARGETS=vte "${TERM_FEATURES_LAUNCH_ENV[@]}" "${APP_ARGV[@]}" > "$ALACRITTY_RAW_LOG_PATH" 2>&1 &',
+      'env TMPDIR="$ALACRITTY_RAW_TMPDIR" ALACRITTY_EXTRA_LOG_TARGETS=vte "${TERM_FEATURES_LAUNCH_ENV[@]}" "${APP_ARGV[@]}" > "$ALACRITTY_RAW_LOG_PATH" 2>&1 &',
     )
+    expect(collect).toContain("ALACRITTY_PID=$!")
+    expect(collect).not.toContain("Alacritty-*.log")
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -442,8 +442,13 @@ jobs:
             fi
             # Alacritty raw debug log (#34529 Piece 129) lies outside $OUT and goes with the step, however it ends.
             if [ -n "${ALACRITTY_RAW_LOG_DIR:-}" ]; then
-              { rm -f "$ALACRITTY_RAW_LOG_DIR/alacritty-stdout.log" "${TMPDIR:-/tmp}"/Alacritty-*.log; rmdir "$ALACRITTY_RAW_LOG_DIR"; } 2>/dev/null || true
-              if [ -e "$ALACRITTY_RAW_LOG_DIR" ]; then collected=""; echo "The private debug log could not be removed" >&2; fi
+              {
+                rm -f "$ALACRITTY_RAW_LOG_DIR/alacritty-stdout.log"
+                if [ -n "${ALACRITTY_PID:-}" ]; then rm -f "$ALACRITTY_RAW_TMPDIR/Alacritty-${ALACRITTY_PID}.log"; fi
+                rmdir "$ALACRITTY_RAW_TMPDIR"
+                rmdir "$ALACRITTY_RAW_LOG_DIR"
+              } 2>/dev/null || true
+              if [ -e "$ALACRITTY_RAW_LOG_DIR" ] || [ -e "${ALACRITTY_RAW_TMPDIR:-}" ]; then collected=""; echo "The private debug log could not be removed" >&2; fi
             fi
             [ -z "${collected-}" ] || exit 0
             for log in collector.log launcher.log; do tail -n 200 "$OUT/$log" | LC_ALL=C sed "s/^/$log: /" || true; done >&2
@@ -645,8 +650,10 @@ jobs:
           # file lives in a private 0700 directory outside `$OUT`, is never copied to `$OUT`, never printed, and never
           # uploaded. The step's own EXIT trap above removes it.
           ALACRITTY_RAW_LOG_DIR=""
+          ALACRITTY_RAW_TMPDIR=""
           ALACRITTY_RAW_LOG_PATH=""
           ALACRITTY_LOG_SWITCH=""
+          ALACRITTY_PID=""
           if [ "$APP_ID" = alacritty ] && [ -n "${PROBE_IDS:-}" ] && [ "$PROBE_IDS" != null ]; then
             alacritty_log_needed="$(PROBE_IDS="$PROBE_IDS" bun --eval '
               const { ALACRITTY_MACOS_DEBUG_LOG_PROBES } = require(process.cwd() + "/packages/probe-defs/src/console-facts.ts");
@@ -655,10 +662,11 @@ jobs:
               process.stdout.write(ids.some((id) => ALACRITTY_MACOS_DEBUG_LOG_PROBES.includes(id)) ? "yes" : "no");
             ')"
             if [ "$alacritty_log_needed" = yes ]; then
-              ALACRITTY_RAW_LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/terminfo-alacritty-log.XXXXXX" 2>/dev/null)" && chmod 700 "$ALACRITTY_RAW_LOG_DIR" 2>/dev/null && ( umask 077 && : > "$ALACRITTY_RAW_LOG_DIR/alacritty-stdout.log" ) 2>/dev/null || {
+              ALACRITTY_RAW_LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/terminfo-alacritty-log.XXXXXX" 2>/dev/null)" && chmod 700 "$ALACRITTY_RAW_LOG_DIR" 2>/dev/null && mkdir -m 700 "$ALACRITTY_RAW_LOG_DIR/tmp" 2>/dev/null && ( umask 077 && : > "$ALACRITTY_RAW_LOG_DIR/alacritty-stdout.log" ) 2>/dev/null || {
                 echo "The private debug log could not be set up" >&2
                 exit 1
               }
+              ALACRITTY_RAW_TMPDIR="$ALACRITTY_RAW_LOG_DIR/tmp"
               ALACRITTY_RAW_LOG_PATH="$ALACRITTY_RAW_LOG_DIR/alacritty-stdout.log"
               ALACRITTY_LOG_SWITCH="-vv ALACRITTY_EXTRA_LOG_TARGETS=vte"
             fi
@@ -667,6 +675,7 @@ jobs:
           #!/bin/bash
           $TARGET_VERSION_EXPORT
           export PATH="$BUN_DIR:$NODE_DIR:/usr/local/bin:/opt/homebrew/bin:\$PATH"
+          export TMPDIR="${TMPDIR:-/tmp}"
           export TERMINFO_DISPOSABLE_RECEIPT="$OUT/host-measured.json"
           export TERMINFO_CAPTURE_DIRECTORY="$OUT/artifacts"
           export TERMINFO_CAPTURE_RUN_ID="$CAPTURE_RUN_ID"
@@ -1122,7 +1131,8 @@ jobs:
                 printf '%s\0' "${APP_ARGV[@]}" | node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" --app-argv > "$OUT/app-argv.json"
                 : > "$OUT/launcher.log"
                 term_features_launch_env || exit 1
-                env ALACRITTY_EXTRA_LOG_TARGETS=vte "${TERM_FEATURES_LAUNCH_ENV[@]}" "${APP_ARGV[@]}" > "$ALACRITTY_RAW_LOG_PATH" 2>&1 &
+                env TMPDIR="$ALACRITTY_RAW_TMPDIR" ALACRITTY_EXTRA_LOG_TARGETS=vte "${TERM_FEATURES_LAUNCH_ENV[@]}" "${APP_ARGV[@]}" > "$ALACRITTY_RAW_LOG_PATH" 2>&1 &
+                ALACRITTY_PID=$!
               else
                 APP_ARGV=("$APP_BUNDLE/Contents/MacOS/alacritty" -o window.padding.x=1 -o window.padding.y=1 -e /bin/bash "$COMMAND_PATH")
                 printf '%s\0' "${APP_ARGV[@]}" | node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" --app-argv > "$OUT/app-argv.json"

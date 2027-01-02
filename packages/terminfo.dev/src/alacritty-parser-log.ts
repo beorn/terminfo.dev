@@ -76,7 +76,7 @@ export interface AlacrittyParserLogLook {
   readonly app: "Alacritty"
   readonly nonce: string
   readonly logSwitch: typeof ALACRITTY_LOG_SWITCH | "not-enabled"
-  readonly logFile: "stdout" | "absent"
+  readonly logFile: "stdout" | "absent" | "unreadable"
   readonly positionAnswersOk: boolean
   readonly positionAnswerCount?: number
   readonly startFence?: AlacrittyFenceMarker
@@ -440,7 +440,19 @@ export async function lookAtAlacrittyParserLog(options: {
       try {
         content = readRawLog()
       } catch {
-        content = undefined
+        return {
+          app: "Alacritty",
+          nonce,
+          logSwitch: ALACRITTY_LOG_SWITCH,
+          logFile: "unreadable",
+          positionAnswersOk,
+          positionAnswerCount,
+          startFence,
+          finalFence,
+          controls: plan.controls,
+          slots,
+          note: "Alacritty's private debug log could not be read",
+        }
       }
       if (content !== undefined) {
         const extracted = extractAlacrittyParserLogLook(content, plan)
@@ -498,7 +510,7 @@ export function alacrittyParserTraceReading(
     return fail(look.note ?? "Alacritty did not return a CSI 6 n position answer after every debug-log sequence")
   }
   if (
-    look.logFile === "absent" ||
+    look.logFile !== "stdout" ||
     !look.entries ||
     !look.controls ||
     !look.slots ||
